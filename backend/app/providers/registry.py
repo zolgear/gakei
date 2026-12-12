@@ -34,7 +34,7 @@ class ProviderRegistry:
 
         `provider=None` は切り離し(capabilities から消える。ComfyUI の登録済みワークフローと
         過去の Run は消さない)。主プロバイダーは切り離さない前提で、呼び出し側は
-        `comfyui` / `sdwebui` だけを渡す。
+        `comfyui` / `sdwebui` / `gemini` だけを渡す(ADR-0064 4章)。
         """
         if provider is None:
             self.providers.pop(name, None)
@@ -96,6 +96,10 @@ def build_registry(settings: Settings, session_factory: sessionmaker) -> Provide
     if sdwebui is not None:
         providers["sdwebui"] = sdwebui
 
+    gemini = build_gemini_provider(settings, session_factory)
+    if gemini is not None:
+        providers[gemini.name] = gemini
+
     return ProviderRegistry(providers=providers, primary=primary_name)
 
 
@@ -122,3 +126,20 @@ def build_sdwebui_provider(
     from app.providers.sdwebui.provider import SdWebuiProvider
 
     return SdWebuiProvider.from_settings(url, settings, session_factory)
+
+
+def build_gemini_provider(
+    settings: Settings, session_factory: sessionmaker
+) -> ImageProvider | None:
+    """Gemini(ADR-0064 4章)。管理者が有効にしているときだけ作る(既定は無効)。キーが無くても
+    登録はし、`availability` で使えない理由を返す。以降の有効・無効は `app/api/gemini.py` が
+    `ProviderRegistry.set_provider` で反映する。"""
+    from app.domain import gemini_settings
+
+    with session_factory() as session:
+        if not gemini_settings.is_enabled(session):
+            return None
+
+    from app.providers.gemini import GeminiProvider
+
+    return GeminiProvider(settings)
