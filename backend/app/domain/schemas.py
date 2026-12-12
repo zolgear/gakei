@@ -1933,6 +1933,26 @@ class SdWebuiStatusResponse(BaseModel):
     disabled: bool
 
 
+class GeminiStatusResponse(BaseModel):
+    """Gemini の設定の状態(ADR-0064 4章)。キーは一部も返さない。"""
+
+    enabled: bool
+    key_configured: bool
+    key_source: Literal["env", "file"] | None = None
+    # 有効で、キーもあって使えるか。
+    available: bool
+    # true の間は有効・無効とキーを変更できない(Gemini の Run が queued/running)。
+    locked: bool
+
+
+class GeminiKeyUpdateRequest(BaseModel):
+    api_key: str
+
+
+class GeminiEnabledRequest(BaseModel):
+    enabled: bool
+
+
 class SdWebuiLora(BaseModel):
     """接続先の LoRA 1つ(ADR-0038 8章)。`path` とその他のメタ情報は返さない。"""
 

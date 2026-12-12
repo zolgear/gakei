@@ -57,6 +57,7 @@ export const AUTH_SETTINGS_QUERY_KEY = ['auth-settings'] as const
  * 読み直しのあとは応答でこのキャッシュを置き換え、capabilities も取り直す。
  */
 export const SDWEBUI_STATUS_QUERY_KEY = ['sdwebui-status'] as const
+export const GEMINI_STATUS_QUERY_KEY = ['gemini-status'] as const
 
 /**
  * `GET /api/settings/assistant`(ADR-0048)。管理者設定の「アシスタント」と、アイコンレール

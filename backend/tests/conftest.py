@@ -86,6 +86,8 @@ def _isolate_from_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(Settings.model_config, "env_file", None)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    # ADR-0064: 本物の Gemini のキーも持ち込まない(テストは Gemini の API を呼ばない)。
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     # ADR-0017: PROVIDER はもう使わない。FAKE_PROVIDER も明示的な指定が無い限り無効にする
     # (`client` / `client_no_runner` は Settings を直接注入するので、この2つが env 経由に
     # なることはない)。

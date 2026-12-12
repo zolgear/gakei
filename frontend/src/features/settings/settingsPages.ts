@@ -26,6 +26,7 @@ export type SettingsPageId =
   | 'groupNaming'
   | 'comfyui'
   | 'sdwebui'
+  | 'gemini'
   | 'tagDictionary'
   | 'mcp'
   | 'mods'
@@ -51,6 +52,7 @@ export const SETTINGS_PAGE_SLUGS: Record<SettingsPageId, string> = {
   groupNaming: 'group-naming',
   comfyui: 'comfyui',
   sdwebui: 'sdwebui',
+  gemini: 'gemini',
   tagDictionary: 'tag-dictionary',
   mcp: 'mcp',
   mods: 'mods',
@@ -73,6 +75,7 @@ export const ADMIN_SETTINGS_PAGES: readonly SettingsPageId[] = [
   'groupNaming',
   'comfyui',
   'sdwebui',
+  'gemini',
   'mcp',
   'mods',
   'shareLinks',
