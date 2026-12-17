@@ -1776,6 +1776,32 @@ class OpenAIBaseUrlUpdateRequest(BaseModel):
     api_key: str | None = None
 
 
+# -- OpenAI の使うモデル(ADR-0017 4章) ----------------------------------------
+
+
+class OpenAIModelSetting(BaseModel):
+    model: str
+    label: str
+    # 管理者が選択肢から外したか。
+    hidden: bool
+    # 接続先のモデル一覧に載っているか。一覧で判断できないとき(引けない、確かめている途中、
+    # GAKEI の知るモデルが1つも載っていない)は null。
+    listed: bool | None = None
+
+
+class OpenAIModelsSettingsResponse(BaseModel):
+    models: list[OpenAIModelSetting]
+    # 接続先のモデル一覧に無いモデルを選択肢から外すか(既定は外す)。
+    filter_by_connection: bool
+
+
+class OpenAIModelsSettingsUpdateRequest(BaseModel):
+    """`PATCH /api/settings/openai-models`。省略した項目は変えない。"""
+
+    hidden_models: list[str] | None = None
+    filter_by_connection: bool | None = None
+
+
 # -- General settings (ADR-0009、ADR-0013 7章) -------------------------------
 # moderation(Generate 専用)と ComfyUI・SD WebUI のタイムアウトを画面から変える。優先順位は
 # 画面で保存した値(`app_setting`) > 環境変数 > 組み込みの既定値。

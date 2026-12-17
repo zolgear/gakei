@@ -491,6 +491,16 @@
   color: var(--color-text);
 }
 
+.checkboxList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.checkboxNote {
+  color: var(--color-text-muted);
+}
+
 /* ---------- ボタン ---------- */
 
 .primaryButton,

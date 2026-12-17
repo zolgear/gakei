@@ -357,6 +357,18 @@
     "openai": {
       "connectionHeading": "Connection",
       "generationHeading": "Generation",
+      "modelsHeading": "Models",
+      "models": {
+        "label": "Models to use",
+        "help": "Unchecked models are not offered in the model list.",
+        "notListed": "Not on the endpoint",
+        "needOne": "Keep at least one model",
+        "filterLabel": "Hide models the endpoint does not have",
+        "filterHelp": "Removes models that are missing from the endpoint's model list. If the list cannot be fetched, all models are offered.",
+        "loading": "Loading…",
+        "loadFailed": "Could not load the model settings",
+        "retry": "Reload"
+      },
       "svgAuthorModel": {
         "label": "SVG author model",
         "help": "The text model that writes the SVG from the reference image (GPT Image 2.6 SVG output). Leave empty to use the default model. Its tokens are billed on top of the image."

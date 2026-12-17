@@ -71,7 +71,9 @@ def build_registry(settings: Settings, session_factory: sessionmaker) -> Provide
     # (開発・CI・確認用)。
     primary_name = "fake" if settings.fake_provider else "openai"
     providers: dict[str, ImageProvider] = {
-        primary_name: get_provider(primary_name, moderation=settings.moderation)
+        primary_name: get_provider(
+            primary_name, moderation=settings.moderation, session_factory=session_factory
+        )
     }
 
     with session_factory() as session:

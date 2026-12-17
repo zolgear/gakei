@@ -26,7 +26,7 @@ from typing import Any
 import openai
 from openai import AsyncOpenAI
 from openai.types.images_response import ImagesResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
 from app.domain import general_settings
@@ -40,11 +40,13 @@ from app.providers.base import (
     ProgressCallback,
     ProviderCapabilities,
     ProviderError,
+    ProviderStatusSnapshot,
     RunDraft,
     RunOutputImage,
     RunRequest,
     RunResult,
 )
+from app.providers.openai_models import ConnectionModels, ListedModels, ModelLister, usable_models
 
 # InputImage.mime -> (ファイル名の拡張子)。ingest 側が許可する形式(png/jpeg/webp)と対応させる。
 _MIME_TO_EXT = {
@@ -83,27 +85,86 @@ class OpenAIImagesProvider:
     requires_api_key = True
     supports_pricing = True
 
-    def __init__(self, client: AsyncOpenAI | None = None, *, moderation: str = "low") -> None:
+    def __init__(
+        self,
+        client: AsyncOpenAI | None = None,
+        *,
+        moderation: str = "low",
+        session_factory: sessionmaker | None = None,
+        model_lister: ModelLister | None = None,
+    ) -> None:
         """`client` はテスト用、および将来 `AsyncAzureOpenAI` に差し替えるためのフック。
 
         省略した場合は実行のたびに設定(環境変数 / `.env` / 画面で保存したキー)から
         `AsyncOpenAI` を組み立てる。`moderation` は generate のときだけ `finalize_params` が
         params へ足す(ADR-0013)。画面で保存した値(`app_setting`)が無いときの既定値としてだけ
         使う(ADR-0009 2章)。
+
+        `session_factory` は、使うモデルの設定(ADR-0017 4章)を読むために渡す(省くと管理者の
+        設定を見ない)。`model_lister` は接続先のモデル一覧を引く関数(テスト用)。`client` を
+        注入したときは、`model_lister` も渡さない限り接続先に問い合わせない。
         """
         self._injected_client = client
         self._cached_client: AsyncOpenAI | None = None
         # (api_key, base_url) の組でキャッシュする(ADR-0017)。
         self._cached_key: tuple[str, str | None] | None = None
         self._moderation = moderation
+        self._session_factory = session_factory
+        self._connection_models: ConnectionModels | None = None
+        if model_lister is not None:
+            self._connection_models = ConnectionModels(self._model_list_credentials, model_lister)
+        elif client is None:
+            self._connection_models = ConnectionModels(self._model_list_credentials)
+
+    @staticmethod
+    def _model_list_credentials() -> tuple[str, str | None] | None:
+        settings = get_settings()
+        api_key, _source = resolve_key(settings)
+        if not api_key:
+            return None
+        return api_key, resolve_base_url(settings)[0]
+
+    def listed_models(self, *, wait_first: bool = False) -> tuple[bool, ListedModels]:
+        """`(確かめ終えたか, 接続先のモデル一覧)`。待たずに答え、古ければ裏で引き直す。"""
+        if self._connection_models is None:
+            return True, None
+        return self._connection_models.peek(wait_first=wait_first)
+
+    def _restricted(self, listed: ListedModels) -> ProviderCapabilities:
+        caps = openai_spec.build_capabilities(self.name, self.label)
+        hidden: list[str] = []
+        filter_by_connection = True
+        if self._session_factory is not None:
+            with self._session_factory() as db:
+                hidden = general_settings.get_hidden_openai_models(db)
+                filter_by_connection = general_settings.get_openai_filter_by_connection(db)
+        usable = usable_models(
+            openai_spec.MODELS,
+            listed=listed,
+            hidden=hidden,
+            filter_by_connection=filter_by_connection,
+        )
+        return openai_spec.restrict_models(caps, usable)
 
     def capabilities(self) -> ProviderCapabilities:
-        return openai_spec.build_capabilities(self.name, self.label)
+        """接続先で使えるモデルだけを返す(ADR-0017 4章)。接続先の一覧は待たず、まだ分からない
+        間は絞らない(Run の作成も待たせない)。"""
+        return self._restricted(self.listed_models()[1])
 
     def availability(self) -> tuple[bool, str | None]:
         # API キーの有無は POST /api/runs 側で別途チェックする(ADR-0012)。
         # ここでは接続先そのものが使えるかどうかだけを見るため、常に利用可能とする。
         return True, None
+
+    def status_snapshot(self) -> ProviderStatusSnapshot:
+        """`GET /api/capabilities` 用。接続先のモデル一覧を一度も引いていなければ、最初の
+        問い合わせを短い間だけ待ち、それでも済まなければ絞らずに `checking` で返す(フロントは
+        少し後に読み直す)。"""
+        known, listed = self.listed_models(wait_first=True)
+        caps = self._restricted(listed)
+        if not caps.models:
+            return ProviderStatusSnapshot(caps, False, t("openai.noUsableModels"), False)
+        return ProviderStatusSnapshot(caps, True, None, not known)
 
     def finalize_params(self, db: Session, draft: RunDraft) -> dict[str, Any]:
         params = dict(draft.params)
