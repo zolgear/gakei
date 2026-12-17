@@ -422,6 +422,7 @@
     "editRequiresBaseImage": "edit には position=0 の image 入力が必要です"
   },
   "openai": {
+    "noUsableModels": "使えるモデルがありません。管理者設定の OpenAI で、使うモデルを確かめてください。",
     "editRequiresImageInput": "edit には role=image の入力が少なくとも1枚必要です",
     "missingApiKey": "OpenAI の API キーが設定されていません。設定画面でキーを登録してください。",
     "missingImageData": "レスポンスに画像データ(b64_json)が含まれていません",
@@ -446,6 +447,10 @@
     "keyVerifyUnexpected": "接続先から想定外の応答があったため、キーを確かめられませんでした。接続先の URL が OpenAI 互換の API を指しているかを確かめてください"
   },
   "settings": {
+    "openaiModels": {
+      "unknownModel": "知らないモデルが含まれています",
+      "allHidden": "少なくとも1つのモデルを残してください"
+    },
     "general": {
       "invalidModeration": "moderation は auto または low である必要があります",
       "invalidSvgAuthorModel": "SVG を書くモデルの名前は、英数字と . _ : - で 100 文字までにしてください",

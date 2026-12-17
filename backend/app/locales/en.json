@@ -422,6 +422,7 @@
     "editRequiresBaseImage": "edit requires an image input at position=0"
   },
   "openai": {
+    "noUsableModels": "No models are available. Check the models to use under OpenAI in the admin settings.",
     "editRequiresImageInput": "edit requires at least one role=image input",
     "missingApiKey": "No OpenAI API key is set. Add one in the settings screen.",
     "missingImageData": "The response did not include image data (b64_json)",
@@ -446,6 +447,10 @@
     "keyVerifyUnexpected": "The connection returned an unexpected response, so the key was not verified. Check that the URL points to an OpenAI-compatible API"
   },
   "settings": {
+    "openaiModels": {
+      "unknownModel": "The list contains an unknown model",
+      "allHidden": "Keep at least one model"
+    },
     "general": {
       "invalidModeration": "moderation must be auto or low",
       "invalidSvgAuthorModel": "The SVG author model name must use letters, digits and . _ : - (up to 100 characters)",

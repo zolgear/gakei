@@ -31,6 +31,7 @@ from app.deps import (
     get_embedder,
     get_embedding_index_backend,
     get_provider,
+    get_registry,
     get_session,
     get_settings,
     get_wd_downloader,
@@ -77,6 +78,9 @@ from app.domain.schemas import (
     OpenAIBaseUrlUpdateRequest,
     OpenAIKeyStatusResponse,
     OpenAIKeyUpdateRequest,
+    OpenAIModelSetting,
+    OpenAIModelsSettingsResponse,
+    OpenAIModelsSettingsUpdateRequest,
     ProviderLocalitiesResponse,
     ProviderLocalitiesUpdateRequest,
     ProviderLocalitySetting,
@@ -89,7 +93,10 @@ from app.domain.url_origin import same_origin
 from app.embedding.catalog import CLIP_MODELS, ClipModelDownloader, onnx_model_key
 from app.embedding.catalog import is_downloaded as clip_is_downloaded
 from app.i18n import t
+from app.providers import openai_models, openai_spec
 from app.providers.base import ImageProvider
+from app.providers.openai_images import OpenAIImagesProvider
+from app.providers.registry import ProviderRegistry
 from app.worker.annotator import Annotator
 from app.worker.embedder import Embedder
 
@@ -311,6 +318,65 @@ def delete_openai_base_url(
         raise HTTPException(status_code=422, detail=t("openai.baseUrl.clearNeedsKeyRemoval"))
     api_key_domain.delete_file_base_url(settings.data_dir)
     return _base_url_status_response(settings)
+
+
+# -- OpenAI の使うモデル(ADR-0017 4章) -------------------------------------------
+# 接続先で使えないモデルを選択肢から外す。GET は全ログイン者、更新は管理者だけ。
+
+
+def _openai_models_response(
+    db: Session, registry: ProviderRegistry
+) -> OpenAIModelsSettingsResponse:
+    hidden = set(general_settings.get_hidden_openai_models(db))
+    provider = registry.get("openai")
+    listed = provider.listed_models()[1] if isinstance(provider, OpenAIImagesProvider) else None
+    known = openai_models.listed_known_models(openai_spec.MODELS, listed)
+    return OpenAIModelsSettingsResponse(
+        models=[
+            OpenAIModelSetting(
+                model=model.model,
+                label=model.label,
+                hidden=model.model in hidden,
+                listed=None if known is None else model.model in known,
+            )
+            for model in openai_spec.build_capabilities("openai").models
+        ],
+        filter_by_connection=general_settings.get_openai_filter_by_connection(db),
+    )
+
+
+@router.get(
+    "/openai-models",
+    response_model=OpenAIModelsSettingsResponse,
+    operation_id="get_openai_models_settings",
+)
+def get_openai_models_settings(
+    db: Session = Depends(get_session),
+    registry: ProviderRegistry = Depends(get_registry),
+) -> OpenAIModelsSettingsResponse:
+    return _openai_models_response(db, registry)
+
+
+@router.patch(
+    "/openai-models",
+    response_model=OpenAIModelsSettingsResponse,
+    operation_id="update_openai_models_settings",
+)
+def update_openai_models_settings(
+    body: OpenAIModelsSettingsUpdateRequest,
+    db: Session = Depends(get_session),
+    registry: ProviderRegistry = Depends(get_registry),
+    _user: CurrentUser = Depends(require_admin),
+) -> OpenAIModelsSettingsResponse:
+    if body.hidden_models is not None:
+        try:
+            general_settings.validate_hidden_openai_models(body.hidden_models)
+        except general_settings.GeneralSettingsValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        general_settings.save_hidden_openai_models(db, body.hidden_models)
+    if body.filter_by_connection is not None:
+        general_settings.save_openai_filter_by_connection(db, body.filter_by_connection)
+    return _openai_models_response(db, registry)
 
 
 # -- 接続先(`locality`。ADR-0051 3章) -------------------------------------------

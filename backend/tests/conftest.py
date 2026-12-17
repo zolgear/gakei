@@ -99,6 +99,11 @@ def _isolate_from_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
     # 既定の `Host` は `testserver` なので、本番の判定は緩めずに許可の一覧へ載せておく
     # (`test_host_origin_guard.py` は自分で `ALLOWED_HOSTS` を決める)。
     monkeypatch.setenv("ALLOWED_HOSTS", "testserver")
+    # ADR-0017 4章: 接続先のモデル一覧(`GET /models`)を実物に問い合わせない。一覧を引けない
+    # (モデルを絞らない)ものとして扱う。引いた結果を確かめるテストは `model_lister` を渡す。
+    from app.providers import openai_models
+
+    monkeypatch.setattr(openai_models, "fetch_listed_models", lambda _key, _base_url: None)
 
 
 # --- DB の切り替え(ADR-0027 6章) ------------------------------------------------

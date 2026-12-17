@@ -10,6 +10,9 @@ export const OPENAI_BASE_URL_STATUS_QUERY_KEY = ['openai-base-url-status'] as co
  */
 export const GENERAL_SETTINGS_QUERY_KEY = ['general-settings'] as const
 
+/** `GET /api/settings/openai-models`(ADR-0017 4章)。OpenAI の設定の「モデル」が読む。 */
+export const OPENAI_MODELS_SETTINGS_QUERY_KEY = ['openai-models-settings'] as const
+
 /** `GET /api/about`(ADR-0021 3章)。「GAKEI について」だけが読む。 */
 export const ABOUT_QUERY_KEY = ['about'] as const
 

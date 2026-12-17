@@ -10,6 +10,9 @@
  *   (画面で保存した値が優先。注記だけ出す)。
  * - 「保存で反映」: SVG を書くモデル(ADR-0062 2章)。モデルは増えていくので、選択肢にせず名前を
  *   入れる。空欄で保存すると組み込みの既定に戻す(既定は入力欄の placeholder に出す)。
+ * - 「保存で反映」: 使うモデル(ADR-0017 4章)。接続先で使えないモデルを選択肢から外す。接続先の
+ *   モデル一覧に無いモデルを自動で外すかどうかと、管理者が手で外すモデル。
+ *   `PATCH /api/settings/openai-models` に送り、モデルの選択肢(capabilities)を読み直す。
  * - 「接続」: 接続先(`locality`。ADR-0051 3章。`ProviderLocalityCard`)。別の API なので、
  *   ページの保存には混ぜずダイアログでその場で送る。
  */
@@ -22,9 +25,11 @@ import {
   getGeneralSettings,
   getOpenAiBaseUrlStatus,
   getOpenAiKeyStatus,
+  getOpenAiModelsSettings,
   setOpenAiBaseUrl,
   setOpenAiKey,
   updateGeneralSettings,
+  updateOpenAiModelsSettings,
   type ModerationSetting,
   type OpenAIBaseUrlStatus,
   type OpenAIKeyStatus,
@@ -42,9 +47,10 @@ import {
   LLM_CONNECTIONS_QUERY_KEY,
   OPENAI_BASE_URL_STATUS_QUERY_KEY,
   OPENAI_KEY_STATUS_QUERY_KEY,
+  OPENAI_MODELS_SETTINGS_QUERY_KEY,
 } from '../queryKeys'
 import { SettingsPageFrame } from '../SettingsPageFrame'
-import { ConnectionCard, QueryStatus, SettingsRow, SettingsSection } from '../SettingsParts'
+import { ConnectionCard, QueryStatus, SettingsRow, SettingsSection, SettingsSwitch } from '../SettingsParts'
 import { useSettingsShell } from '../settingsShell'
 import { useSettingsDraft } from '../useSettingsDraft'
 import styles from '../settings.module.css'
@@ -56,6 +62,10 @@ interface OpenAiDraft {
   moderation: ModerationValue | null
   /** SVG を書くモデル。空文字は未設定(組み込みの既定を使う)。 */
   svgAuthorModel: string
+  /** 選択肢から外すモデル(定義の順)。 */
+  hiddenModels: string[]
+  /** 接続先のモデル一覧に無いモデルを外すか。 */
+  filterByConnection: boolean
 }
 
 export function OpenAiSettingsPage() {
@@ -66,28 +76,55 @@ export function OpenAiSettingsPage() {
   const generalQuery = useQuery({ queryKey: GENERAL_SETTINGS_QUERY_KEY, queryFn: getGeneralSettings })
   const moderation = generalQuery.data?.moderation
   const svgAuthorModel = generalQuery.data?.svg_author_model
+  const modelsQuery = useQuery({ queryKey: OPENAI_MODELS_SETTINGS_QUERY_KEY, queryFn: getOpenAiModelsSettings })
+  const models = modelsQuery.data
 
   const saved = useMemo<OpenAiDraft | undefined>(
     () =>
-      moderation && svgAuthorModel
+      moderation && svgAuthorModel && models
         ? {
             moderation: moderation.value,
             svgAuthorModel: svgAuthorModel.source === 'setting' ? svgAuthorModel.value : '',
+            hiddenModels: models.models.filter((m) => m.hidden).map((m) => m.model),
+            filterByConnection: models.filter_by_connection,
           }
         : undefined,
-    [moderation, svgAuthorModel],
+    [moderation, svgAuthorModel, models],
   )
   const draft = useSettingsDraft<OpenAiDraft>({
     saved,
+    validate: (values) =>
+      models && values.hiddenModels.length >= models.models.length ? { hiddenModels: o.models.needOne } : {},
     save: async (patch) => {
       const body: Parameters<typeof updateGeneralSettings>[0] = {}
       if (patch.moderation !== undefined) body.moderation = patch.moderation
       if (patch.svgAuthorModel !== undefined) body.svg_author_model = patch.svgAuthorModel.trim() || null
-      if (Object.keys(body).length === 0) return
-      const next = await updateGeneralSettings(body)
-      queryClient.setQueryData(GENERAL_SETTINGS_QUERY_KEY, next)
+      if (Object.keys(body).length > 0) {
+        const next = await updateGeneralSettings(body)
+        queryClient.setQueryData(GENERAL_SETTINGS_QUERY_KEY, next)
+      }
+      if (patch.hiddenModels !== undefined || patch.filterByConnection !== undefined) {
+        const next = await updateOpenAiModelsSettings({
+          hidden_models: patch.hiddenModels,
+          filter_by_connection: patch.filterByConnection,
+        })
+        queryClient.setQueryData(OPENAI_MODELS_SETTINGS_QUERY_KEY, next)
+        // モデルの選択肢が変わる
+        void queryClient.invalidateQueries({ queryKey: ['capabilities'] })
+      }
     },
   })
+
+  const toggleModel = (model: string, use: boolean) => {
+    if (!models || !draft.values) return
+    const hidden = new Set(draft.values.hiddenModels)
+    if (use) hidden.delete(model)
+    else hidden.add(model)
+    draft.set(
+      'hiddenModels',
+      models.models.map((m) => m.model).filter((m) => hidden.has(m)),
+    )
+  }
 
   const resetPending = draft.values?.moderation === null
   const shownModeration = draft.values ? (draft.values.moderation ?? moderation?.default) : undefined
@@ -98,6 +135,53 @@ export function OpenAiSettingsPage() {
         <OpenAiKeyCard />
         <OpenAiBaseUrlCard />
         <ProviderLocalityCard provider="openai" />
+      </SettingsSection>
+
+      <SettingsSection heading={o.modelsHeading}>
+        <QueryStatus
+          isLoading={modelsQuery.isLoading}
+          isError={modelsQuery.isError}
+          loadingText={o.models.loading}
+          errorText={o.models.loadFailed}
+          retryText={o.models.retry}
+          onRetry={() => void modelsQuery.refetch()}
+        />
+        {models && draft.values && (
+          <>
+            <SettingsRow label={o.models.label} description={o.models.help} changed={draft.isChanged('hiddenModels')}>
+              <div className={styles.checkboxList} role="group" aria-label={o.models.label}>
+                {models.models.map((m) => (
+                  <label key={m.model} className={styles.checkboxRow}>
+                    <input
+                      type="checkbox"
+                      checked={!draft.values?.hiddenModels.includes(m.model)}
+                      disabled={draft.saving}
+                      onChange={(e) => toggleModel(m.model, e.target.checked)}
+                    />
+                    <span>{m.label}</span>
+                    {m.listed === false && draft.values?.filterByConnection && (
+                      <span className={styles.checkboxNote}>{o.models.notListed}</span>
+                    )}
+                  </label>
+                ))}
+              </div>
+              {draft.errors.hiddenModels && <p className={styles.errorText}>{draft.errors.hiddenModels}</p>}
+            </SettingsRow>
+            <SettingsRow
+              label={o.models.filterLabel}
+              htmlFor="gakei-openai-filter-models"
+              description={o.models.filterHelp}
+              changed={draft.isChanged('filterByConnection')}
+            >
+              <SettingsSwitch
+                id="gakei-openai-filter-models"
+                checked={draft.values.filterByConnection}
+                disabled={draft.saving}
+                onChange={(checked) => draft.set('filterByConnection', checked)}
+              />
+            </SettingsRow>
+          </>
+        )}
       </SettingsSection>
 
       <SettingsSection heading={o.generationHeading}>

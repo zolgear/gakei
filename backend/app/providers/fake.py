@@ -13,12 +13,12 @@ import re
 import uuid
 
 from PIL import Image, ImageDraw, ImageOps
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.domain import general_settings
 from app.domain.sizes import parse_size
 from app.i18n import t
-from app.providers import openai_spec
+from app.providers import openai_models, openai_spec
 from app.providers.base import (
     InputImage,
     PartialImageEvent,
@@ -77,13 +77,26 @@ class FakeProvider:
     requires_api_key = False
     supports_pricing = True
 
-    def __init__(self, *, moderation: str = "low") -> None:
+    def __init__(
+        self, *, moderation: str = "low", session_factory: sessionmaker | None = None
+    ) -> None:
         # generate のときだけ finalize_params が params へ足す(ADR-0013)。画面で保存した
         # 値(`app_setting`)が無いときの既定値としてだけ使う(ADR-0009 2章)。
         self._moderation = moderation
+        # 使うモデルの設定(ADR-0017 4章)を読む。接続先が無いので、管理者が外したモデルだけを
+        # 外す(画面の確認用)。
+        self._session_factory = session_factory
 
     def capabilities(self) -> ProviderCapabilities:
-        return openai_spec.build_capabilities(self.name, self.label)
+        caps = openai_spec.build_capabilities(self.name, self.label)
+        if self._session_factory is None:
+            return caps
+        with self._session_factory() as db:
+            hidden = general_settings.get_hidden_openai_models(db)
+        usable = openai_models.usable_models(
+            openai_spec.MODELS, listed=None, hidden=hidden, filter_by_connection=False
+        )
+        return openai_spec.restrict_models(caps, usable)
 
     def availability(self) -> tuple[bool, str | None]:
         return True, None

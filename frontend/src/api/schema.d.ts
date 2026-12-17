@@ -1872,6 +1872,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/openai-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Openai Models Settings */
+        get: operations["get_openai_models_settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Openai Models Settings */
+        patch: operations["update_openai_models_settings"];
+        trace?: never;
+    };
     "/api/settings/provider-localities": {
         parameters: {
             query?: never;
@@ -7739,6 +7757,34 @@ export interface components {
         OpenAIKeyUpdateRequest: {
             /** Api Key */
             api_key: string;
+        };
+        /** OpenAIModelSetting */
+        OpenAIModelSetting: {
+            /** Model */
+            model: string;
+            /** Label */
+            label: string;
+            /** Hidden */
+            hidden: boolean;
+            /** Listed */
+            listed?: boolean | null;
+        };
+        /** OpenAIModelsSettingsResponse */
+        OpenAIModelsSettingsResponse: {
+            /** Models */
+            models: components["schemas"]["OpenAIModelSetting"][];
+            /** Filter By Connection */
+            filter_by_connection: boolean;
+        };
+        /**
+         * OpenAIModelsSettingsUpdateRequest
+         * @description `PATCH /api/settings/openai-models`。省略した項目は変えない。
+         */
+        OpenAIModelsSettingsUpdateRequest: {
+            /** Hidden Models */
+            hidden_models?: string[] | null;
+            /** Filter By Connection */
+            filter_by_connection?: boolean | null;
         };
         /**
          * OperationCapabilities
@@ -14765,6 +14811,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpenAIBaseUrlStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_openai_models_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gakei_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenAIModelsSettingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_openai_models_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gakei_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenAIModelsSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenAIModelsSettingsResponse"];
                 };
             };
             /** @description Validation Error */

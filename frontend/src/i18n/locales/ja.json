@@ -357,6 +357,18 @@
     "openai": {
       "connectionHeading": "接続",
       "generationHeading": "生成",
+      "modelsHeading": "モデル",
+      "models": {
+        "label": "使うモデル",
+        "help": "チェックを外したモデルは、モデルの選択肢に出しません。",
+        "notListed": "接続先にありません",
+        "needOne": "少なくとも1つのモデルを残してください",
+        "filterLabel": "接続先に無いモデルを出さない",
+        "filterHelp": "接続先のモデル一覧に無いモデルを、選択肢から外します。一覧を取得できない接続先では、すべて出します。",
+        "loading": "読み込み中…",
+        "loadFailed": "モデルの設定を読み込めませんでした",
+        "retry": "再読み込み"
+      },
       "svgAuthorModel": {
         "label": "SVG を書くモデル",
         "help": "SVG の出力(GPT Image 2.6)で、参照の画像から SVG を書くテキストのモデル。空欄なら既定のモデルを使います。料金は画像の分に、このモデルのトークンの分が加わります。"
