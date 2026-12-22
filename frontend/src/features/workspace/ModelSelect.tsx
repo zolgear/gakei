@@ -39,7 +39,7 @@ export function ModelSelect({ caps, provider, model, selectedModelDescription, o
   const links = modelFieldLinks(providers, { provider, model }, admin)
   return (
     <div className={`${fieldStyles.field} ${styles.spanTwo}`}>
-      <label htmlFor="model" title="model">
+      <label htmlFor="model" className={styles.srOnly}>
         {ip.modelLabel}
       </label>
       {showFilter && (

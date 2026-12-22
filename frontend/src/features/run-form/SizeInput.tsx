@@ -1,5 +1,6 @@
 /**
- * サイズ入力。プリセット選択 + 任意の幅×高さ。
+ * サイズ入力。比率のボタン(`sizeRatios.ts`)+ プリセット選択 + 任意の幅×高さ。
+ * 幅×高さの欄は「任意の幅 × 高さ」を選んだとき(とプリセットに無いサイズのとき)だけ出す。
  * 「◯の倍数に丸める」ボタンは廃止し、代わりに入力欄の blur 時と送信時に自動で丸める
  * (RunForm.tsx の送信処理側。ここでは blur 時の丸めと、丸めたことを知らせる一時的な注記を持つ)。
  */
@@ -17,6 +18,7 @@ import {
   validateSizeState,
   type SizeState,
 } from './sizeValidation'
+import { activeSizeRatio, sizeRatioOptions, sizeStateForRatio } from './sizeRatios'
 import styles from './ParamField.module.css'
 import sizeStyles from './SizeInput.module.css'
 
@@ -43,13 +45,24 @@ function findPresetIndex(presets: ReturnType<typeof sizePresetsFor>, value: Size
   })
 }
 
+/** 比率の図形の大きさ(px)。どの比率でも見た目の面積がおよそ同じになるようにする。 */
+function ratioShapeSize(width: number, height: number): { width: number; height: number } {
+  const scale = Math.sqrt(260 / (width * height))
+  return { width: Math.round(width * scale), height: Math.round(height * scale) }
+}
+
 export function SizeInput({ constraints, value, onChange }: SizeInputProps) {
   const { t } = useI18n()
   const si = t.runForm.sizeInput
   // プロバイダーの制約で選べるものだけ(auto を受け付けない・長辺が短いプロバイダーなど)。
   const presets = sizePresetsFor(constraints)
   const presetIndex = findPresetIndex(presets, value)
-  const selectValue = presetIndex >= 0 ? String(presetIndex) : 'custom'
+  // 「任意の幅 × 高さ」を選んだら、値がプリセットと同じでも幅×高さの欄を出したままにする
+  // (打っている途中でプリセットと一致しても、欄が消えないように)。
+  const [customOpen, setCustomOpen] = useState(false)
+  const isCustom = value.mode === 'custom' && (customOpen || presetIndex < 0)
+  const selectValue = isCustom || presetIndex < 0 ? 'custom' : String(presetIndex)
+  const activeRatio = activeSizeRatio(value)
 
   // 表示中の値に対して丸めた後の状態で検証する(丸めは blur・送信時に自動で行われるため、
   // 「16の倍数でない」エラーは実質常に解消される想定。それでも残る制約だけをここで示す)。
@@ -76,6 +89,7 @@ export function SizeInput({ constraints, value, onChange }: SizeInputProps) {
   }
 
   function handlePresetChange(raw: string) {
+    setCustomOpen(raw === 'custom')
     if (raw === 'custom') {
       onChange({ mode: 'custom', width: value.width || 1024, height: value.height || 1024 })
       return
@@ -107,10 +121,10 @@ export function SizeInput({ constraints, value, onChange }: SizeInputProps) {
 
   return (
     <div className={sizeStyles.sizeField}>
-      <label htmlFor="size-preset" title="size">
-        {si.label}
-      </label>
-      <div className={sizeStyles.sizeRow}>
+      <div className={sizeStyles.headRow}>
+        <label htmlFor="size-preset" title="size">
+          {si.label}
+        </label>
         <select
           id="size-preset"
           className={sizeStyles.presetSelect}
@@ -124,8 +138,34 @@ export function SizeInput({ constraints, value, onChange }: SizeInputProps) {
           ))}
           <option value="custom">{customSizeLabel()}</option>
         </select>
+      </div>
 
-        {value.mode === 'custom' && (
+      <div className={sizeStyles.ratios} role="group" aria-label={si.ratioGroup}>
+        {sizeRatioOptions(constraints).map((ratio) => (
+          <button
+            key={ratio.key}
+            type="button"
+            className={sizeStyles.ratio}
+            aria-pressed={activeRatio === ratio.key}
+            onClick={() => {
+              setCustomOpen(false)
+              onChange(sizeStateForRatio(constraints, value, ratio.key))
+            }}
+          >
+            <span className={sizeStyles.ratioIcon} aria-hidden="true">
+              <span
+                className={sizeStyles.ratioShape}
+                data-auto={ratio.key === 'auto' || undefined}
+                style={ratioShapeSize(ratio.width, ratio.height)}
+              />
+            </span>
+            {ratio.key === 'auto' ? si.ratioAuto : ratio.key}
+          </button>
+        ))}
+      </div>
+
+      <div className={sizeStyles.sizeRow}>
+        {isCustom && (
           // 幅・×・高さは1つのまとまりにし、行に収まらないときはまとめて次の行へ折り返す
           // (数値欄が潰れて4桁が欠けないように)。
           <div className={sizeStyles.dimensions}>
@@ -136,25 +176,21 @@ export function SizeInput({ constraints, value, onChange }: SizeInputProps) {
               aria-label={si.widthAria}
               className={sizeStyles.dimensionInput}
               value={value.width}
-              onChange={(e) => onChange({ ...value, width: Number(e.target.value) })}
+              onChange={(e) => {
+                setCustomOpen(true)
+                onChange({ ...value, width: Number(e.target.value) })
+              }}
               onBlur={handleWidthBlur}
             />
-            {selectValue === 'custom' ? (
-              // 任意の幅×高さのときだけ、「×」を入れ替えのボタンにする(プリセット選択中は文字のまま)。
-              <button
-                type="button"
-                className={sizeStyles.swapButton}
-                aria-label={si.swapLabel}
-                title={si.swapLabel}
-                onClick={handleSwap}
-              >
-                ×
-              </button>
-            ) : (
-              <span className={sizeStyles.times} aria-hidden="true">
-                ×
-              </span>
-            )}
+            <button
+              type="button"
+              className={sizeStyles.swapButton}
+              aria-label={si.swapLabel}
+              title={si.swapLabel}
+              onClick={handleSwap}
+            >
+              ×
+            </button>
             <input
               id="size-height"
               type="number"
@@ -162,7 +198,10 @@ export function SizeInput({ constraints, value, onChange }: SizeInputProps) {
               aria-label={si.heightAria}
               className={sizeStyles.dimensionInput}
               value={value.height}
-              onChange={(e) => onChange({ ...value, height: Number(e.target.value) })}
+              onChange={(e) => {
+                setCustomOpen(true)
+                onChange({ ...value, height: Number(e.target.value) })
+              }}
               onBlur={handleHeightBlur}
             />
           </div>

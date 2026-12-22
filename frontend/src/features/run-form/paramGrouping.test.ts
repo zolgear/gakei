@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PRIMARY_PARAMS, groupParamsForProvider, isWideParam, splitPrimaryParams } from './paramGrouping'
+import { PRIMARY_PARAMS, groupParamsForProvider, isRowParam, isWideParam, splitPrimaryParams } from './paramGrouping'
 import type { ParamDef } from '../../api/client'
 
 function makeDef(name: string): ParamDef {
@@ -99,9 +99,18 @@ describe('isWideParam(設定グリッドで2マス分を使う欄)', () => {
 })
 
 describe('isWideParam(選択肢の多いスイッチ)', () => {
-  it('選択肢が4つ以上のスイッチは幅いっぱいにする(GIF を足したファイル形式)', () => {
-    const base = { name: 'output_format', type: 'enum', label: 'x', widget: 'segmented' } as const
+  it('選択肢が4つ以上のスイッチは幅いっぱいにする(画質など)', () => {
+    const base = { name: 'quality', type: 'enum', label: 'x', widget: 'segmented' } as const
     expect(isWideParam({ ...base, choices: ['png', 'jpeg', 'webp'] } as never)).toBe(false)
     expect(isWideParam({ ...base, choices: ['png', 'jpeg', 'webp', 'gif'] } as never)).toBe(true)
+  })
+
+  it('ファイル形式などは、選択肢の数によらず1行で出す', () => {
+    const def = { ...makeDef('output_format'), widget: 'segmented', choices: ['png', 'jpeg', 'webp'] } as ParamDef
+    expect(isRowParam(def)).toBe(true)
+    expect(isWideParam(def)).toBe(true)
+    expect(isRowParam(makeDef('quality'))).toBe(false)
+    // 同じ名前でも選択肢でなければ(ComfyUI のワークフローの項目など)普通の欄のまま。
+    expect(isRowParam({ ...def, type: 'text' })).toBe(false)
   })
 })

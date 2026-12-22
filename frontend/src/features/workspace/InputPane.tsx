@@ -52,6 +52,7 @@ import { useMentionPlacement } from '../prompt-sets/useMentionPlacement'
 import { AddInputImagesDialog } from './AddInputImagesDialog'
 import { InputChipsRow, type InputImagesProps } from './InputChipsRow'
 import { InputImageTiles } from './InputImageTiles'
+import { InputImageTools } from './InputImageTools'
 import { ModelSelect } from './ModelSelect'
 import { OtherParamsDetails, PrimaryParamFields } from './ParamFields'
 import { AssetGroupField } from '../run-form/AssetGroupField'
@@ -109,6 +110,9 @@ interface InputPaneProps {
    */
   layout: StudioLayout
 }
+
+/** 文字数を出し始める割合(上限に対する)。 */
+const CHAR_COUNT_FROM = 0.8
 
 export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPreviewAsset, layout }: InputPaneProps) {
   const { t } = useI18n()
@@ -422,9 +426,8 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
   const blockReasons: string[] = []
   // テンプレートモード(実験)では、プロンプト欄ではなく組み立ての結果を見る(その案内は
   // テンプレートの選択の中に出す)。
-  if (!promptValid && form.promptTemplate === null) {
-    blockReasons.push(ip.promptRequired)
-  }
+  // まだ何も書いていないだけのときは赤字で出さず、押せない生成ボタンのツールチップで伝える。
+  const promptMissing = !promptValid && form.promptTemplate === null
   if (!form.sizeValid) blockReasons.push(...form.sizeErrors)
   if (form.incompatibleErrors.length > 0) blockReasons.push(...form.incompatibleErrors)
   if (form.hasDeletedInputs) blockReasons.push(ip.deletedInputsPresent)
@@ -462,8 +465,9 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
   // textarea + メンションポップオーバーは mention state と密結合なので、ここで組み立てて
   // スロット(ReactNode)として渡す(コンポーネント化しない)。
   // 文字数はプロンプト欄の右下に重ねる(欄のすぐそばで、操作列を広げない)。
-  const charCount = (
-    <span className={styles.charCount}>
+  // 上限に近づいたときだけ出す。
+  const charCount = form.promptLength >= form.promptMax * CHAR_COUNT_FROM && (
+    <span className={styles.charCount} data-over={form.promptLength > form.promptMax || undefined}>
       {form.promptLength} / {form.promptMax}
     </span>
   )
@@ -633,6 +637,7 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
       repeat={form.repeat}
       canSubmit={form.canSubmit}
       isSubmitting={form.isSubmitting}
+      disabledReason={promptMissing ? ip.promptRequired : null}
       onSubmit={() => form.submit()}
       variant={layout === 'sidebar' ? 'stacked' : 'inline'}
     />
@@ -688,7 +693,7 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
       value={form.assetGroupId}
       groups={form.assetGroups}
       onChange={form.setAssetGroupId}
-      className={styles.spanTwo}
+      className={`${styles.spanTwo} ${styles.paramRow}`}
     />
   )
 
@@ -705,6 +710,8 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
 
   const slots = {
     inputImages,
+    inputTools: layout === 'sidebar' ? <InputImageTools {...inputImagesProps} /> : null,
+    onDropInputs: editLogic.handleDrop,
     promptEditor,
     promptAssist: (
       <RegionPromptAssist

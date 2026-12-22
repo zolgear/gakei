@@ -4,12 +4,16 @@
  * 現行の DOM のまま組み立てるだけで、状態・ハンドラは持たない。サイドバー配置
  * (`InputPaneSidebarLayout`、予定)も同じ `InputPaneSlots` を受ける。
  */
-import type { ReactNode } from 'react'
+import type { DragEvent, ReactNode } from 'react'
 import styles from './InputPane.module.css'
 
 /** `InputPane` が組み立てた各部分の受け渡し口。配置(bottom/sidebar)ごとの並べ方が使う。 */
 export interface InputPaneSlots {
   inputImages: ReactNode
+  /** 入力画像の道具(追加・スケッチ・領域・配置)。下段ではチップ行に含むので null。 */
+  inputTools: ReactNode
+  /** 入力の枠へのドロップ(サイドバー配置だけ。下段ではチップ行と `InputPane` が受ける)。 */
+  onDropInputs: (e: DragEvent<HTMLElement>) => void
   promptEditor: ReactNode
   /** プロンプトの上に出す、領域の入力の補助(ADR-0053)。無ければ null。 */
   promptAssist: ReactNode
@@ -18,7 +22,7 @@ export interface InputPaneSlots {
   notices: ReactNode
   modelField: ReactNode
   paramFields: ReactNode
-  /** 出力を入れるグループ(ADR-0022)。モデルの直下に同じ幅で置く。 */
+  /** 出力を入れるグループ(ADR-0022)。主なパラメーターの後に1行で置く。 */
   groupField: ReactNode
   otherParams: ReactNode
   /** 画像の生成情報を読み込んだ後の通知(ADR-0038 9章)。無ければ null。先頭に置く。 */
@@ -58,8 +62,8 @@ export function InputPaneBottomLayout({
         <div className={styles.settingsColumn}>
           <div className={styles.settingsGrid}>
             {modelField}
-            {groupField}
             {paramFields}
+            {groupField}
             {otherParams}
           </div>
         </div>

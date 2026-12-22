@@ -8,8 +8,7 @@
   padding: 0 12px 0 14px;
   padding-left: max(14px, env(safe-area-inset-left));
   padding-right: max(12px, env(safe-area-inset-right));
-  background: var(--color-bg-raised);
-  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-base);
 }
 
 .drawerToggle {
@@ -42,8 +41,8 @@
 
 .tabs {
   display: flex;
-  align-items: stretch;
-  gap: 2px;
+  align-items: center;
+  gap: 4px;
   height: var(--shell-appbar-h);
   min-width: 0;
   overflow-x: auto;
@@ -55,14 +54,16 @@
 }
 
 .tab {
-  height: var(--shell-appbar-h);
+  height: 32px;
   min-width: 56px;
   padding: 0 14px;
   display: flex;
   align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
   background: transparent;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: var(--radius-lg);
   color: var(--color-text-muted);
   font-size: 13px;
   font-weight: 400;
@@ -73,7 +74,7 @@
 .tabActive {
   color: var(--color-text);
   font-weight: 600;
-  border-bottom-color: var(--color-accent);
+  background: var(--color-header-band);
 }
 
 .spacer {
@@ -98,6 +99,11 @@
   border-radius: var(--radius-pill);
   font-size: 12px;
   white-space: nowrap;
+}
+
+/* 何も動いていないときは出さない(読み上げの status は残す)。 */
+.queueBadge[data-idle='true'] {
+  opacity: 0;
 }
 
 .queueDot {
@@ -136,23 +142,23 @@
 }
 
 .newRunButton {
-  height: 36px;
+  height: 34px;
   min-width: 44px;
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 0 14px;
-  background: var(--color-accent);
-  color: #17181b;
-  border: 0;
-  border-radius: var(--radius);
+  /* 塗りの強調は、画面で1つの「生成」に任せる。 */
+  background: transparent;
+  color: var(--color-text);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
   font-size: 13px;
-  font-weight: 600;
   white-space: nowrap;
 }
 
 .newRunButton:hover {
-  background: var(--color-accent-hover);
+  background: var(--color-header-band);
 }
 
 @media (max-width: 767px) {
@@ -177,6 +183,7 @@
   /* 「生成」「履歴」「マップ」の3つを 390px 幅に収める(高さは 48px のままなので、押せる範囲は足りる)。
      それより狭いと、タブの列だけが横にスクロールする。 */
   .tab {
+    height: 44px;
     min-width: 0;
     padding: 0 8px;
   }

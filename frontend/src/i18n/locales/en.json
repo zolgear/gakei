@@ -1820,9 +1820,9 @@
       "loadFailed": "Failed to load"
     },
     "inputTiles": {
-      "heading": "Input images",
       "movePrev": "Move earlier",
-      "moveNext": "Move later"
+      "moveNext": "Move later",
+      "addImage": "Image"
     },
     "inputChips": {
       "label": "Input",
@@ -1859,7 +1859,7 @@
       "submitting": "Starting run...",
       "generate": "Generate",
       "generateRepeat": "Generate ×{count}",
-      "submittedNotice": "Generation started. Progress appears in the result area above",
+      "submittedNotice": "Generation started. Progress appears in the result area",
       "openSettings": "Open settings",
       "modelLabel": "Model",
       "providerUnavailableSuffix": " (unavailable)",
@@ -1877,7 +1877,8 @@
       "maskRequired": "This model requires a mask to run",
       "maskUnsupported": "The selected model does not support masks. Remove the mask or choose a model that supports masks.",
       "repeatInvalid": "Repeat must be a whole number from {min} to {max}",
-      "viewComfyWorkflow": "View workflow"
+      "viewComfyWorkflow": "View workflow",
+      "otherParamsChanged": "{count} changed"
     },
     "resultPane": {
       "viewModeGroup": "View",
@@ -1919,7 +1920,9 @@
       "undoAction": "Undo",
       "inputPrefix": "Input · {width} × {height}",
       "repeatProgress": "Repeat {index} / {total}",
-      "workflow": "Workflow"
+      "workflow": "Workflow",
+      "recentHeading": "Continue from a recent image",
+      "openHistory": "Open history"
     },
     "runPromptActions": {
       "insertIntoPrompt": "Insert into prompt",
@@ -1974,7 +1977,9 @@
       "totalCount": "{total} images in total",
       "totalCountTooMany": "{total} images in total (over the limit of {max}; cannot run)",
       "boolOn": "On",
-      "boolOff": "Off"
+      "boolOff": "Off",
+      "increase": "Increase {label}",
+      "decrease": "Decrease {label}"
     },
     "repeat": {
       "label": "Repeat",
@@ -2074,7 +2079,9 @@
           },
           "label": "2160 × 3840 (4K portrait, experimental)"
         }
-      ]
+      ],
+      "ratioGroup": "Aspect ratio",
+      "ratioAuto": "Auto"
     },
     "sizeValidation": {
       "positiveInteger": "width and height must be positive integers",
