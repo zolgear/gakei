@@ -17,11 +17,12 @@ import {
 } from '../run-form/dependencies'
 import { REPEAT_MAX, REPEAT_MIN, repeatParamDef, repeatTotalText } from '../run-form/repeat'
 import { ParamField } from '../run-form/ParamField'
-import { HIDDEN_WHEN_DISABLED, isWideParam } from '../run-form/paramGrouping'
+import { HIDDEN_WHEN_DISABLED, isRowParam, isWideParam } from '../run-form/paramGrouping'
 import type { RawParamValues } from '../run-form/paramsBuilder'
 import { unspecifiedRawValue } from '../run-form/paramsBuilder'
 import { SizeInput } from '../run-form/SizeInput'
 import { roundSizeStateToMultiple, type SizeState } from '../run-form/sizeValidation'
+import { changedParamCount } from './changedParams'
 import styles from './InputPane.module.css'
 
 interface ParamFieldsCommonProps {
@@ -170,7 +171,7 @@ export function PrimaryParamFields({
           repeatField(repeatTotal ? { text: repeatTotal } : null)
         ) : // 文章(ネガティブプロンプトなど)と seed の欄は、1マスでは狭いので2マス分を使う。
         isWideParam(def) ? (
-          <div key={def.name} className={styles.spanTwo}>
+          <div key={def.name} className={isRowParam(def) ? `${styles.spanTwo} ${styles.paramRow}` : styles.spanTwo}>
             {renderField(def)}
           </div>
         ) : (
@@ -198,9 +199,13 @@ export function OtherParamsDetails({
   const ip = t.workspace.inputPane
   if (other.length === 0) return null
   const active = activeRawParams(defs, rawParams, conditionalParams, { hasMask })
+  const changed = changedParamCount(other, active)
   return (
-    <details className={styles.otherDetails}>
-      <summary className={styles.otherSummary}>{ip.otherParams}</summary>
+    <details className={`${styles.otherDetails} ${styles.paramRow}`}>
+      <summary className={styles.otherSummary}>
+        <span>{ip.otherParams}</span>
+        {changed > 0 && <span className={styles.otherChanged}>{fmt(ip.otherParamsChanged, { count: changed })}</span>}
+      </summary>
       <div className={styles.otherBody}>
         {other.map((def) => (
           <ParamField

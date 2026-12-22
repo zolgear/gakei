@@ -38,7 +38,7 @@ export function AssetGroupField({ value, groups, onChange, className }: AssetGro
 
   return (
     <div className={className ? `${styles.root} ${className}` : styles.root}>
-      <div className={fieldStyles.field}>
+      <div className={fieldStyles.field} data-row>
         <label htmlFor="asset-group">{t.runForm.group.label}</label>
         <div className={styles.row}>
           <select

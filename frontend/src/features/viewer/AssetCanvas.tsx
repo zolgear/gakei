@@ -145,6 +145,16 @@ function CanvasToolbar({ scalePercent, leading }: { scalePercent: number; leadin
   )
 }
 
+/** 市松模様(index.css の `.checkerboard`。20px 角)を、表示倍率によらず画面で同じ大きさにする。 */
+function checkerboardScale(scalePercent: number): { backgroundSize: string; backgroundPosition: string } {
+  const cell = 2000 / Math.max(1, scalePercent)
+  const half = cell / 2
+  return {
+    backgroundSize: `${cell}px ${cell}px`,
+    backgroundPosition: `0 0, 0 ${half}px, ${half}px -${half}px, -${half}px 0px`,
+  }
+}
+
 export function AssetCanvas({
   asset,
   toolbarLeading,
@@ -272,7 +282,7 @@ function ImageCanvas({
         >
           <CanvasToolbar scalePercent={scalePercent} leading={toolbarLeading} />
           <TransformComponent
-            wrapperClass={`${styles.wrapper} checkerboard`}
+            wrapperClass={styles.wrapper}
             // ライブラリが注入する <style> の `width/height: fit-content` が .wrapper と同じ詳細度で
             // 後勝ちし、ラッパーが画像の等倍サイズに縮む。パン境界(getComponentsSizes)がその
             // 誤った高さで計算され、縦長画像を等倍にすると上下の可動範囲が 0 になる。
@@ -282,12 +292,16 @@ function ImageCanvas({
           >
             <img
               src={urlFor ? urlFor(variant) : assetUrl(asset.id, variant)}
+              // 市松模様は画像の下だけに敷く(透過の部分だけに見える)。画像ごと縮むので、模様は逆に広げて
+              // 画面での大きさをそろえる。
+              className="checkerboard"
               alt={t.viewer.imageAlt}
               width={asset.width}
               height={asset.height}
               style={{
                 width: asset.width,
                 height: asset.height,
+                ...checkerboardScale(scalePercent),
                 // 画像は transform で縮めて出すので、ぼかしの強さは画像の大きさに比べて決める。
                 ...(masked
                   ? { filter: `blur(${Math.max(16, Math.round(Math.max(asset.width, asset.height) / 30))}px)`, clipPath: 'inset(0)' }

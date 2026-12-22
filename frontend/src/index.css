@@ -9,7 +9,8 @@
   /* 地・パネル・境界 */
   --color-bg: #17181b;
   --color-bg-raised: #1f2125; /* パネル */
-  --color-bg-sunken: #1b1c20; /* アイコンレールなど、地よりわずかに沈める面 */
+  --color-bg-sunken: #1b1c20; /* 地よりわずかに沈める面 */
+  --color-bg-base: #131417; /* App バー・アイコンレール・生成画面の、面を載せる一番下の地 */
   --color-header-band: #2b2f36; /* カードのヘッダー帯、選択中のチップなど */
   --color-border: #32363d;
   --color-border-strong: #454a53;
@@ -37,6 +38,7 @@
   --radius-sm: 4px;
   --radius: 6px;
   --radius-lg: 8px;
+  --radius-xl: 12px; /* 入力の枠、結果エリアなど大きな面 */
   --radius-pill: 14px;
 
   --font-sans:

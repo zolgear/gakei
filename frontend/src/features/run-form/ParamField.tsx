@@ -8,7 +8,7 @@
  */
 import { useRef } from 'react'
 import type { ParamDef } from '../../api/client'
-import { useI18n } from '../../i18n'
+import { fmt, useI18n } from '../../i18n'
 import {
   EMPTY_SPIN_PROBE_STEP,
   type SpinDirection,
@@ -19,6 +19,8 @@ import { UNSPECIFIED } from './paramsBuilder'
 import { SeedField } from './SeedField'
 import { boolDisplayValue } from './boolSwitch'
 import { segmentedDisplayValue } from './segmentedChoice'
+import { isRowParam } from './paramGrouping'
+import { isStepperParam, stepValue } from './stepper'
 import { unspecifiedOptionLabel, unspecifiedPlaceholder } from './unspecifiedLabel'
 import { PromptEditModeToggle } from '../prompt-tags/PromptEditModeToggle'
 import { PromptTagEditor } from '../prompt-tags/PromptTagEditor'
@@ -46,6 +48,8 @@ interface NumberParamInputProps {
   value: string
   enabled: boolean
   title: string | undefined
+  /** 空欄のときの表示。省けば「既定値 (X)」など。 */
+  placeholder?: string
   onChange: (name: string, value: string) => void
 }
 
@@ -58,7 +62,7 @@ interface NumberParamInputProps {
  * 空欄のあいだだけ min / max を外して step=1 にしておき(`EMPTY_SPIN_PROBE_STEP`)、
  * ブラウザが入れた 1 / -1 から向きを判定して値を差し替える。
  */
-function NumberParamInput({ def, id, value, enabled, title, onChange }: NumberParamInputProps) {
+function NumberParamInput({ def, id, value, enabled, title, placeholder, onChange }: NumberParamInputProps) {
   // 空欄のときだけ向きを測るためのモードに入る(default が無いなら通常どおり)。
   const probing = value === '' && spinFromDefault(def, 'up') !== null
 
@@ -79,7 +83,7 @@ function NumberParamInput({ def, id, value, enabled, title, onChange }: NumberPa
       min={probing ? undefined : (def.minimum ?? undefined)}
       max={probing ? undefined : (def.maximum ?? undefined)}
       step={probing ? EMPTY_SPIN_PROBE_STEP : def.type === 'float' ? (def.step ?? 'any') : undefined}
-      placeholder={unspecifiedPlaceholder(def)}
+      placeholder={placeholder ?? unspecifiedPlaceholder(def)}
       value={value}
       disabled={!enabled}
       title={title}
@@ -99,6 +103,38 @@ function NumberParamInput({ def, id, value, enabled, title, onChange }: NumberPa
         onChange(def.name, e.target.value)
       }}
     />
+  )
+}
+
+/** 枚数・繰り返しの欄。数値入力の両脇に「−」「+」を付ける(直接の入力もできる)。 */
+function StepperInput(props: NumberParamInputProps) {
+  const { t } = useI18n()
+  const pf = t.runForm.paramField
+  const { def, value, enabled, onChange } = props
+  const down = stepValue(def, value, 'down')
+  const up = stepValue(def, value, 'up')
+  return (
+    <span className={styles.stepper}>
+      <button
+        type="button"
+        className={styles.stepButton}
+        aria-label={fmt(pf.decrease, { label: def.label })}
+        disabled={!enabled || down === null}
+        onClick={() => down !== null && onChange(def.name, down)}
+      >
+        −
+      </button>
+      <NumberParamInput {...props} placeholder={def.default == null ? undefined : String(def.default)} />
+      <button
+        type="button"
+        className={styles.stepButton}
+        aria-label={fmt(pf.increase, { label: def.label })}
+        disabled={!enabled || up === null}
+        onClick={() => up !== null && onChange(def.name, up)}
+      >
+        +
+      </button>
+    </span>
   )
 }
 
@@ -290,25 +326,32 @@ export function ParamField({ def, value, enabled, disabledNote, hint, onChange }
     )
   }
 
+  const row = isRowParam(def)
+  const segmented = def.type === 'enum' && def.widget === 'segmented'
+  // 1行の欄では、並べるスイッチの項目も選択欄で出す(未指定のあいだは使われる値を選んだ状態にする)。
+  const rowValue = segmented ? (segmentedDisplayValue(def, value) ?? value) : value
+
   return (
-    <div className={styles.field} data-disabled={!enabled}>
+    <div className={styles.field} data-disabled={!enabled} data-row={row || undefined}>
       <label htmlFor={id} title={def.name}>
         {def.label}
       </label>
 
-      {def.type === 'enum' && def.widget === 'segmented' && (
+      {segmented && !row && (
         <SegmentedChoice def={def} id={id} value={value} enabled={enabled} title={fieldTitle} onChange={onChange} />
       )}
 
-      {def.type === 'enum' && def.widget !== 'segmented' && (
+      {def.type === 'enum' && (!segmented || row) && (
         <select
           id={id}
-          value={value}
+          value={rowValue}
           disabled={!enabled}
           title={fieldTitle}
           onChange={(e) => onChange(def.name, e.target.value)}
         >
-          <option value={UNSPECIFIED}>{unspecifiedOptionLabel(def)}</option>
+          {(!segmented || rowValue === UNSPECIFIED) && (
+            <option value={UNSPECIFIED}>{unspecifiedOptionLabel(def)}</option>
+          )}
           {(def.choices ?? []).map((choice) => (
             <option key={choice} value={choice}>
               {def.choice_labels?.[choice] ?? choice}
@@ -317,7 +360,18 @@ export function ParamField({ def, value, enabled, disabledNote, hint, onChange }
         </select>
       )}
 
-      {(def.type === 'int' || def.type === 'float') && (
+      {isStepperParam(def) && (
+        <StepperInput
+          def={def}
+          id={id}
+          value={value}
+          enabled={enabled}
+          title={fieldTitle}
+          onChange={onChange}
+        />
+      )}
+
+      {(def.type === 'int' || def.type === 'float') && !isStepperParam(def) && (
         <NumberParamInput
           def={def}
           id={id}

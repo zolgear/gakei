@@ -2,8 +2,8 @@
  * 参考価格(プロバイダーが対応するときだけ)と生成ボタン。フラグメントなので、並べ方は
  * 呼び出し側(`InputPaneBottomLayout` / `InputPaneSidebarLayout`)が決める。
  * 既定の `variant="inline"` は下段配置向けで、DOM は従来のまま(価格 → ボタンをそのまま並べる)。
- * `variant="stacked"`(サイドバー配置向け、ADR-0009 1章・2026-09-26 追記)は参考価格を
- * 独立した行(右寄せ)にしてボタンの上に置き、ボタン自体は幅いっぱいにする。
+ * `variant="stacked"`(サイドバー配置向け、ADR-0009 1章・2026-12-22 追記)は幅いっぱいのボタンの
+ * 中に参考価格を入れる。
  */
 import { PriceEstimate } from './PriceEstimate'
 import styles from './InputPane.module.css'
@@ -34,7 +34,9 @@ interface SubmitControlsProps {
   canSubmit: boolean
   isSubmitting: boolean
   onSubmit: () => void
-  /** 'stacked' はサイドバー配置向け(予定)。現時点では使われない。 */
+  /** 押せない理由(プロンプトが空など)。赤字では出さず、ボタンのツールチップにする。 */
+  disabledReason?: string | null
+  /** 'stacked' はサイドバー配置向け。 */
   variant?: 'inline' | 'stacked'
 }
 
@@ -45,6 +47,7 @@ export function SubmitControls({
   canSubmit,
   isSubmitting,
   onSubmit,
+  disabledReason = null,
   variant = 'inline',
 }: SubmitControlsProps) {
   const { t } = useI18n()
@@ -68,20 +71,17 @@ export function SubmitControls({
       className={styles.submitButton}
       data-variant={variant === 'stacked' ? variant : undefined}
       disabled={!canSubmit}
+      title={disabledReason ?? 'Ctrl+Enter'}
+      aria-keyshortcuts="Control+Enter"
       onClick={onSubmit}
     >
       {isSubmitting ? ip.submitting : submitButtonLabel(repeat)}
-      <span className={styles.shortcutBadge}>Ctrl ⏎</span>
+      {variant === 'stacked' ? priceNode : <span className={styles.shortcutBadge}>Ctrl ⏎</span>}
     </button>
   )
 
   if (variant === 'stacked') {
-    return (
-      <>
-        {priceNode && <div className={styles.priceLine}>{priceNode}</div>}
-        {button}
-      </>
-    )
+    return button
   }
 
   return (

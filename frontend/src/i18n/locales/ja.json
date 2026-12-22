@@ -1820,9 +1820,9 @@
       "loadFailed": "読み込みに失敗しました"
     },
     "inputTiles": {
-      "heading": "入力画像",
       "movePrev": "前へ",
-      "moveNext": "後ろへ"
+      "moveNext": "後ろへ",
+      "addImage": "画像"
     },
     "inputChips": {
       "label": "入力",
@@ -1859,7 +1859,7 @@
       "submitting": "実行を開始しています...",
       "generate": "生成",
       "generateRepeat": "生成 ×{count}",
-      "submittedNotice": "生成を開始しました。進み具合は上の結果エリアに出ます",
+      "submittedNotice": "生成を開始しました。進み具合は結果エリアに出ます",
       "openSettings": "設定を開く",
       "modelLabel": "モデル",
       "providerUnavailableSuffix": "(接続できません)",
@@ -1877,7 +1877,8 @@
       "maskRequired": "このモデルの実行にはマスクが必要です",
       "maskUnsupported": "選んだモデルはマスクに対応していません。マスクを外すか、マスク対応のモデルを選んでください",
       "repeatInvalid": "繰り返し回数は {min}〜{max} の整数にしてください",
-      "viewComfyWorkflow": "ワークフローを見る"
+      "viewComfyWorkflow": "ワークフローを見る",
+      "otherParamsChanged": "{count} 件を変更"
     },
     "resultPane": {
       "viewModeGroup": "表示",
@@ -1919,7 +1920,9 @@
       "undoAction": "元に戻す",
       "inputPrefix": "入力 · {width} × {height}",
       "repeatProgress": "繰り返し {index} / {total}",
-      "workflow": "ワークフロー"
+      "workflow": "ワークフロー",
+      "recentHeading": "最近の画像から続ける",
+      "openHistory": "履歴を開く"
     },
     "runPromptActions": {
       "insertIntoPrompt": "プロンプトに挿入",
@@ -1974,7 +1977,9 @@
       "totalCount": "合計 {total} 枚",
       "totalCountTooMany": "合計 {total} 枚({max} 枚を超えるため実行できません)",
       "boolOn": "オン",
-      "boolOff": "オフ"
+      "boolOff": "オフ",
+      "increase": "{label}を増やす",
+      "decrease": "{label}を減らす"
     },
     "repeat": {
       "label": "繰り返し",
@@ -2074,7 +2079,9 @@
           },
           "label": "2160 × 3840(4K 縦・実験的)"
         }
-      ]
+      ],
+      "ratioGroup": "縦横比",
+      "ratioAuto": "自動"
     },
     "sizeValidation": {
       "positiveInteger": "width と height は正の整数である必要があります",

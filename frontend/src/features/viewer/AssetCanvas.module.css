@@ -6,7 +6,7 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: var(--color-bg-sunken);
+  background: var(--color-bg);
 }
 
 .wrapper {
@@ -35,11 +35,10 @@
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  background: rgba(20, 22, 26, 0.85);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius);
+  gap: 2px;
+  padding: 3px;
+  background: rgba(31, 33, 37, 0.94);
+  border-radius: var(--radius-lg);
 }
 
 /* 文字ラベルは置かず、アイコン + title(ツールチップ)で説明する。 */
@@ -50,16 +49,16 @@
   align-items: center;
   justify-content: center;
   padding: 0;
-  background: var(--color-bg-raised);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 4px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
   font-size: 13px;
   line-height: 1;
   color: var(--color-text);
 }
 
 .iconButton:hover {
-  border-color: var(--color-accent);
+  background: var(--color-header-band);
 }
 
 .scaleLabel {

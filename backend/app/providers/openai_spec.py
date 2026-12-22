@@ -169,6 +169,7 @@ def _common_params(model: str, operation: str) -> list[ParamDef]:
             default="auto",
             form_default="low",
             description=t("openaiSpec.qualityDescription"),
+            widget="segmented",
         ),
         ParamDef(
             name="output_format",

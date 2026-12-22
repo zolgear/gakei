@@ -14,50 +14,55 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  scrollbar-gutter: stable;
-  padding: 12px 14px;
+  /* 左右の余白をそろえる(片側だけスクロールバーの分を空けない)。 */
+  scrollbar-width: thin;
+  padding: 8px 12px 12px;
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
-.section {
-  min-width: 0;
-}
-
-/* モデルとその直下のグループは節の間隔(14px)より詰めて、設定グリッドの行間(8px)に揃える。 */
-.modelGroup {
+.composer {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: 8px;
+  padding: 10px;
+  background: var(--color-bg-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
 }
 
-.prompt {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.composer:has(textarea:focus) {
+  border-color: var(--color-accent);
 }
 
-.promptTools {
+.composer[data-drag-over='true'] {
+  border: 1px dashed var(--color-accent);
+}
+
+.tools {
   display: flex;
   align-items: center;
-  gap: 8px;
   flex-wrap: wrap;
+  gap: 4px 2px;
+}
+
+.toolsSpacer {
+  flex-grow: 1;
 }
 
 /* PrimaryParamFields は SizeInput を .spanTwo(grid-column: span 2、InputPane.module.css)で
-   包んで返すため、ここも2列グリッドにしておく必要がある。 */
+   包んで返すため、2列グリッドにしておく必要がある。 */
 .params {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 10px;
+  gap: 12px 8px;
 }
 
 .footer {
   flex-shrink: 0;
-  border-top: 1px solid var(--color-border);
-  padding: 10px 14px;
-  background: var(--color-bg-raised);
+  padding: 8px 12px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;

@@ -143,6 +143,7 @@ export function AppBar({ onToggleDrawer, drawerOpen }: AppBarProps) {
       <div className={styles.right}>
         <div
           className={styles.queueBadge}
+          data-idle={queue.running === 0 && queue.queued === 0}
           role="status"
           aria-label={fmt(t.shell.appBar.queueStatus, { running: queue.running, queued: queue.queued })}
         >

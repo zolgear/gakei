@@ -19,7 +19,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useLocation, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import {
   ApiError,
   cancelRun,
@@ -76,6 +76,10 @@ import { buildStudioPath } from './assetQueryParam'
 import { invalidateAssetGroupQueries } from '../stock/groups/assetGroupQueries'
 import { isSendBlocked, isWithheld } from '../mods/modVerdicts'
 import { isAnimatedAsset } from '../run-form/animatedInputs'
+import { AssetFavoriteButton } from '../history/AssetFavoriteButton'
+import { AddIcon } from './inputIcons'
+import { CompareIcon, DownloadIcon, TrashIcon } from '../../components/icons'
+import { RecentImages } from './RecentImages'
 import styles from './ResultPane.module.css'
 import { focalStyle } from '../../lib/focalPoint'
 
@@ -83,6 +87,8 @@ const TERMINAL_STATUSES = new Set(['succeeded', 'failed', 'canceled'])
 const FALLBACK_POLL_INTERVAL_MS = 3000
 const RECENT_OUTPUTS_FETCH_LIMIT = 8
 const RECENT_OUTPUTS_SHOWN = 5
+/** 空の状態に並べる最近の画像の数。 */
+const RECENT_IMAGES_SHOWN = 6
 const ADDED_NOTICE_MS = 2000
 
 interface ResultPaneProps {
@@ -426,7 +432,7 @@ export function ResultPane({
   const recentOutputsQuery = useQuery({
     queryKey: ['assets', 'generated', 'recent-for-studio'],
     queryFn: () => listAssets({ kind: ['generated'], limit: RECENT_OUTPUTS_FETCH_LIMIT }),
-    enabled: effectiveAssetId !== null,
+    enabled: effectiveAssetId !== null || origin.kind === 'empty',
   })
 
   const currentRunOutputs = ownerRun?.outputs ?? []
@@ -521,7 +527,6 @@ export function ResultPane({
   const headerStatus = isInputPreview ? undefined : effectiveAssetId ? ownerRun?.status : pendingStatus
   const metaParts: string[] = []
   if (headerRun) {
-    metaParts.push(`Generated ${headerRun.id.slice(0, 8)}`)
     metaParts.push(shortenModelName(headerRun.model))
     const sizeLabel = formatSize((headerRun.params as Record<string, unknown> | undefined)?.size)
     if (sizeLabel) metaParts.push(sizeLabel)
@@ -536,8 +541,74 @@ export function ResultPane({
   const metaLineText =
     isInputPreview && asset ? fmt(rp.inputPrefix, { width: asset.width, height: asset.height }) : metaParts.join(' · ')
 
+  // 画像を見せている(操作の列が出ている)か。
+  const previewing = asset !== undefined && !showDetail && !showWorkflow && viewMode !== 'graph'
+  // 編集前と比べる(ADR-0009 7章)。生成元の Run に主たる入力があるときだけ。
+  const compareBefore = isInputPreview ? null : ownerRun?.primary_parent_asset_id
+  const actionBar = asset && (
+    <div className={styles.canvasActionBar}>
+      <button
+        type="button"
+        className={styles.canvasUseAsInputButton}
+        data-active={usedAsInput}
+        disabled={usedAsInput || sendBlocked || animated}
+        title={
+          usedAsInput
+            ? rp.inUseHint
+            : sendBlocked
+              ? t.mods.cannotUseAsInput
+              : animated
+                ? t.runForm.gifNotInput
+                : undefined
+        }
+        onClick={handleUseAsInput}
+      >
+        {!usedAsInput && <AddIcon />}
+        {usedAsInput ? rp.inUse : rp.useAsInput}
+      </button>
+      {ownerRun && compareBefore && !withheld && (
+        <Link
+          className={styles.canvasIconButton}
+          aria-label={t.viewer.compareWithOriginal}
+          title={t.viewer.compareWithOriginal}
+          to={`/runs/${ownerRun.id}/compare?before=${compareBefore}&after=${asset.id}`}
+        >
+          <CompareIcon />
+        </Link>
+      )}
+      <AssetFavoriteButton
+        assetId={asset.id}
+        favorite={asset.favorite}
+        disabled={Boolean(asset.deleted_at)}
+        className={styles.canvasIconButton}
+      />
+      {!withheld && (
+        <a
+          className={styles.canvasIconButton}
+          aria-label={rp.downloadOriginal}
+          title={rp.downloadOriginal}
+          href={assetUrl(asset.id, 'original', { download: true })}
+        >
+          <DownloadIcon />
+        </a>
+      )}
+      {!asset.deleted_at && (
+        <button
+          type="button"
+          className={`${styles.canvasIconButton} ${styles.canvasIconButtonDanger}`}
+          aria-label={rp.deleteCurrentAsset}
+          title={rp.deleteCurrentAsset}
+          disabled={deleteMutation.isPending}
+          onClick={() => setDeleteConfirmOpen(true)}
+        >
+          <TrashIcon />
+        </button>
+      )}
+    </div>
+  )
+
   return (
-    <div className={styles.pane} ref={paneRef} data-mobile-collapse={mobileCollapse ?? undefined}>
+    <div className={styles.pane} ref={paneRef} data-layout={layout} data-mobile-collapse={mobileCollapse ?? undefined}>
       <div className={styles.header}>
         <div className={styles.modeGroup} role="group" aria-label={rp.viewModeGroup}>
           <button
@@ -611,7 +682,8 @@ export function ResultPane({
           <span className={styles.notRestorableNote}>{rp.notRestorable}</span>
         )}
 
-        {headerStatus && (
+        {/* 成功は画像が出ていれば分かるので、それ以外の状態だけを出す。 */}
+        {headerStatus && headerStatus !== 'succeeded' && (
           <span className={styles.statusLine}>
             <span className={styles.statusDot} data-status={headerStatus} aria-hidden="true" />
             {statusLabel(headerStatus)}
@@ -622,25 +694,18 @@ export function ResultPane({
 
         <StudioLayoutToggleButton className={`${styles.headerIconButton} ${styles.layoutToggle}`} />
 
-        {asset && (
+        {/* プレビューでは画像のそばの操作の列(`actionBar`)に同じ操作がある。 */}
+        {asset && !previewing && (
           <>
             {!withheld && (
-            <a
-              className={styles.headerIconButton}
-              aria-label={rp.downloadOriginal}
-              title={rp.downloadOriginal}
-              href={assetUrl(asset.id, 'original', { download: true })}
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path
-                  d="M8 2v9M4.5 7.5L8 11l3.5-3.5M3 13.5h10"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </a>
+              <a
+                className={styles.headerIconButton}
+                aria-label={rp.downloadOriginal}
+                title={rp.downloadOriginal}
+                href={assetUrl(asset.id, 'original', { download: true })}
+              >
+                <DownloadIcon />
+              </a>
             )}
             {!asset.deleted_at && (
               <button
@@ -654,15 +719,7 @@ export function ResultPane({
                 // に戻ってから。
                 disabled={deleteMutation.isPending || viewMode === 'graph' || showWorkflow}
               >
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path
-                    d="M3 4.5h10M6.5 4V2.5h3V4M4.5 4.5l.7 9h5.6l.7-9M6.7 7v4.5M9.3 7v4.5"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
+                <TrashIcon />
               </button>
             )}
           </>
@@ -739,7 +796,7 @@ export function ResultPane({
           <p className={styles.emptyState}>{rp.lineageEmptyState}</p>
         )
       ) : (
-        <div className={styles.body}>
+        <div className={styles.body} data-preview={previewing || undefined}>
           {effectiveAssetId && asset && (
             <>
               <div className={styles.canvasWrap}>
@@ -751,47 +808,45 @@ export function ResultPane({
                   withheldMessage={asset.content_withheld_verdict?.message}
                   onImageError={() => queryClient.invalidateQueries({ queryKey: ['asset', asset.id] })}
                 />
-                <div className={styles.canvasActionBar}>
-                  <button
-                    type="button"
-                    className={styles.canvasUseAsInputButton}
-                    data-active={usedAsInput}
-                    disabled={usedAsInput || sendBlocked || animated}
-                    title={
-                      usedAsInput
-                        ? rp.inUseHint
-                        : sendBlocked
-                          ? t.mods.cannotUseAsInput
-                          : animated
-                            ? t.runForm.gifNotInput
-                            : undefined
-                    }
-                    onClick={handleUseAsInput}
-                  >
-                    {usedAsInput ? rp.inUse : rp.useAsInput}
-                  </button>
-                  {!withheld && (
-                  <a
-                    className={styles.canvasIconButton}
-                    aria-label={rp.downloadOriginal}
-                    title={rp.downloadOriginal}
-                    href={assetUrl(asset.id, 'original', { download: true })}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <path
-                        d="M8 2v9M4.5 7.5L8 11l3.5-3.5M3 13.5h10"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </a>
+                {layout !== 'sidebar' && actionBar}
+              </div>
+              {/* サイドバー配置では、画像の下に操作の列と、同じ Run の出力(2枚以上のとき)を並べる。
+                  ほかの直近の画像は右のストックにあるので出さない。 */}
+              {layout === 'sidebar' && (
+                <div className={styles.dock}>
+                  {actionBar}
+                  {toggleError && (
+                    <p className={styles.dockError} role="alert">
+                      {toggleError}
+                    </p>
+                  )}
+                  {currentRunOutputs.length > 1 && (
+                    <div className={styles.strip}>
+                      {currentRunOutputs.map((output) => (
+                        <button
+                          key={output.asset_id}
+                          type="button"
+                          className={styles.stripTile}
+                          aria-pressed={output.asset_id === effectiveAssetId}
+                          aria-label={fmt(rp.outputIndexAria, { index: (output.output_index ?? 0) + 1 })}
+                          onClick={() => onSelectAsset(output.asset_id)}
+                        >
+                          <AssetThumb
+                            assetId={output.asset_id}
+                            rating={output.content_rating}
+                            badge
+                            withheld={output.content_withheld}
+                            className={styles.stripImage}
+                            style={focalStyle(output.focal_point)}
+                            alt=""
+                            draggable={false}
+                          />
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
-              </div>
-              {/* サイドバー配置では右のストックと役割が重なり、「入力に使う」も画像下の
-                  操作バー(canvasActionBar)にあるので、この枠ごと出さない。 */}
+              )}
               {layout !== 'sidebar' && (
               <div className={styles.sidebarThumbs}>
                 {(currentRunOutputs.length > 0 || recentOutputs.length > 0) && (
@@ -1005,7 +1060,11 @@ export function ResultPane({
           )}
 
           {origin.kind === 'empty' && (
-            <p className={styles.emptyState}>{rp.emptyState}</p>
+            <RecentImages
+              items={recentOutputsQuery.isError ? [] : recentOutputsQuery.data?.items.slice(0, RECENT_IMAGES_SHOWN)}
+              fallback={rp.emptyState}
+              onSelect={onSelectAsset}
+            />
           )}
         </div>
       )}

@@ -28,6 +28,16 @@ export const PRIMARY_PARAMS = [
  */
 export const HIDDEN_WHEN_DISABLED = ['n', 'frame_count', 'frame_duration_ms', 'svg_effort']
 
+/**
+ * 「名前 …… 今の値」の1行で出す選択肢(ADR-0009 1章・2026-12-22 追記)。画質やサイズほど頻繁には変えないので、
+ * 選択肢を並べずに高さを抑える。
+ */
+const ROW_PARAMS = ['output_format', 'background', 'complexity']
+
+export function isRowParam(def: ParamDef): boolean {
+  return def.type === 'enum' && ROW_PARAMS.includes(def.name)
+}
+
 export interface GroupedParams {
   primary: ParamDef[]
   other: ParamDef[]
@@ -80,6 +90,7 @@ export function groupParamsForProvider(provider: string | undefined, defs: Param
 
 /** 設定グリッドで2マス分を使うパラメーター(文章の欄と seed の欄)。 */
 export function isWideParam(def: ParamDef): boolean {
+  if (isRowParam(def)) return true
   // 選択肢が4つ以上のスイッチ(GIF を足したファイル形式)は、半分の幅では文字が切れる。
   if (def.widget === 'segmented' && (def.choices?.length ?? 0) >= 4) return true
   return def.type === 'text' || def.widget === 'seed'

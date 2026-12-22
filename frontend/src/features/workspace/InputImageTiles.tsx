@@ -1,19 +1,15 @@
 /**
  * サイドバー配置(ADR-0009 1章・2026-09-26 追記)の入力画像。下段の `InputChipsRow` と同じ
  * props(`InputImagesProps`)・同じ `EditInputsLogic` を受け、正方形のサムネイルタイルを
- * 折り返して並べる(「+ 追加」「スケッチ」もタイルにする)。番号(1 が主たる親)・マスクの
- * 表示・「マスクを描く」「マスクを外す」「描き込む」「外す」・プレビュー表示・並べ替えは
- * チップ行と同じ操作をタイルの下端の操作バンド(hover / focus-within で表示)に置く。
- * ドラッグ&ドロップの強調もチップ行と同じ考え方(`isRelevantDragTypes`)。
- * 「+ 追加」タイルは `onOpenAddDialog` で `AddInputImagesDialog` を開く(チップ行と同じ。
- * ADR-0009 1章・2026-09-26 追加)。
+ * 折り返して並べる。番号(1 が主たる親)・マスクの表示・「マスクを描く」「マスクを外す」
+ * 「描き込む」「外す」・プレビュー表示・並べ替えは、チップ行と同じ操作をタイルの下端の操作バンド
+ * (hover / focus-within で表示)に置く。追加・スケッチ・領域・配置は `InputImageTools`、
+ * ドロップの受け皿と強調は `ComposerCard`(どちらも 2026-12-22 に分けた)。
  */
-import { useState, type DragEvent } from 'react'
 import { assetUrl } from '../../api/assetUrl'
 import { AssetImage } from '../mods/AssetImage'
 import { fmt, useI18n } from '../../i18n'
-import { isRelevantDragTypes } from '../run-form/dragDropAssets'
-import { AddIcon, EraserIcon, PencilIcon, RemoveIcon } from './inputIcons'
+import { EraserIcon, PencilIcon, RemoveIcon } from './inputIcons'
 import { ArrangeIcon } from '../composite/compositeIcons'
 import { EyeIcon, RegionsIcon } from '../regions/regionIcons'
 import { LayoutSketchPreview } from '../regions/LayoutSketchPreview'
@@ -42,70 +38,40 @@ function NextIcon() {
 
 export function InputImageTiles({
   logic,
-  maxInputImages,
   exactInputImagesRequired,
   maskSupported,
   onOpenMaskEditor,
-  blankSketchSize,
   onPreviewAsset,
-  onOpenAddDialog,
   regions,
 }: InputImagesProps) {
   const { t } = useI18n()
   const c = t.workspace.inputChips
   const it = t.workspace.inputTiles
-  const [isDragOver, setIsDragOver] = useState(false)
   const { images, maskInput, markupInput, detailsByAssetId, notFoundAssetIds, deletedAssetIds, blockedAssetIds } = logic
 
   // 1枚目の上に四角を描けるモデルか(入力画像を受けないモデルでは白紙だけ)。
   const regionsOnPrimary = regions.supported && regions.primaryUsable !== false
-  // 1枚目の上に領域を描けるか(タイルの操作のバンドと同じ条件)。
-  const primary = images[0]
-  const primaryRegionsUsable =
-    regionsOnPrimary &&
-    primary !== undefined &&
-    detailsByAssetId.get(primary.assetId)?.content_withheld !== true &&
-    !notFoundAssetIds.has(primary.assetId) &&
-    !deletedAssetIds.has(primary.assetId) &&
-    !blockedAssetIds.has(primary.assetId)
+  const showBlankTile =
+    regions.blank === true && regions.count > 0 && regions.boxes !== undefined && regions.blankCanvas !== undefined
 
-  function handleDragOver(e: DragEvent<HTMLElement>) {
-    if (!isRelevantDragTypes(Array.from(e.dataTransfer.types))) return
-    e.preventDefault()
-    setIsDragOver(true)
-  }
-
-  function handleDrop(e: DragEvent<HTMLElement>) {
-    if (!isRelevantDragTypes(Array.from(e.dataTransfer.types))) return
-    // 入力欄全体(InputPane)も保険としてドロップを受けるので、ここで処理したら伝播を止める
-    // (チップ行と同じ。止めないと同じ画像が二重にアップロードされる)。
-    e.stopPropagation()
-    setIsDragOver(false)
-    logic.handleDrop(e)
+  // 見せるものが無ければ場所を取らない(追加などの操作は `InputImageTools`)。
+  if (
+    images.length === 0 &&
+    !showBlankTile &&
+    exactInputImagesRequired === null &&
+    logic.uploadErrors.length === 0 &&
+    !logic.uploadNotice
+  ) {
+    return null
   }
 
   return (
-    <div
-      className={styles.wrap}
-      data-drag-over={isDragOver}
-      onDragOver={handleDragOver}
-      onDragLeave={() => setIsDragOver(false)}
-      onDrop={handleDrop}
-    >
-      <div className={styles.headingRow}>
-        <span className={styles.heading}>{it.heading}</span>
-        {exactInputImagesRequired !== null ? (
-          <span className={styles.requirement}>
-            {fmt(c.requirement, { count: images.length, total: exactInputImagesRequired })}
-          </span>
-        ) : (
-          <span className={styles.count} title={fmt(c.countTitle, { max: maxInputImages })}>
-            {images.length}/{maxInputImages}
-          </span>
-        )}
-      </div>
-
-      {images.length === 0 && <span className={styles.hint}>{c.emptyHint}</span>}
+    <div className={styles.wrap}>
+      {exactInputImagesRequired !== null && (
+        <span className={styles.requirement}>
+          {fmt(c.requirement, { count: images.length, total: exactInputImagesRequired })}
+        </span>
+      )}
 
       <div className={styles.grid}>
         {images.map((item, index) => {
@@ -347,110 +313,45 @@ export function InputImageTiles({
           )
         })}
 
-        <button
-          type="button"
-          className={styles.addTile}
-          disabled={logic.isUploading || images.length >= maxInputImages}
-          aria-label={c.addAria}
-          title={fmt(c.addTitle, { max: maxInputImages })}
-          onClick={onOpenAddDialog}
-        >
-          <AddIcon />
-          <span>{logic.isUploading ? c.uploading : c.add}</span>
-        </button>
-
-        <button
-          type="button"
-          className={styles.addTile}
-          disabled={images.length >= maxInputImages}
-          aria-label={c.sketch}
-          title={fmt(c.sketchTitle, { width: blankSketchSize.width, height: blankSketchSize.height })}
-          onClick={() => logic.openSketchEditor({ mode: 'blank' })}
-        >
-          <PencilIcon />
-          <span>{c.sketch}</span>
-        </button>
-
-        {/* 入力画像があるときの領域(ADR-0053)。1枚目の上の四角を描く。タイルの操作のバンドはホバーで
-            しか見えない(タッチでは出ない)ので、スケッチ・配置と同じ並びにも常に出す。白紙の土台の四角が
-            あるときは、下の白紙のタイルを出す。 */}
-        {primaryRegionsUsable && !(regions.blank && regions.count > 0) && (
-          <button
-            type="button"
-            className={styles.addTile}
-            aria-label={regions.count > 0 ? t.regions.form.chipTitle : t.regions.button}
-            title={regions.count > 0 ? t.regions.form.chipTitle : t.regions.buttonTitle}
-            onClick={regions.onOpen}
-          >
-            <RegionsIcon />
-            <span>{regions.count > 0 ? fmt(t.regions.form.chip, { count: regions.count }) : t.regions.button}</span>
-          </button>
-        )}
-
         {/* 白紙の領域(ADR-0053 6章・1章)。四角を付けたら、入力画像のタイルと同じ形で白紙の配置図の
-            プレビューを出し、数と外すボタンを重ねる(入力画像があっても)。四角が無ければ、入力画像の
-            無いときだけ「領域」を出す(あるときは上の1枚目の「領域」から開く)。 */}
-        {regions.blank &&
-          (regions.count > 0 || images.length === 0 || regions.primaryUsable === false) &&
-          (regions.count > 0 && regions.boxes && regions.blankCanvas ? (
-            <div className={styles.tile}>
+            プレビューを出し、数と外すボタンを重ねる(入力画像があっても)。 */}
+        {showBlankTile && regions.boxes && regions.blankCanvas && (
+          <div className={styles.tile}>
+            <button
+              type="button"
+              className={styles.thumbButton}
+              aria-label={t.regions.form.chipTitle}
+              title={t.regions.form.chipTitle}
+              onClick={regions.onOpen}
+            >
+              <LayoutSketchPreview
+                className={styles.thumb}
+                width={regions.blankCanvas.width}
+                height={regions.blankCanvas.height}
+                regions={regions.boxes}
+              />
+            </button>
+            <span className={styles.regionsBadge}>
               <button
                 type="button"
-                className={styles.thumbButton}
-                aria-label={t.regions.form.chipTitle}
+                className={styles.regionsBadgeButton}
                 title={t.regions.form.chipTitle}
                 onClick={regions.onOpen}
               >
-                <LayoutSketchPreview
-                  className={styles.thumb}
-                  width={regions.blankCanvas.width}
-                  height={regions.blankCanvas.height}
-                  regions={regions.boxes}
-                />
+                {fmt(t.regions.form.chip, { count: regions.count })}
               </button>
-              <span className={styles.regionsBadge}>
-                <button
-                  type="button"
-                  className={styles.regionsBadgeButton}
-                  title={t.regions.form.chipTitle}
-                  onClick={regions.onOpen}
-                >
-                  {fmt(t.regions.form.chip, { count: regions.count })}
-                </button>
-                <button
-                  type="button"
-                  className={styles.regionsBadgeButton}
-                  aria-label={t.regions.form.clear}
-                  title={t.regions.form.clear}
-                  onClick={regions.onClear}
-                >
-                  <RemoveIcon />
-                </button>
-              </span>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className={styles.addTile}
-              aria-label={t.regions.button}
-              title={t.regions.blankButtonTitle}
-              onClick={regions.onOpen}
-            >
-              <RegionsIcon />
-              <span>{t.regions.button}</span>
-            </button>
-          ))}
-
-        <button
-          type="button"
-          className={styles.addTile}
-          aria-label={t.composite.button}
-          title={t.composite.buttonTitle}
-          onClick={() => logic.startComposite()}
-        >
-          <ArrangeIcon />
-          <span>{t.composite.button}</span>
-        </button>
+              <button
+                type="button"
+                className={styles.regionsBadgeButton}
+                aria-label={t.regions.form.clear}
+                title={t.regions.form.clear}
+                onClick={regions.onClear}
+              >
+                <RemoveIcon />
+              </button>
+            </span>
+          </div>
+        )}
       </div>
 
       {logic.uploadErrors.length > 0 && (
