@@ -2143,7 +2143,22 @@
       "none": "なし"
     },
     "gifNotInput": "GIF と SVG の画像は入力に使えません",
-    "gifInputsPresent": "入力に GIF か SVG の画像があります。外してください"
+    "gifInputsPresent": "入力に GIF か SVG の画像があります。外してください",
+    "modelSwitch": {
+      "adjusted": "モデルに合わせました: {changes}",
+      "restored": "元の設定に戻しました",
+      "change": "{name} → {value}",
+      "separator": "、",
+      "more": "{listed}、ほか {count} 件",
+      "none": "なし",
+      "auto": "自動",
+      "unspecified": "未指定",
+      "size": "サイズ",
+      "inputImages": "入力画像",
+      "imageCount": "{count} 枚",
+      "mask": "マスク",
+      "regions": "領域の指示"
+    }
   },
   "sketch": {
     "title": "スケッチを描く",

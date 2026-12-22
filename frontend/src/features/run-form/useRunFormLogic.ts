@@ -39,7 +39,6 @@ import {
   paramToSizeState,
   roundSizeStateToMultiple,
   sizeStateForEditInputs,
-  sizeStateForProvider,
   sizeToParam,
   validateSizeState,
   type SizeState,
@@ -47,6 +46,8 @@ import {
 import { activeRawParams, buildEnabledParams, findIncompatibleViolations, isFieldEnabled } from './dependencies'
 import { fillSeedDefaults } from './seedDefaults'
 import { loadSeedMode } from './seedModePrefs'
+import { replaceRedrawnInput, switchModel } from './modelSwitch'
+import { loadModelSwitchMemory, saveModelSwitchMemory } from './modelSwitchStorage'
 import {
   compositeRedrawBlockReason,
   inputCountRequirementMessage,
@@ -108,8 +109,12 @@ export interface RunFormLogic {
 
   provider: string
   model: string
-  /** モデルを選ぶと provider も決まる(ADR-0013: `<optgroup>` はプロバイダー単位)。 */
-  selectModel: (provider: string, model: string) => void
+  /**
+   * モデルを選ぶと provider も決まる(ADR-0013: `<optgroup>` はプロバイダー単位)。使えない設定は
+   * 新しいモデルに合わせ、そのまま元のモデルに戻せば元の設定に戻す(`modelSwitch.ts`)。変えたことの
+   * 短い知らせを返す(無ければ null)。
+   */
+  selectModel: (provider: string, model: string) => string | null
   prompt: string
   setPrompt: (prompt: string) => void
   /** 現在のプロンプトの文字数。 */
@@ -266,6 +271,8 @@ export interface RunFormLogic {
   compositeRedrawReason: string | null
   /** 配置の描き直しの開始・終了を知らせる(入力画像の側から呼ぶ)。 */
   setCompositeRedrawing: (redrawing: boolean) => void
+  /** 配置の描き直しで入力の画像を差し替えたことを知らせる(利用者の変更と区別するため)。 */
+  noteCompositeRedrawn: (inputId: string, previousAssetId: string, assetId: string) => void
 
   /**
    * プロンプトテンプレート(実験)。テンプレートを選んでいる間は「テンプレートモード」で、
@@ -867,6 +874,8 @@ export function useRunFormLogic(
       setSubmitError(null)
       setDroppedParamsNotice(null)
       setRegionsNotice(null)
+      // 生成したら、モデルを切り替える前の設定には戻さない。
+      saveModelSwitchMemory(null)
       // 送信してもフォームは何も変えない(ADR-0009「送信後のフォーム」2026-09-24 改訂)。
       // prompt・inputs(マスク含む)・provider・model・params はそのまま残す。
       queryClient.invalidateQueries({ queryKey: ['runs'] })
@@ -898,24 +907,48 @@ export function useRunFormLogic(
     setRawParams((prev) => ({ ...prev, [name]: value }))
   }
 
-  function selectModel(nextProvider: string, nextModel: string) {
-    // プロバイダーをまたいで切り替えたとき、今のサイズが新しいプロバイダーで使えなければ
-    // (OpenAI の auto や 4K を、auto を受け付けず長辺 2048px の SD WebUI へ持ち込むなど)、
-    // そのプロバイダーの既定のサイズに戻す。
-    if (nextProvider !== provider) {
-      const nextEntry = findProvider(caps, nextProvider)
-      if (nextEntry?.size) {
-        const constraints = nextEntry.size
-        setSizeState((prev) => {
-          const next = sizeStateForProvider(constraints, nextEntry.default_size, prev)
-          // 入力画像があるまま SD WebUI へ切り替えたときも、入力画像を足したときと同じにする。
-          if (imageInputCount === 0) return next
-          return sizeStateForEditInputs(constraints, next, sizeTouchedByUser) ?? next
-        })
-      }
-    }
-    setProvider(nextProvider)
-    setModel(nextModel)
+  function selectModel(nextProvider: string, nextModel: string): string | null {
+    const { settings, memory, message } = switchModel(
+      caps,
+      {
+        provider,
+        model,
+        rawParams,
+        sizeState,
+        sizeTouchedByUser,
+        inputs: formState.inputs,
+        regions: formState.regions,
+        regionsAssetId: formState.regionsAssetId,
+        regionsFrame: formState.regionsFrame,
+      },
+      loadModelSwitchMemory(),
+      nextProvider,
+      nextModel,
+      loadSeedMode(),
+    )
+    saveModelSwitchMemory(memory)
+    // 項目の無いモデルで開いた後は、まだ初期化していない。defs の effect に初期値で上書きさせない。
+    didInitParamsRef.current = true
+    setProvider(settings.provider)
+    setModel(settings.model)
+    setRawParams(settings.rawParams)
+    setSizeState(settings.sizeState)
+    setSizeTouchedByUser(settings.sizeTouchedByUser)
+    // 入力画像が戻っても「足した」とは扱わない(戻したサイズを変えない)。
+    setPrevHasImageInputs(settings.inputs.some((i) => i.role === 'image'))
+    setFormState({
+      ...formState,
+      inputs: settings.inputs,
+      regions: settings.regions,
+      regionsAssetId: settings.regionsAssetId,
+      regionsFrame: settings.regionsFrame,
+    })
+    return message
+  }
+
+  function noteCompositeRedrawn(inputId: string, previousAssetId: string, assetId: string) {
+    const memory = loadModelSwitchMemory()
+    if (memory) saveModelSwitchMemory(replaceRedrawnInput(memory, inputId, previousAssetId, assetId))
   }
 
   const compositeRedrawReason = compositeRedrawBlockReason(compositeRedrawing)
@@ -1065,6 +1098,7 @@ export function useRunFormLogic(
     regionsBlockReason,
     compositeRedrawReason,
     setCompositeRedrawing,
+    noteCompositeRedrawn,
     promptTemplate,
     setTemplateSelections,
     clearPromptTemplate,

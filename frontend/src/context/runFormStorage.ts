@@ -59,7 +59,7 @@ function isStoredRunInputItem(value: unknown): value is StoredRunInputItem {
   return (
     (v.inputId === undefined || typeof v.inputId === 'string') &&
     typeof v.assetId === 'string' &&
-    (v.role === 'image' || v.role === 'mask' || v.role === 'reference') &&
+    (v.role === 'image' || v.role === 'mask' || v.role === 'reference' || v.role === 'markup') &&
     typeof v.position === 'number'
   )
 }

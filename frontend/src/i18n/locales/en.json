@@ -2143,7 +2143,22 @@
       "none": "None"
     },
     "gifNotInput": "GIF and SVG images cannot be used as input",
-    "gifInputsPresent": "Inputs include a GIF or SVG image. Remove it"
+    "gifInputsPresent": "Inputs include a GIF or SVG image. Remove it",
+    "modelSwitch": {
+      "adjusted": "Adjusted for this model: {changes}",
+      "restored": "Restored your previous settings",
+      "change": "{name} → {value}",
+      "separator": ", ",
+      "more": "{listed}, and {count} more",
+      "none": "none",
+      "auto": "auto",
+      "unspecified": "unspecified",
+      "size": "Size",
+      "inputImages": "Input images",
+      "imageCount": "{count}",
+      "mask": "Mask",
+      "regions": "Region instructions"
+    }
   },
   "sketch": {
     "title": "Draw a sketch",
