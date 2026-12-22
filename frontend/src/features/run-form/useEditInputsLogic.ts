@@ -112,6 +112,8 @@ export function useEditInputsLogic(
   compositeCanvasSize: Size | null = null,
   /** 配置の描き直しの開始・終了(描き直し中は送信を止める)。 */
   onCompositeRedrawBusyChange?: (busy: boolean) => void,
+  /** 配置の描き直しで入力の画像を差し替えたことを知らせる。 */
+  onCompositeRedrawn?: (inputId: string, previousAssetId: string, assetId: string) => void,
 ): EditInputsLogic {
   const queryClient = useQueryClient()
   const [uploadErrors, setUploadErrors] = useState<string[]>([])
@@ -397,6 +399,7 @@ export function useEditInputsLogic(
       // 書き出しの間に入力が変わっていたら(外した・入れ替えた)、差し替えない。
       if (!inputs.some((i) => i.inputId === inputId && i.assetId === previousAssetId)) return
       onChange(replaceImageInput(inputs, inputId, asset.id))
+      onCompositeRedrawn?.(inputId, previousAssetId, asset.id)
     },
     onFailed: () => {
       setUploadErrors([msg().composite.redrawFailed])

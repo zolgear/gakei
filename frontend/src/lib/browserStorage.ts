@@ -44,6 +44,7 @@ export const GAKEI_STORAGE_KEYS = {
   'gakei.runForm.repeat': '生成フォームの繰り返し回数',
   'gakei.runForm.promptEditMode': 'プロンプト欄の「テキスト / タグ」(モデルごと)',
   'gakei.runForm.v1': '生成フォームの下書き(プロンプト・パラメーター・入力画像)',
+  'gakei.modelSwitch.v1': 'モデルを切り替える前の生成フォームの設定(元のモデルに戻したときに使う)',
   'gakei:last-asset-group': '生成フォームで最後に選んだグループ',
   'gakei.comfyui.workflowBindingView': 'ComfyUI のワークフローの登録画面で、差し込み先を一覧と図のどちらで出すか',
 } as const satisfies Record<string, string>

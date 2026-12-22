@@ -23,6 +23,7 @@ import {
 } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useI18n } from '../../i18n'
+import { ToastHost, useToast } from '../../components/Toast'
 import { isMobileViewport } from '../../lib/viewport'
 import { listPromptSets, type AssetDetail } from '../../api/client'
 import { useRunFormLogic } from '../run-form/useRunFormLogic'
@@ -129,6 +130,8 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
   const [addDialogOpen, setAddDialogOpen] = useState(false)
   // 領域の指示(ADR-0053)の編集画面。
   const [regionEditorOpen, setRegionEditorOpen] = useState(false)
+  // モデルの切り替えで変えた設定の知らせ。
+  const modelToast = useToast()
   const form = useRunFormLogic(onRunCreated, () => {
     setSubmittedNotice(ip.submittedNotice)
     // 送信後もフォームは変わらないので、テキストエリアの内容やカーソル位置はそのまま。
@@ -148,6 +151,7 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
     form.maxInputImageBytes,
     compositeCanvasSize,
     form.setCompositeRedrawing,
+    form.noteCompositeRedrawn,
   )
 
   // 1枚目の入力の検出の候補(プレビューの重ね描きを出せるか。`RegionPromptAssist` と同じキャッシュ)。
@@ -663,7 +667,11 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
       provider={form.provider}
       model={form.model}
       selectedModelDescription={selectedModel?.description}
-      onSelect={form.selectModel}
+      onSelect={(provider, model) => {
+        const message = form.selectModel(provider, model)
+        if (message !== null) modelToast.show({ message })
+        else modelToast.dismiss()
+      }}
     />
   )
 
@@ -746,6 +754,8 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
       <PromptEditScopeContext.Provider value={{ provider: form.provider, model: form.model }}>
         {layout === 'sidebar' ? <InputPaneSidebarLayout {...slots} /> : <InputPaneBottomLayout {...slots} />}
       </PromptEditScopeContext.Provider>
+
+      <ToastHost toast={modelToast.toast} onDismiss={modelToast.dismiss} />
 
       <AddInputImagesDialog
         open={addDialogOpen}
