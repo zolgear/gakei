@@ -12,6 +12,7 @@ import { ASSET_GROUPS_QUERY_KEY } from '../stock/groups/assetGroupQueries'
 import { NewGroupButton, NewGroupNameInput } from '../stock/groups/NewGroupInline'
 import { useNewGroupInline } from '../stock/groups/useNewGroupInline'
 import { prependAssetGroup } from './assetGroupSelection'
+import { summaryAttrs } from '../workspace/settingSummary'
 import fieldStyles from './ParamField.module.css'
 import styles from './AssetGroupField.module.css'
 
@@ -38,7 +39,14 @@ export function AssetGroupField({ value, groups, onChange, className }: AssetGro
 
   return (
     <div className={className ? `${styles.root} ${className}` : styles.root}>
-      <div className={fieldStyles.field} data-row>
+      <div
+        className={fieldStyles.field}
+        data-row
+        {...summaryAttrs({
+          label: t.runForm.group.label,
+          value: groups.find((g) => g.id === value)?.name ?? t.runForm.group.none,
+        })}
+      >
         <label htmlFor="asset-group">{t.runForm.group.label}</label>
         <div className={styles.row}>
           <select

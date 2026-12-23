@@ -23,6 +23,7 @@ import { unspecifiedRawValue } from '../run-form/paramsBuilder'
 import { SizeInput } from '../run-form/SizeInput'
 import { roundSizeStateToMultiple, type SizeState } from '../run-form/sizeValidation'
 import { changedParamCount } from './changedParams'
+import { summaryAttrs } from './settingSummary'
 import styles from './InputPane.module.css'
 
 interface ParamFieldsCommonProps {
@@ -202,7 +203,13 @@ export function OtherParamsDetails({
   const changed = changedParamCount(other, active)
   return (
     <details className={`${styles.otherDetails} ${styles.paramRow}`}>
-      <summary className={styles.otherSummary}>
+      <summary
+        className={styles.otherSummary}
+        {...summaryAttrs({
+          label: ip.otherParams,
+          value: changed > 0 ? fmt(ip.otherParamsChanged, { count: changed }) : '',
+        })}
+      >
         <span>{ip.otherParams}</span>
         {changed > 0 && <span className={styles.otherChanged}>{fmt(ip.otherParamsChanged, { count: changed })}</span>}
       </summary>
