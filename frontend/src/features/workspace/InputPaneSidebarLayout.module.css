@@ -8,18 +8,84 @@
   min-height: 0;
 }
 
+/* 続きがある側の端を、列の地の色へ溶かす。中身にマスクを掛けると、中から開く固定配置の要素まで
+   薄くなるので、上に重ねる。 */
+.scrollArea {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.scrollArea::before,
+.scrollArea::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  height: 32px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.scrollArea::before {
+  top: 0;
+  background: linear-gradient(to bottom, var(--color-bg-base), transparent);
+}
+
+.scrollArea::after {
+  bottom: 0;
+  background: linear-gradient(to top, var(--color-bg-base), transparent);
+}
+
+.scrollArea[data-more-above]::before,
+.scrollArea[data-more-below]::after {
+  opacity: 1;
+}
+
+/* 続きがある向きの印。画面の端に付け、左の余白(12px)の中に収める。 */
+.scrollMark {
+  position: absolute;
+  left: 0;
+  z-index: 2;
+  fill: var(--color-accent);
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.scrollMark[data-direction='down'] {
+  bottom: 0;
+}
+
+.scrollMark[data-direction='up'] {
+  top: 0;
+  transform: scaleY(-1);
+}
+
+.scrollArea[data-more-above] .scrollMark[data-direction='up'],
+.scrollArea[data-more-below] .scrollMark[data-direction='down'] {
+  visibility: visible;
+}
+
 /* スクロールするのはこの列だけ(`.footer` は常に見えている)。 */
 .scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  /* 左右の余白をそろえる(片側だけスクロールバーの分を空けない)。 */
-  scrollbar-width: thin;
+  /* 列の境界にバーを出さない。続きがあることは HiddenSettingsRow が示す。 */
+  scrollbar-width: none;
   padding: 8px 12px 12px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .composer {

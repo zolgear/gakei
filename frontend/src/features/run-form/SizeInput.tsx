@@ -19,6 +19,7 @@ import {
   type SizeState,
 } from './sizeValidation'
 import { activeSizeRatio, sizeRatioOptions, sizeStateForRatio } from './sizeRatios'
+import { summaryAttrs } from '../workspace/settingSummary'
 import styles from './ParamField.module.css'
 import sizeStyles from './SizeInput.module.css'
 
@@ -120,7 +121,14 @@ export function SizeInput({ constraints, value, onChange }: SizeInputProps) {
   }
 
   return (
-    <div className={sizeStyles.sizeField}>
+    <div
+      className={sizeStyles.sizeField}
+      {...summaryAttrs(
+        value.mode === 'custom'
+          ? { label: si.label, value: `${effectiveState.width} × ${effectiveState.height}`, bare: true }
+          : { label: si.label, value: presets[presetIndex]?.label ?? '' },
+      )}
+    >
       <div className={sizeStyles.headRow}>
         <label htmlFor="size-preset" title="size">
           {si.label}

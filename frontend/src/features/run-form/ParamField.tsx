@@ -29,6 +29,7 @@ import { shouldEscapeParens } from '../prompt-tags/promptTags'
 import { usePromptEditMode } from '../prompt-tags/usePromptEditMode'
 import { shouldAssistTextPrompt, useTagCompletionMode } from '../tag-dictionary/tagCompletionPrefs'
 import { useTextTagAssist } from '../tag-dictionary/useTextTagAssist'
+import { paramSummary, summaryAttrs } from '../workspace/settingSummary'
 import styles from './ParamField.module.css'
 
 interface ParamFieldProps {
@@ -244,7 +245,7 @@ function PromptParamField({ def, value, enabled, disabledNote, onChange, scope }
   })
 
   return (
-    <div className={styles.field} data-disabled={!enabled}>
+    <div className={styles.field} data-disabled={!enabled} {...summaryAttrs(paramSummary(def, value))}>
       <div className={styles.labelRow}>
         <label htmlFor={id} title={def.name}>
           {def.label}
@@ -332,7 +333,12 @@ export function ParamField({ def, value, enabled, disabledNote, hint, onChange }
   const rowValue = segmented ? (segmentedDisplayValue(def, value) ?? value) : value
 
   return (
-    <div className={styles.field} data-disabled={!enabled} data-row={row || undefined}>
+    <div
+      className={styles.field}
+      data-disabled={!enabled}
+      data-row={row || undefined}
+      {...summaryAttrs(paramSummary(def, value))}
+    >
       <label htmlFor={id} title={def.name}>
         {def.label}
       </label>

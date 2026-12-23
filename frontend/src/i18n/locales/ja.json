@@ -1878,7 +1878,11 @@
       "maskUnsupported": "選んだモデルはマスクに対応していません。マスクを外すか、マスク対応のモデルを選んでください",
       "repeatInvalid": "繰り返し回数は {min}〜{max} の整数にしてください",
       "viewComfyWorkflow": "ワークフローを見る",
-      "otherParamsChanged": "{count} 件を変更"
+      "otherParamsChanged": "{count} 件を変更",
+      "hiddenSettings": {
+        "label": "下に隠れている設定",
+        "more": "ほか {count}"
+      }
     },
     "resultPane": {
       "viewModeGroup": "表示",

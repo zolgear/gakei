@@ -12,6 +12,7 @@ import type { ParamDef } from '../../api/client'
 import { useI18n } from '../../i18n'
 import { isSeedRandom, randomSeedValue, seedMaximum } from './seedRandom'
 import { saveSeedMode } from './seedModePrefs'
+import { paramSummary, summaryAttrs } from '../workspace/settingSummary'
 import fieldStyles from './ParamField.module.css'
 import styles from './SeedField.module.css'
 
@@ -47,7 +48,7 @@ export function SeedField({ def, value, enabled, onChange }: SeedFieldProps) {
   }
 
   return (
-    <div className={fieldStyles.field} data-disabled={!enabled}>
+    <div className={fieldStyles.field} data-disabled={!enabled} {...summaryAttrs(paramSummary(def, value))}>
       <label htmlFor={id} title={def.name}>
         {def.label}
       </label>

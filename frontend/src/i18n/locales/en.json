@@ -1878,7 +1878,11 @@
       "maskUnsupported": "The selected model does not support masks. Remove the mask or choose a model that supports masks.",
       "repeatInvalid": "Repeat must be a whole number from {min} to {max}",
       "viewComfyWorkflow": "View workflow",
-      "otherParamsChanged": "{count} changed"
+      "otherParamsChanged": "{count} changed",
+      "hiddenSettings": {
+        "label": "Settings below",
+        "more": "{count} more"
+      }
     },
     "resultPane": {
       "viewModeGroup": "View",

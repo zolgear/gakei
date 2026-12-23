@@ -17,6 +17,7 @@ import { isAdmin, useAuth } from '../auth/authState'
 import fieldStyles from '../run-form/ParamField.module.css'
 import { filterModelOptions, modelFieldLinks, shouldShowModelFilter } from './modelOptions'
 import { requestWorkflowView } from './workflowViewRequest'
+import { summaryAttrs } from './settingSummary'
 import styles from './InputPane.module.css'
 
 interface ModelSelectProps {
@@ -37,8 +38,12 @@ export function ModelSelect({ caps, provider, model, selectedModelDescription, o
   const showFilter = shouldShowModelFilter(providers)
   const groups = filterModelOptions(providers, showFilter ? filter : '', { provider, model })
   const links = modelFieldLinks(providers, { provider, model }, admin)
+  const modelLabel = providers.find((p) => p.provider === provider)?.models.find((m) => m.model === model)?.label
   return (
-    <div className={`${fieldStyles.field} ${styles.spanTwo}`}>
+    <div
+      className={`${fieldStyles.field} ${styles.spanTwo}`}
+      {...summaryAttrs({ label: ip.modelLabel, value: modelLabel ?? model, bare: true })}
+    >
       <label htmlFor="model" className={styles.srOnly}>
         {ip.modelLabel}
       </label>
