@@ -24,18 +24,19 @@
 }
 
 .menuRoot {
-  position: relative;
   display: inline-flex;
 }
 
-/* ボタンの左端に揃えて上に開く(下段配置では操作列が画面の下にあり、下に開くと切れる)。 */
+/* document.body 直下に描く。位置(top/left/max-height)は useMenuPlacement が計算し、インラインスタイルで渡す。 */
 .menu {
-  position: absolute;
-  bottom: calc(100% + 6px);
+  position: fixed;
+  top: 0;
   left: 0;
   z-index: 150;
   min-width: 180px;
-  max-width: calc(100vw - 28px);
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   padding: 4px;
@@ -45,7 +46,12 @@
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
 }
 
+.menu[data-direction='up'] {
+  transform: translateY(-100%);
+}
+
 .item {
+  flex-shrink: 0;
   height: 34px;
   display: flex;
   align-items: center;
