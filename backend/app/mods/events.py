@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.domain import comfyui_connection, sdwebui_connection
 from app.domain import locality as locality_domain
+from app.domain.gemini_settings import API_HOST as GEMINI_API_HOST
 from app.domain.models import (
     AppUser,
     Asset,
@@ -93,6 +94,9 @@ def _provider_host(db: Session, settings: Settings, provider: str) -> str | None
         return locality_domain.host_of(comfyui_connection.resolve_active_url(db, settings))
     if provider == "sdwebui":
         return locality_domain.host_of(sdwebui_connection.resolve_active_url(db, settings))
+    if provider == "gemini":
+        # ADR-0064: 接続先は Gemini API に固定(画面で変えられない)。
+        return GEMINI_API_HOST
     return None
 
 

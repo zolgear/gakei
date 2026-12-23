@@ -30,6 +30,7 @@ from app.api import comfyui as comfyui_api
 from app.api import downloads as downloads_api
 from app.api import embeddings as embeddings_api
 from app.api import events as events_api
+from app.api import gemini as gemini_api
 from app.api import group_naming as group_naming_api
 from app.api import group_suggestions as group_suggestions_api
 from app.api import health as health_api
@@ -668,6 +669,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(comfyui_api.router, dependencies=auth_dep)
     # ADR-0038: SD WebUI の設定(更新系は各ルートで `require_admin`)。
     app.include_router(sdwebui_api.router, dependencies=auth_dep)
+    app.include_router(gemini_api.router, dependencies=auth_dep)
     app.include_router(image_settings_api.router, dependencies=auth_dep)
     app.include_router(assets_api.router, dependencies=auth_dep)
     # 領域の四角の検出(ADR-0053 7章)と、その設定。

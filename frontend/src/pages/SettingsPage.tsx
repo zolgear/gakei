@@ -38,6 +38,7 @@ import { McpSettingsPage } from '../features/settings/pages/McpSettingsPage'
 import { ModsSettingsPage } from '../features/settings/pages/ModsSettingsPage'
 import { OpenAiSettingsPage } from '../features/settings/pages/OpenAiSettingsPage'
 import { ComfyUISettingsPage } from '../features/settings/pages/ComfyUISettingsPage'
+import { GeminiSettingsPage } from '../features/settings/pages/GeminiSettingsPage'
 import { SdWebuiSettingsPage } from '../features/settings/pages/SdWebuiSettingsPage'
 import { TagDictionarySettingsPage } from '../features/settings/pages/TagDictionarySettingsPage'
 import { ShareLinksSettingsPage } from '../features/settings/pages/ShareLinksSettingsPage'
@@ -75,6 +76,7 @@ const PAGE_COMPONENTS: Record<SettingsPageId, ComponentType> = {
   groupNaming: GroupNamingSettingsPage,
   comfyui: ComfyUISettingsPage,
   sdwebui: SdWebuiSettingsPage,
+  gemini: GeminiSettingsPage,
   tagDictionary: TagDictionarySettingsPage,
   mcp: McpSettingsPage,
   mods: ModsSettingsPage,
