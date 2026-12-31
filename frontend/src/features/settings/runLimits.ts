@@ -1,6 +1,7 @@
 /**
- * OpenAI の同時実行数と1分あたりの上限(ADR-0065)の入力欄の純粋関数。
- * 欄は文字列で持つ。1分あたりの上限の空欄は、共通の行では制限なし、モデルの行では共通の値。
+ * Pure functions for the OpenAI concurrency and per-minute limit inputs (ADR-0065).
+ * Inputs are kept as strings. An empty per-minute limit means no limit in the shared row, and the shared
+ * value in a model row.
  */
 import type { OpenAIRunLimits, OpenAIRunLimitsUpdateRequest } from '../../api/client'
 
@@ -15,7 +16,7 @@ export interface PerMinuteDraft {
 export interface RunLimitsDraft {
   maxConcurrent: string
   common: PerMinuteDraft
-  /** モデルごとの行(サーバーが返した順)。 */
+  /** One row per model, in the order the server returned. */
   models: (PerMinuteDraft & { model: string })[]
 }
 
@@ -31,7 +32,7 @@ export function isValidMaxConcurrent(input: string): boolean {
   return isIntegerInRange(input, MAX_CONCURRENT_MAX)
 }
 
-/** 空欄は有効。 */
+/** Empty is valid. */
 export function isValidPerMinute(input: string): boolean {
   return input.trim() === '' || isIntegerInRange(input, PER_MINUTE_MAX)
 }
@@ -52,7 +53,7 @@ export function runLimitsDraft(limits: OpenAIRunLimits): RunLimitsDraft {
   }
 }
 
-/** 変えた欄だけの PATCH の本文。何も変えていなければ null。 */
+/** The PATCH body with only the changed fields, or null if nothing changed. */
 export function runLimitsPatch(patch: Partial<RunLimitsDraft>): OpenAIRunLimitsUpdateRequest | null {
   const body: OpenAIRunLimitsUpdateRequest = {}
   if (patch.maxConcurrent !== undefined) body.max_concurrent = Number(patch.maxConcurrent.trim())

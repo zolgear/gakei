@@ -384,7 +384,7 @@ def update_openai_models_settings(
     return _openai_models_response(db, registry)
 
 
-# -- OpenAI の同時実行数と1分あたりの上限(ADR-0065) ------------------------------
+# -- OpenAI concurrency and per-minute limits (ADR-0065) -------------------------
 
 
 def _run_limits_response(db: Session) -> OpenAIRunLimitsResponse:

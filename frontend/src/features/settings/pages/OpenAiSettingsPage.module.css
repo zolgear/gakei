@@ -1,4 +1,4 @@
-/* 1分あたりの上限の表(共通の行と、モデルごとの行) */
+/* Per-minute limits (the shared row and one row per model) */
 .table {
   width: 100%;
   max-width: 440px;

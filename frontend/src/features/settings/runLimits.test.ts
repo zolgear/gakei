@@ -9,7 +9,7 @@ const limits = {
 }
 
 describe('runLimits', () => {
-  it('null は空欄にする', () => {
+  it('shows null as empty', () => {
     expect(runLimitsDraft(limits)).toEqual({
       maxConcurrent: '4',
       common: { requests: '', images: '20' },
@@ -17,7 +17,7 @@ describe('runLimits', () => {
     })
   })
 
-  it('変えた欄だけを送り、空欄は null にする', () => {
+  it('sends only changed fields, with empty as null', () => {
     expect(runLimitsPatch({})).toBeNull()
     expect(runLimitsPatch({ maxConcurrent: ' 8 ' })).toEqual({ max_concurrent: 8 })
     expect(runLimitsPatch({ common: { requests: '60', images: ' ' } })).toEqual({
@@ -29,7 +29,7 @@ describe('runLimits', () => {
     })
   })
 
-  it('範囲を確かめる(1分あたりの上限だけ空欄を許す)', () => {
+  it('checks ranges and allows empty only for per-minute limits', () => {
     expect(['1', '100'].every(isValidMaxConcurrent)).toBe(true)
     expect(['', '0', '101', '1.5', '-1'].some(isValidMaxConcurrent)).toBe(false)
     expect(['', '1', '100000'].every(isValidPerMinute)).toBe(true)

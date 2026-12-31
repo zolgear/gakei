@@ -1,8 +1,8 @@
-"""1分あたりの上限(RPM / IPM)と、429 を受けたモデルの一時停止(ADR-0065)。
+"""Per-minute limits (RPM / IPM) and pausing models that returned a 429 (ADR-0065).
 
-直近 60 秒に送ったリクエストをプロセスの中に覚え、`RunLimits` の枠に空きがあるかを答える。
-待ち行列と同じく1プロセスで動く前提(ADR-0008)。runner は Run の取り出しを別のスレッドで行うので、
-ロックで守る。
+Remembers the requests sent in the last 60 seconds in memory and tells whether the pools of
+`RunLimits` have room. Like the queue, it assumes a single process (ADR-0008). The runner picks Runs
+in another thread, so a lock protects the state.
 """
 
 from __future__ import annotations
@@ -17,7 +17,8 @@ from dataclasses import dataclass
 from app.domain.run_limits import Pool, RunLimits
 
 WINDOW_SECONDS = 60.0
-# 429 の後に送り直すときの間隔(秒)。待っていた Run を一度に送って、また 429 にしない。
+# Spacing between resends after a 429, in seconds, so that the waiting Runs do not all go out at
+# once and hit the limit again.
 _RESEND_SPACING_SECONDS = 1.0
 
 
@@ -34,26 +35,26 @@ class RateGate:
         self._lock = threading.RLock()
         self._sent: dict[Hashable, _Sent] = {}
         self._paused_until: dict[str, float] = {}
-        # 429 の後、送り直しを待っている Run の数(モデルごと)。
+        # Runs waiting to resend after a 429, per model.
         self._waiting: Counter[str] = Counter()
 
     def now(self) -> float:
         return self._clock()
 
     def record(self, key: Hashable, model: str, images: int, *, age: float = 0.0) -> None:
-        """送ったこと(または送ると決めたこと)を記録する。同じ `key` なら時刻を改める。"""
+        """Record a request that was sent (or is about to be). The same `key` updates its time."""
         with self._lock:
             self._sent[key] = _Sent(model, images, self._clock() - age)
 
     def forget(self, key: Hashable) -> None:
-        """送らずに終わった分を戻す。"""
+        """Give back a request that ended up not being sent."""
         with self._lock:
             self._sent.pop(key, None)
 
     def full_pools(self, limits: RunLimits, model: str, images: int) -> list[Pool]:
-        """`images` 枚の Run を足すと上限を超える枠。空なら今送ってよい。
+        """Pools that a Run of `images` images would take over their limit. Empty means it can go.
 
-        1回の枚数が上限より多い Run は、枠が空のときに送る(いつまでも送れないのを避ける)。
+        A Run with more images than the limit goes when the pool is empty; otherwise it never could.
         """
         with self._lock:
             cutoff = self._clock() - WINDOW_SECONDS
@@ -79,7 +80,7 @@ class RateGate:
             return result
 
     def pause(self, model: str, seconds: float) -> None:
-        """`model` を `seconds` の間止める(すでにもっと先まで止めていれば、そのまま)。"""
+        """Pause `model` for `seconds` (an existing pause that ends later is kept)."""
         with self._lock:
             until = self._clock() + seconds
             self._paused_until[model] = max(self._paused_until.get(model, until), until)
@@ -95,12 +96,12 @@ class RateGate:
             return True
 
     def can_start(self, model: str) -> bool:
-        """新しい Run を始めてよいか。止めている間と、送り直しを待つ Run がある間は始めない。"""
+        """Whether a new Run may start: not while paused, nor while a Run is waiting to resend."""
         with self._lock:
             return self._waiting[model] == 0 and not self.is_paused(model)
 
     def reserved_pools(self, limits: RunLimits) -> set[Pool]:
-        """送り直しを待つ Run のために空けておく枠(待ち時間が明けたモデルの分)。"""
+        """Pools kept free for Runs waiting to resend (models whose pause has ended)."""
         with self._lock:
             return {
                 pool
@@ -120,7 +121,7 @@ class RateGate:
                 self._waiting[model] -= 1
 
     def try_resend(self, limits: RunLimits, key: Hashable, model: str, images: int) -> bool:
-        """送り直してよければ記録して True。続く送り直しとの間を少し空ける。"""
+        """Record and return True if resending is allowed. Leaves a short gap before the next."""
         with self._lock:
             if self.is_paused(model) or self.full_pools(limits, model, images):
                 return False

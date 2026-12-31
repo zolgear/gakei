@@ -1,96 +1,96 @@
-# ADR-0065: OpenAI の Run を、レート制限の範囲で並べて実行する
+# ADR-0065: Execute OpenAI Runs in parallel within the rate limits
 
 **Status:** Proposed
 **Date:** 2026-12-31
 
 ## Context
 
-- runner はプロバイダーごとに実行レーンを1本持ち、レーンの中は直列に実行する(ADR-0013 5章)。OpenAI の生成は1件に数秒〜数分かかるので、複数の人が使うと、前の人の生成が終わるまで待つ。1人で繰り返し(ADR-0042)を使うときも、1件ずつしか進まない。
-- レート制限は管理していない(ADR-0008)。429 は OpenAI SDK の再試行に任せている。直列なら問題にならないが、並べて実行すると、それぞれの Run が別々に再試行し、失敗したリクエストも上限に数えられて混雑が長引く。
-- OpenAI の画像モデルの上限は、1分あたりの画像数(IPM)とトークン数(TPM)で決まる(2026-12-31 に公式のモデルのページで確認)。GPT Image 2.5 は次のとおり。GPT Image 2.6 は表が無く、組織の Limits ページを見るように書かれている。
+- The runner has one execution lane per provider and executes one Run at a time in each lane (ADR-0013 section 5). An OpenAI generation takes from a few seconds to several minutes, so with several users everyone waits for the generations ahead of theirs. A single user who repeats a generation (ADR-0042) also gets one at a time.
+- Rate limits are not managed (ADR-0008). 429s are left to the retries of the OpenAI SDK. That works for serial execution, but parallel Runs would each retry on their own, and because failed requests also count against the limit, the congestion would last longer.
+- OpenAI limits its image models by images per minute (IPM) and tokens per minute (TPM) (official model pages, checked on 2026-12-31). GPT Image 2.5 has the limits below. GPT Image 2.6 has no table; its page refers to the organization's Limits page.
 
-  | ティア | IPM | TPM |
+  | Tier | IPM | TPM |
   |---|---|---|
   | Build | 20 | 250,000 |
   | Launch | 150 | 3,000,000 |
   | Grow | 250 | 8,000,000 |
 
-- 画像の API の応答に `x-ratelimit-*` ヘッダーは無かった(2026-12-31、GPT Image 2.6 Flare の Generate で確認)。上限を自動では読み取れない。
-- OpenAI 互換のプロキシ(LiteLLM など)や Azure OpenAI(ADR-0017)では、デプロイメントや API キーごとに、1分あたりのリクエスト数(RPM)が違うことがある。
+- Responses of the image API had no `x-ratelimit-*` headers (checked on 2026-12-31 with Generate on GPT Image 2.6 Flare), so the limits cannot be read automatically.
+- With OpenAI-compatible proxies (such as LiteLLM) and Azure OpenAI (ADR-0017), the requests per minute (RPM) can differ per deployment or API key.
 
 ## Decision
 
-### 1. 範囲
+### 1. Scope
 
-- 並べて実行するのは OpenAI のレーンだけ(`ImageProvider.supports_parallel_runs`)。ComfyUI と SD WebUI は手元の GPU を取り合うので、直列のままにする。
-- 待ち行列は `run` テーブルのまま(ADR-0005)。状態の遷移も変えない。
+- Only the OpenAI lane executes in parallel (`ImageProvider.supports_parallel_runs`). ComfyUI and SD WebUI compete for the local GPU, so they stay serial.
+- The queue is still the `run` table (ADR-0005), and the status transitions do not change.
 
-### 2. 上限の設定
+### 2. Limit settings
 
-管理者設定の OpenAI に置き、保存すると再起動なしで次の取り出しから効く。`app_setting` の `openai.run_limits` に保存する。API は `GET` / `PATCH /api/settings/openai-run-limits`(管理者だけ)。
+The limits are on the OpenAI page of the admin settings. Saving takes effect from the next pick, without a restart. They are stored in `app_setting` as `openai.run_limits`. The API is `GET` / `PATCH /api/settings/openai-run-limits` (admins only).
 
-| 項目 | 既定 | 空欄 |
+| Item | Default | When empty |
 |---|---|---|
-| 同時に実行する数(1〜100) | 4 | 不可 |
-| 1分あたりのリクエスト数(RPM) | 制限なし | 制限なし |
-| 1分あたりの画像数(IPM) | 20 | 制限なし |
-| モデルごとの RPM / IPM | 無し | 共通の値を使う |
+| Concurrent Runs (1 to 100) | 4 | Not allowed |
+| Requests per minute (RPM) | No limit | No limit |
+| Images per minute (IPM) | 20 | No limit |
+| RPM / IPM per model | None | Uses the shared value |
 
-- IPM の既定は、公開されている最小のティアの値。
-- モデルに値があれば、そのモデルだけで数える。値の無いモデルは、共通の値に対して合計で数える。RPM と IPM は別々に判断する。
-- 環境変数は作らない。
+- The default IPM is the value of the lowest published tier.
+- A model with its own value is counted alone. Models without one are counted together against the shared value. RPM and IPM are decided separately.
+- There are no environment variables.
 
-### 3. 取り出し方
+### 3. Picking Runs
 
-- 直近 60 秒に送った数をプロセスの中に覚え、同時に実行する数と1分あたりの上限の両方に空きがあるときに、次の Run を始める。`n` が 2 以上の Run は、その枚数を画像数に数える。起動したときは、直近 60 秒に始めた Run を `run` テーブルから読んで数え直す。
-- **利用者の間で公平にする。** 実行中の数が少ない人、同じなら最後に始めてから長い人の Run から始める。同じ人の中では古い順。1人だけが使っているときは、その人が枠を全部使える。個人モードでは古い順になる。
-- 枠が足りないモデルの Run は飛ばして、別の枠を使うモデルの Run を先に始める。ただし、枠が足りずに待たせた Run があれば、その枠は後ろの Run に使わせない。
-- 1回の枚数が上限より多い Run は、枠が空のときに送る。
+- The runner remembers in memory what it sent in the last 60 seconds, and starts the next Run when both the concurrency and the per-minute limits have room. A Run with `n` of 2 or more counts as that many images. At startup, it reads the Runs started in the last 60 seconds from the `run` table.
+- **Fair between users.** Users with fewer running Runs go first, then those who started one least recently. Within a user, the oldest goes first. A user who is alone can use every slot. In personal mode, the order is simply oldest first.
+- A Run whose model has no room is skipped, so that Runs of models that use other pools can start. A pool that made a Run wait is not given to the Runs behind it.
+- A Run with more images than the limit is sent when the pool is empty.
 
-### 4. 429 の扱い
+### 4. Handling 429s
 
-- 429 は SDK に再試行させず、runner が扱う(応答に `x-should-retry: false` を付けて SDK に伝える)。5xx や接続のエラーは、これまでどおり SDK が再試行する(`OPENAI_MAX_RETRIES`)。
-- 429 を受けたら、**そのモデルの**新しい開始を止める。受けた Run は `running` のまま待ち、送り直す。待ち時間は応答の `retry-after-ms` / `Retry-After`、無ければ 5 秒から倍にして 60 秒まで。待ちが明けたら、待っていた Run を1秒ずつ空けて先に送る。
-- 最初の 429 から 10 分を過ぎるか、示された待ち時間がそれを超えるなら、`failed` + `rateLimited` にする。
-- 残高や予算の不足による 429(`insufficient_quota` など)は、待っても直らないので、すぐに `failed` + `quotaExceeded` にする。
-- TPM は、送る前に正確に見積もれないので数えない。超えたときは 429 として上の扱いになる。
+- The runner handles 429s instead of the SDK (it adds `x-should-retry: false` to the response to tell the SDK). The SDK still retries 5xx and connection errors (`OPENAI_MAX_RETRIES`).
+- On a 429, **that model** starts no new Runs. The Run that got it stays `running`, waits, and resends. The wait is `retry-after-ms` / `Retry-After` from the response, or else 5 seconds, doubling up to 60. After the wait, the waiting Runs are resent first, one second apart.
+- If 10 minutes pass after the first 429, or the requested wait would go past that, the Run becomes `failed` + `rateLimited`.
+- 429s caused by a lack of credit or budget (such as `insufficient_quota`) cannot be fixed by waiting, so the Run becomes `failed` + `quotaExceeded` immediately.
+- TPM is not counted, because it cannot be estimated accurately before sending. Going over it results in a 429, handled as above.
 
-### 5. 出力の取り込み
+### 5. Ingesting outputs
 
-出力の取り込み(画像の展開と派生の作成)は同時に2件までにする。4K の画像がまとめて届いても、メモリを使いすぎないため。「判定を待つ」Mod(ADR-0051)の待ちもこの中に入る。
+At most two outputs are ingested at once (decoding the image and making its derivatives), so that 4K images arriving together do not use too much memory. The time spent waiting for a Mod's verdict (ADR-0051) is part of this.
 
-### 作らないもの
+### Not included
 
-- 上限の値の自動取得
-- トークン数(TPM)の見積もりによる制御
-- 複数のプロセスでの上限の共有(今は1プロセス。ADR-0008)
-- 利用者ごとの上限
-- 429 で待っている Run の取り消し(取り消せるのは、これまでどおり待機中だけ)
+- Reading the limits automatically
+- Control based on estimated tokens (TPM)
+- Sharing the limits between processes (there is one process today; ADR-0008)
+- Limits per user
+- Canceling a Run that is waiting after a 429 (as before, only queued Runs can be canceled)
 
 ## Options Considered
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: 1つのレーンで、上限を見ながら並べて実行する(採用) | 待ち行列と状態の遷移を変えずに済む。上限と公平さを1か所で決められる |
-| B: OpenAI のレーンを固定の本数にする | 簡単だが、短い生成が続くと1分あたりの上限を超え、長い生成では余る。モデルごとの上限も守れない |
-| C: 上限を持たず、429 だけで調整する | 設定が要らないが、上限に当たり続ける。失敗したリクエストも上限に数えられる |
-| D: 別プロセスの worker と DB のトークンバケット(ADR-0005 の本線) | 台数を増やせるが、今の規模には部品が多い |
+| A: One lane that runs in parallel while watching the limits (chosen) | The queue and the status transitions stay as they are. Limits and fairness are decided in one place |
+| B: A fixed number of OpenAI lanes | Simple, but goes over the per-minute limit with short generations and leaves it unused with long ones. Cannot respect limits per model |
+| C: No limits; adjust only by 429s | Nothing to configure, but keeps hitting the limit, and failed requests count against it |
+| D: A separate worker process and a token bucket in the DB (the main plan of ADR-0005) | Can scale out, but has too many parts for the current size |
 
 ## Trade-off Analysis
 
-上限の値を管理者に入れてもらうのは手間だが、応答から読み取れず、プロキシや Azure ではデプロイメントごとに違うので、設定が唯一の確かな方法になる。値が実際より大きくても 429 の扱いで進み、小さければ遅くなるだけで、どちらも Run は失われにくい。
+Asking the admin to enter the limits takes some effort, but they cannot be read from responses, and they differ per deployment with proxies and Azure, so a setting is the only reliable way. If the value is higher than the real limit, the 429 handling keeps things moving; if it is lower, generation is only slower. Either way, Runs are rarely lost.
 
-1分あたりの記録をプロセスの中に置くと、DB の全件から `started_at` で探さずに済み、429 の後の送り直しも数えられる。複数のプロセスにするときは DB に移す。
+Keeping the per-minute record in memory avoids searching the whole table by `started_at`, and also counts the requests resent after a 429. It moves to the DB if there are ever several processes.
 
 ## Consequences
 
-- 終わる順番が、積んだ順と変わることがある。結果エリアは、まとめて積んだ Run を積んだ順に見せる(ADR-0042)。
-- 実行中に再起動すると、同時に実行していた数だけ `failed` + `interrupted` になる(ADR-0008)。接続先では課金されていることがある。
-- 429 で待っている間は、同時に実行する数の枠を使う。
-- ADR-0005 の「レート制限は worker 側が守る」を、1プロセスの範囲で実現した。
+- Runs may finish in a different order from the one they were queued in. The result area shows Runs queued together in the order they were queued (ADR-0042).
+- A restart during execution turns as many Runs as were executing into `failed` + `interrupted` (ADR-0008). The endpoint may already have charged for them.
+- A Run waiting after a 429 uses one of the concurrent slots.
+- This implements, for a single process, the part of ADR-0005 that says the worker respects the rate limits.
 
 ## Action Items
 
-1. [x] 上限の設定(API と画面)
-2. [x] runner の並列実行、公平な取り出し、429 の扱い
-3. [x] docs(`docs/configuration.md`)
+1. [x] Limit settings (API and page)
+2. [x] Parallel execution, fair picking, and 429 handling in the runner
+3. [x] Docs (`docs/configuration.md`)

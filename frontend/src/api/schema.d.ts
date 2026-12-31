@@ -7778,7 +7778,7 @@ export interface components {
         };
         /**
          * OpenAIModelRunLimits
-         * @description モデルごとの1分あたりの上限。null は共通の値を使う。
+         * @description Per-minute limits of one model. null uses the shared value.
          */
         OpenAIModelRunLimits: {
             /** Model */
@@ -7840,11 +7840,12 @@ export interface components {
         };
         /**
          * OpenAIRunLimitsUpdateRequest
-         * @description `PATCH /api/settings/openai-run-limits`。省略した項目は変えない(`model_fields_set` で
-         *     区別する)。
+         * @description `PATCH /api/settings/openai-run-limits`. Omitted items are left unchanged (told apart with
+         *     `model_fields_set`).
          *
-         *     `max_concurrent` の null は既定に戻す。1分あたりの上限の null は制限なし。`models` は全体を
-         *     置き換える(載せなかったモデルは共通の値を使う)。範囲は `app/domain/run_limits.py` が確かめる。
+         *     A null `max_concurrent` resets it to the default. A null per-minute limit means no limit.
+         *     `models` replaces the whole list (models left out use the shared values). Ranges are checked in
+         *     `app/domain/run_limits.py`.
          */
         OpenAIRunLimitsUpdateRequest: {
             /** Max Concurrent */

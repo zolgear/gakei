@@ -1,7 +1,7 @@
-"""OpenAI の Run の並列実行と1分あたりの上限(ADR-0065)。
+"""Parallel execution of OpenAI Runs and the per-minute limits (ADR-0065).
 
-設定の API、枠の数え方(`RateGate`)、利用者の間の公平な取り出し、429 の待ちと送り直し、直列の
-プロバイダーが変わらないことを確かめる。実 API は呼ばない。
+Covers the settings API, how pools are counted (`RateGate`), fair picking between users, waiting and
+resending on a 429, and that serial providers are unchanged. Does not call the real API.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ URL = "/api/settings/openai-run-limits"
 A, B = openai_spec.MODELS[0], openai_spec.MODELS[1]
 
 
-# -- 設定 -------------------------------------------------------------------------------
+# -- Settings -----------------------------------------------------------------------------
 
 
 def test_defaults(client_no_runner: TestClient) -> None:
@@ -63,7 +63,7 @@ def test_patch_changes_only_given_fields(client_no_runner: TestClient) -> None:
     assert body["images_per_minute"] == 20
     assert body["models"][0]["requests_per_minute"] == 9
 
-    # null は制限なし(同時実行数だけは既定に戻す)。省いた項目は残る。
+    # null means no limit (only the concurrency goes back to its default). Omitted items stay.
     client.patch(URL, json={"max_concurrent": 12})
     body = client.patch(URL, json={"images_per_minute": None, "max_concurrent": None}).json()
     assert body["images_per_minute"] is None
@@ -104,7 +104,7 @@ def test_broken_saved_values_fall_back_to_defaults(client_no_runner: TestClient)
         assert run_limits.get_run_limits(db) == RunLimits()
 
 
-# -- 枠の数え方 ---------------------------------------------------------------------------
+# -- Counting pools -----------------------------------------------------------------------
 
 
 class _Clock:
@@ -149,11 +149,11 @@ def test_gate_lets_an_oversized_run_go_when_the_pool_is_empty() -> None:
     assert gate.full_pools(limits, A, 4)
 
 
-# -- 取り出しの順 --------------------------------------------------------------------------
+# -- Picking order ------------------------------------------------------------------------
 
 
 class _Queue:
-    """runner を動かさずに、待ち行列から取り出す順だけを確かめる。"""
+    """Checks only the order in which Runs are picked, without the runner."""
 
     def __init__(self, client: TestClient) -> None:
         self.sessions = client.app.state.session_factory
@@ -222,7 +222,7 @@ def test_waiting_users_take_turns(client_no_runner: TestClient) -> None:
     order = []
     for _ in range(4):
         order.append(queue.pick())
-        assert queue.pick() is None  # 同時に1件まで
+        assert queue.pick() is None  # one at a time
         queue.running.clear()
     assert order == ["first0", "second0", "first1", "first2"]
 
@@ -278,7 +278,7 @@ def test_recent_runs_are_counted_after_restart(client_no_runner: TestClient) -> 
     assert 0 <= age < 60
 
 
-# -- 実行 ---------------------------------------------------------------------------------
+# -- Execution ----------------------------------------------------------------------------
 
 
 class _StubProvider:
@@ -338,7 +338,7 @@ def _submit(client: TestClient, repeat: int = 1) -> list[str]:
 def _wait_until(condition: Callable[[], bool]) -> None:
     deadline = time.monotonic() + 10
     while not condition():
-        assert time.monotonic() < deadline, "時間内に条件を満たしませんでした"
+        assert time.monotonic() < deadline, "The condition was not met in time"
         time.sleep(0.01)
 
 
@@ -385,13 +385,14 @@ def test_rate_limited_run_fails_when_the_wait_is_too_long(client: TestClient) ->
     assert provider.calls == 1
 
 
-# -- OpenAI の 429 ---------------------------------------------------------------------------
+# -- OpenAI 429s --------------------------------------------------------------------------
 
 
 async def _error_of(
     monkeypatch: pytest.MonkeyPatch, status: int, headers: dict[str, str], error: dict
 ) -> tuple[ProviderError, int]:
-    """本物のクライアントの組み立て(429 を SDK に任せないフックを含む)で呼び、例外と回数を返す。"""
+    """Call through the real client setup (including the hook that keeps 429s from the SDK) and
+    return the exception and the number of requests."""
     calls = 0
 
     def handler(_request: httpx2.Request) -> httpx2.Response:

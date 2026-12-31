@@ -296,10 +296,10 @@ class ProviderError(Exception):
 
 
 class ProviderRateLimitedError(ProviderError):
-    """一時的なレート制限(429)。runner が待って送り直す(ADR-0065 4章)。
+    """A temporary rate limit (429). The runner waits and resends (ADR-0065 section 4).
 
-    `retry_after` は相手が示した待ち時間(秒)。示していなければ None。残高や予算の不足のように、
-    待っても直らないものには使わない。
+    `retry_after` is the wait the server asked for, in seconds, or None if it did not say. Do not
+    use this for errors that waiting cannot fix, such as running out of credit or budget.
     """
 
     def __init__(
@@ -323,8 +323,9 @@ class ImageProvider(Protocol):
     requires_api_key: bool
     # 参考価格(app/domain/pricing.py)を表示してよいか。
     supports_pricing: bool
-    # 上限の設定(app/domain/run_limits.py)の範囲で、Run を並べて実行してよいか(ADR-0065)。
-    # 無ければ False とみなし、1件ずつ実行する(手元の GPU を取り合う ComfyUI・SD WebUI)。
+    # Whether Runs may execute in parallel within the limits in app/domain/run_limits.py
+    # (ADR-0065). Treated as False when missing: one at a time, as for ComfyUI and SD WebUI, which
+    # compete for the local GPU.
     supports_parallel_runs: bool
 
     def capabilities(self) -> ProviderCapabilities: ...

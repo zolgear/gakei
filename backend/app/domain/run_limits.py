@@ -1,12 +1,12 @@
-"""OpenAI の Run を並べて実行するときの上限の設定(ADR-0065)。
+"""Limits for executing OpenAI Runs in parallel (ADR-0065).
 
-同時に実行する数と、1分あたりのリクエスト数(RPM)・画像数(IPM)を `app_setting` に持つ。
-OpenAI は上限を応答で知らせず、OpenAI 互換のプロキシや Azure OpenAI ではデプロイメントや API
-キーごとに値が違うので、管理者が画面で入れる。runner が Run を取り出すたびに読むので、保存すると
-再起動なしで効く。
+`app_setting` holds the number of concurrent Runs and the requests (RPM) and images (IPM) allowed
+per minute. OpenAI does not report its limits in responses, and with OpenAI-compatible proxies and
+Azure OpenAI they differ per deployment or API key, so an admin enters them on the settings page.
+The runner reads them every time it picks a Run, so a change takes effect without a restart.
 
-RPM と IPM は、モデルに値があればそのモデルだけで数え、無ければ共通の値で、値の無いモデルを
-まとめて数える(`RunLimits.pools`)。
+RPM and IPM are counted per model when the model has its own value. Models without one are counted
+together against the shared value (`RunLimits.pools`).
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from app.i18n import t
 RUN_LIMITS_KEY = "openai.run_limits"
 
 DEFAULT_MAX_CONCURRENT = 4
-# GPT Image 2.5 の、画像を作れる最小のティアの値(2026-12-31 に公式のモデルのページで確認)。
+# The lowest tier that can generate images with GPT Image 2.5 (official model page, 2026-12-31).
 DEFAULT_IMAGES_PER_MINUTE = 20
 
 MAX_CONCURRENT_MAX = 100
@@ -34,11 +34,12 @@ Unit = Literal["requests", "images"]
 
 
 class RunLimitsValidationError(Exception):
-    """保存しようとした値が不正なときに送出する(API 層で 422 にする)。"""
+    """Raised when a value to save is invalid (the API layer turns it into a 422)."""
 
 
 class Pool(NamedTuple):
-    """1分あたりの上限を数える単位。`model` が None なら共通(値の無いモデルの合計)。"""
+    """What a per-minute limit is counted over. `model=None` is the pool shared by the models that
+    have no value of their own."""
 
     unit: Unit
     model: str | None
@@ -47,7 +48,7 @@ class Pool(NamedTuple):
 
 @dataclass(frozen=True)
 class ModelLimits:
-    """モデルごとの値。None は共通の値を使う。"""
+    """Per-model values. None uses the shared value."""
 
     requests_per_minute: int | None = None
     images_per_minute: int | None = None
@@ -56,7 +57,7 @@ class ModelLimits:
 @dataclass(frozen=True)
 class RunLimits:
     max_concurrent: int = DEFAULT_MAX_CONCURRENT
-    # None は制限なし。
+    # None means no limit.
     requests_per_minute: int | None = None
     images_per_minute: int | None = DEFAULT_IMAGES_PER_MINUTE
     models: Mapping[str, ModelLimits] = field(default_factory=dict)
@@ -68,7 +69,7 @@ class RunLimits:
         return own.requests_per_minute if unit == "requests" else own.images_per_minute
 
     def pools(self, model: str) -> list[Pool]:
-        """`model` の Run が使う枠(制限なしの単位は含めない)。"""
+        """The pools a Run of `model` uses (units without a limit are left out)."""
         result: list[Pool] = []
         shared: tuple[tuple[Unit, int | None], ...] = (
             ("requests", self.requests_per_minute),
@@ -84,7 +85,7 @@ class RunLimits:
 
 
 def image_count(params: Mapping[str, Any] | None) -> int:
-    """Run の1回の枚数(`n`)。1分あたりの画像数に数える。"""
+    """Images made by one Run (`n`), counted against the images-per-minute limit."""
     n = (params or {}).get("n")
     return n if isinstance(n, int) and not isinstance(n, bool) and n >= 1 else 1
 
@@ -103,7 +104,7 @@ def _read_per_minute(raw: Mapping[str, Any], key: str, default: int | None) -> i
 
 
 def get_run_limits(db: Session) -> RunLimits:
-    """保存した上限。無い項目と壊れた項目は既定の値にする。"""
+    """The saved limits. Missing or broken items fall back to the defaults."""
     from app.providers import openai_spec
 
     row = db.get(AppSetting, RUN_LIMITS_KEY)
@@ -112,7 +113,7 @@ def get_run_limits(db: Session) -> RunLimits:
     raw_models = raw.get("models")
     models: dict[str, ModelLimits] = {}
     if isinstance(raw_models, dict):
-        # 今の定義に無いモデルは捨てる。
+        # Drop models that are no longer defined.
         for model in openai_spec.MODELS:
             entry = raw_models.get(model)
             if isinstance(entry, dict):
@@ -131,7 +132,7 @@ def get_run_limits(db: Session) -> RunLimits:
 
 
 def save_run_limits(db: Session, limits: RunLimits) -> None:
-    """検証して保存する(全項目を1つの行に入れる)。"""
+    """Validate and save (all items go into one row)."""
     from app.providers import openai_spec
 
     if not _in_range(limits.max_concurrent, MAX_CONCURRENT_MAX):

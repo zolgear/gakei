@@ -1,17 +1,16 @@
-"""ジョブ実行。ADR-0005 の「キューは run テーブルそのもの」をプロセス内 asyncio タスクで実装する
-(ローカルMVPでは別プロセス worker の代わりに、api プロセス内で動かす。ADR-0008 参照)。
+"""Run execution. Implements "the queue is the run table itself" (ADR-0005) with in-process asyncio
+tasks (the local MVP runs inside the api process instead of a separate worker; see ADR-0008).
 
-ADR-0013: プロバイダーごとに実行レーン(asyncio タスク)を1本持つ。GPU で数分かかる
-ComfyUI の実行が、OpenAI の実行を待たせないようにするため。
+ADR-0013: each provider has one execution lane (an asyncio task), so that a ComfyUI Run that takes
+minutes on the GPU does not hold up OpenAI Runs.
 
-ADR-0065: `supports_parallel_runs` のプロバイダー(OpenAI)のレーンは、管理者が決めた上限の範囲で
-Run を並べて実行する。取り出しは利用者の間で公平にし、429 はレーンの側で待って送り直す。ほかの
-プロバイダーは、レーンの中を直列に実行する。
+ADR-0065: the lane of a provider with `supports_parallel_runs` (OpenAI) executes Runs in parallel
+within the limits set by the admin. Picking is fair between users, and the lane waits and resends on
+a 429. Lanes of other providers execute one Run at a time.
 
-状態遷移は queued → running → succeeded | failed | canceled。
-更新してよいのは run.status / started_at / finished_at /
-error_* / usage / provider_request_id / text_outputs のみ(text_outputs は成功時の1回だけ。
-ADR-0030)。
+Status transitions are queued -> running -> succeeded | failed | canceled. Only run.status /
+started_at / finished_at / error_* / usage / provider_request_id / text_outputs may be updated
+(text_outputs only once, on success; ADR-0030).
 """
 
 from __future__ import annotations
@@ -87,15 +86,15 @@ _POLL_INTERVAL_SECONDS = 1.0
 _RECORD_RETRY_DELAYS_SECONDS: tuple[float, ...] = (1.0, 2.0, 5.0, 10.0, 30.0)
 _TRANSIENT_DB_ERRORS = (DBAPIError, PoolTimeoutError)
 
-# 429 の後に送り直すまでの間隔(秒。`Retry-After` が無いとき)。倍にしながら上限まで広げる。
+# Delay before resending after a 429 without `Retry-After`, in seconds. Doubles up to the maximum.
 _RATE_LIMIT_FIRST_DELAY_SECONDS = 5.0
 _RATE_LIMIT_MAX_DELAY_SECONDS = 60.0
-# 最初の 429 からこの時間を過ぎても受け付けられなければ、Run を失敗にする。
+# Fail the Run if it is still rejected this long after the first 429.
 _RATE_LIMIT_GIVE_UP_SECONDS = 600.0
 _RESEND_POLL_SECONDS = 0.5
 
-# 出力の取り込み(4K の画像の展開と派生の作成)を同時に行う数。並べて実行した Run がまとめて
-# 終わっても、メモリを使いすぎないようにする。
+# How many outputs are ingested at once (decoding 4K images and making derivatives), so that
+# parallel Runs finishing together do not use too much memory.
 _MAX_CONCURRENT_INGESTS = 2
 
 
@@ -170,7 +169,7 @@ def _pick_and_start_run(session_factory: sessionmaker, provider_name: str) -> Ru
 
 
 def _start_run(session: Session, run_id: uuid.UUID) -> Run | None:
-    """`queued` の Run を `running` にする。他の処理が先に状態を変えていれば None。"""
+    """Move a `queued` Run to `running`. None if something else changed its status first."""
     result = session.execute(
         update(Run)
         .where(Run.id == run_id, Run.status == RunStatus.QUEUED)
@@ -189,18 +188,18 @@ def _pick_and_start_parallel_run(
     running_by_user: Mapping[uuid.UUID | None, int],
     last_started: Mapping[uuid.UUID | None, int],
 ) -> Run | None:
-    """上限に空きがあれば、次の Run を1件 `running` にする(ADR-0065 3章)。
+    """Move the next Run to `running` if the limits have room (ADR-0065 section 3).
 
-    実行中の数が少ない利用者、同じなら最後に始めてから長い利用者の順に選び、同じ利用者の中では
-    古い順。枠が足りないモデルの Run は飛ばして、別の枠の Run を先に始めてよい。ただし、枠が
-    足りなくて待たせた Run があれば、その枠は後ろの Run に使わせない(枚数の多い Run が、少ない
-    Run に追い越され続けないように)。
+    Users with fewer running Runs go first, then those who started one least recently; within a
+    user, oldest first. A Run whose model has no room is skipped so that Runs using other pools can
+    start. A pool that made a Run wait is not given to the Runs behind it, so a Run with many images
+    is not overtaken forever by smaller ones.
     """
     with session_factory() as session:
         limits = run_limits.get_run_limits(session)
         if sum(running_by_user.values()) >= limits.max_concurrent:
             return None
-        # 同じ利用者・同じモデルの中は古い順なので、それぞれの先頭だけを見る。
+        # Runs of the same user and model go oldest first, so only the head of each is needed.
         position = (
             func.row_number()
             .over(
@@ -246,7 +245,8 @@ def _pick_and_start_parallel_run(
 def _recently_started(
     session_factory: sessionmaker, provider_name: str
 ) -> list[tuple[uuid.UUID, str, int, float]]:
-    """直近 60 秒に始めた Run の (id, モデル, 枚数, 何秒前か)。再起動の前に送った分も数えるため。"""
+    """(id, model, images, seconds ago) of the Runs started in the last 60 seconds, to count what
+    was sent before a restart."""
     now = _utcnow()
     with session_factory() as session:
         rows = session.execute(
@@ -522,10 +522,10 @@ def _runs_in_parallel(provider: ImageProvider | None) -> bool:
 
 @dataclass
 class _Lane:
-    """1つのレーンで実行中の Run と、利用者ごとの公平のための記録。"""
+    """Runs executing in one lane, and what is needed to be fair between users."""
 
     running: dict[asyncio.Task, uuid.UUID | None] = field(default_factory=dict)
-    # 利用者ごとの、最後に Run を始めた順番(大きいほど新しい)。
+    # When each user last started a Run (a larger number is more recent).
     last_started: dict[uuid.UUID | None, int] = field(default_factory=dict)
     started_count: int = 0
 
@@ -564,7 +564,7 @@ class Runner:
             name: asyncio.Event() for name in registry.providers
         }
         self._stop_event = asyncio.Event()
-        # 並べて実行するプロバイダーの、1分あたりの上限の記録(ADR-0065)。
+        # Per-minute records of the providers that run in parallel (ADR-0065).
         self._gates: dict[str, RateGate] = {}
         self._ingest_slots = asyncio.Semaphore(_MAX_CONCURRENT_INGESTS)
         self._tasks: list[asyncio.Task] = []
@@ -682,7 +682,7 @@ class Runner:
             lane.add(task, picked.created_by_user_id)
             task.add_done_callback(finished)
 
-        # 停止の合図の後は新しく始めず、実行中のものが終わるのを待つ。
+        # After the stop signal, start nothing new and wait for the running ones to finish.
         if lane.running:
             await asyncio.gather(*lane.running, return_exceptions=True)
 
@@ -701,8 +701,8 @@ class Runner:
         return await asyncio.to_thread(_pick_and_start_run, self.session_factory, provider_name)
 
     async def _run_picked(self, picked: Run, provider_name: str) -> None:
-        # 差し替え(テストでのスタブ差し込み含む)を実行のたびに反映できるよう、
-        # レジストリを都度引く(レーン開始時点の参照をキャッシュしない)。
+        # Look the provider up every time instead of caching it, so that replacing it (including
+        # stubs in tests) applies to the next Run.
         provider = self.registry.get(provider_name)
         try:
             if provider is None:
@@ -715,9 +715,9 @@ class Runner:
                 return
             await self._execute_run(picked, provider)
         except Exception:
-            # _execute_run 内の失敗は原則 failed として記録されるが、
-            # それでも漏れた例外を、レーンの外へ出さずに記録する最後の砦。
-            logger.exception("run %s の処理で想定外の例外が発生しました", picked.id)
+            # Failures inside _execute_run are normally recorded as failed. This is the last resort
+            # that logs anything that still leaks, without letting it out of the lane.
+            logger.exception("Unexpected exception while processing run %s", picked.id)
 
     async def _send(
         self,
@@ -726,12 +726,12 @@ class Runner:
         request: RunRequest,
         on_progress: ProgressCallback,
     ) -> RunResult:
-        """プロバイダーを呼ぶ。429 なら、そのモデルを止めて待ち、送り直す(ADR-0065 4章)。"""
+        """Call the provider. On a 429, pause the model, wait, and resend (ADR-0065 section 4)."""
         if not _runs_in_parallel(provider):
             return await provider.execute(request, on_progress)
         gate = self._gate(run.provider)
         images = run_limits.image_count(run.params)
-        # 送る前のチェックなどで時間がかかることがあるので、取り出した時刻を送る時刻に改める。
+        # Checks before sending can take a while, so move the time from picking to sending.
         gate.record((run.id, 0), run.model, images)
         give_up_at: float | None = None
         for attempt in itertools.count():
@@ -749,7 +749,7 @@ class Runner:
                 if gate.now() + delay > give_up_at:
                     raise
                 logger.info(
-                    "run %s が 429 を受けました。%s を %.1f 秒止めて送り直します(%d 回目)",
+                    "run %s got a 429. Pausing %s for %.1f s before resending (attempt %d)",
                     run.id,
                     run.model,
                     delay,
@@ -760,12 +760,12 @@ class Runner:
                     gate, (run.id, attempt + 1), run.model, images, give_up_at
                 ):
                     raise
-        raise AssertionError("到達しない")
+        raise AssertionError("unreachable")
 
     async def _wait_to_resend(
         self, gate: RateGate, key: tuple[uuid.UUID, int], model: str, images: int, give_up_at: float
     ) -> bool:
-        """送り直せるまで待つ。時間切れか停止の合図なら False。"""
+        """Wait until resending is allowed. False on timeout or the stop signal."""
 
         def load_limits() -> run_limits.RunLimits:
             with self.session_factory() as session:
@@ -877,7 +877,7 @@ class Runner:
             )
         finally:
             if not sent and _runs_in_parallel(provider):
-                # 送らずに終わった分は、1分あたりの上限に数えない。
+                # Do not count a Run that ended without being sent.
                 self._gate(run.provider).forget((run.id, 0))
             await asyncio.to_thread(_cleanup_partial_dir, partial_dir)
 

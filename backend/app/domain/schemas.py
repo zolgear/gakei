@@ -1802,11 +1802,11 @@ class OpenAIModelsSettingsUpdateRequest(BaseModel):
     filter_by_connection: bool | None = None
 
 
-# -- OpenAI の同時実行数と1分あたりの上限(ADR-0065) ----------------------------
+# -- OpenAI concurrency and per-minute limits (ADR-0065) -----------------------
 
 
 class OpenAIModelRunLimits(BaseModel):
-    """モデルごとの1分あたりの上限。null は共通の値を使う。"""
+    """Per-minute limits of one model. null uses the shared value."""
 
     model: str
     label: str
@@ -1816,10 +1816,10 @@ class OpenAIModelRunLimits(BaseModel):
 
 class OpenAIRunLimitsResponse(BaseModel):
     max_concurrent: int
-    # null は制限なし。
+    # null means no limit.
     requests_per_minute: int | None = None
     images_per_minute: int | None = None
-    # GAKEI の知るすべてのモデル(定義の順)。
+    # Every model GAKEI knows, in definition order.
     models: list[OpenAIModelRunLimits]
 
 
@@ -1830,11 +1830,12 @@ class OpenAIModelRunLimitsUpdate(BaseModel):
 
 
 class OpenAIRunLimitsUpdateRequest(BaseModel):
-    """`PATCH /api/settings/openai-run-limits`。省略した項目は変えない(`model_fields_set` で
-    区別する)。
+    """`PATCH /api/settings/openai-run-limits`. Omitted items are left unchanged (told apart with
+    `model_fields_set`).
 
-    `max_concurrent` の null は既定に戻す。1分あたりの上限の null は制限なし。`models` は全体を
-    置き換える(載せなかったモデルは共通の値を使う)。範囲は `app/domain/run_limits.py` が確かめる。
+    A null `max_concurrent` resets it to the default. A null per-minute limit means no limit.
+    `models` replaces the whole list (models left out use the shared values). Ranges are checked in
+    `app/domain/run_limits.py`.
     """
 
     max_concurrent: int | None = None

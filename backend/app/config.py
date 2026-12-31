@@ -25,8 +25,8 @@ class Settings(BaseSettings):
     # OpenAI 本体の呼び出し(AsyncOpenAI)に使う。
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
 
-    # 5xx や接続のエラーの再試行回数(429 は runner が扱う。ADR-0065)。SDK の既定(2)より
-    # 少し多めにする。
+    # Retries for 5xx and connection errors (the runner handles 429s; ADR-0065). Slightly more
+    # than the SDK default (2).
     openai_max_retries: int = Field(default=4, alias="OPENAI_MAX_RETRIES")
 
     # 4K・高品質だと数分かかる前提で長めにする(秒)。

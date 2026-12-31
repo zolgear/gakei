@@ -1,22 +1,25 @@
 /**
- * `/settings/openai`(管理者。ADR-0012、ADR-0017、ADR-0031)。
- * - 「接続」: API キーと接続先(Base URL)。状態をカードで見せ、変えるときはダイアログで入力し、
- *   OpenAI に接続して確かめてから登録する(最大 15 秒ほどかかる)。ページの保存には混ぜない。
- *   キーは一部も表示しない(ADR-0019 5章)。入力はダイアログの state にだけ置き、閉じたら捨てる。
- *   環境変数(`.env`)の値は画面のものより優先し、画面からは変更・削除できない。
- * - 「保存で反映」: moderation(これまでの「生成」セクション。Generate 専用で、入力画像を使わない生成に
- *   だけ効く。ADR-0009 1章 2026-09-24)。`PATCH /api/settings/general` の `moderation` だけを送る。
- *   「既定値に戻す」は下書きに null を入れる。環境変数(`MODERATION`)由来でも入力欄はロックしない
- *   (画面で保存した値が優先。注記だけ出す)。
- * - 「保存で反映」: SVG を書くモデル(ADR-0062 2章)。モデルは増えていくので、選択肢にせず名前を
- *   入れる。空欄で保存すると組み込みの既定に戻す(既定は入力欄の placeholder に出す)。
- * - 「保存で反映」: 使うモデル(ADR-0017 4章)。接続先で使えないモデルを選択肢から外す。接続先の
- *   モデル一覧に無いモデルを自動で外すかどうかと、管理者が手で外すモデル。
- *   `PATCH /api/settings/openai-models` に送り、モデルの選択肢(capabilities)を読み直す。
- * - 「保存で反映」: 同時に実行する数と、1分あたりのリクエスト数・画像数(ADR-0065)。共通の値と、モデルごとの値
- *   (空欄なら共通)。`PATCH /api/settings/openai-run-limits`。
- * - 「接続」: 接続先(`locality`。ADR-0051 3章。`ProviderLocalityCard`)。別の API なので、
- *   ページの保存には混ぜずダイアログでその場で送る。
+ * `/settings/openai` (admins; ADR-0012, ADR-0017, ADR-0031).
+ * - Connection: the API key and the base URL. Cards show their state; changes are entered in a dialog and
+ *   registered after connecting to OpenAI to check them (up to about 15 seconds). They are not part of the
+ *   page's save. No part of the key is ever shown (ADR-0019 section 5). Input lives only in the dialog's
+ *   state and is dropped when it closes. Values from the environment (`.env`) win over the ones set here
+ *   and cannot be changed or deleted from the page.
+ * - Applied on save: moderation (Generate only, so it affects only generation without input images;
+ *   ADR-0009 section 1, 2026-09-24). Sends only `moderation` with `PATCH /api/settings/general`. "Reset to
+ *   default" puts null in the draft. The field is not locked when the value comes from the environment
+ *   (`MODERATION`), because a value saved here wins; only a note is shown.
+ * - Applied on save: the model that writes SVGs (ADR-0062 section 2). Models keep being added, so the name
+ *   is typed in rather than chosen. Saving it empty goes back to the built-in default, which is shown as the
+ *   placeholder.
+ * - Applied on save: the models to use (ADR-0017 section 4). Removes models the endpoint cannot use from the
+ *   choices: whether to drop the ones missing from the endpoint's model list automatically, and the ones the
+ *   admin turns off. Sent with `PATCH /api/settings/openai-models`, after which the choices (capabilities)
+ *   are reloaded.
+ * - Applied on save: the number of concurrent Runs and the requests and images per minute (ADR-0065), shared
+ *   and per model (empty uses the shared value). `PATCH /api/settings/openai-run-limits`.
+ * - Connection: where it goes (`locality`; ADR-0051 section 3, `ProviderLocalityCard`). It is a separate API,
+ *   so it is sent from its dialog right away instead of being part of the page's save.
  */
 import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -371,13 +374,13 @@ interface PerMinuteRowProps {
   label: string
   placeholder: string
   value: PerMinuteDraft
-  /** 保存済みの値(変えた欄に印を付けるため)。 */
+  /** The saved values, to mark the changed inputs. */
   saved: PerMinuteDraft | undefined
   disabled: boolean
   onChange: (next: PerMinuteDraft) => void
 }
 
-/** 1分あたりの上限の表の1行(共通、またはモデル)。 */
+/** One row of the per-minute limits (shared, or a model). */
 function PerMinuteRow({ label, placeholder, value, saved, disabled, onChange }: PerMinuteRowProps) {
   const { t } = useI18n()
   const l = t.settings.openai.limits

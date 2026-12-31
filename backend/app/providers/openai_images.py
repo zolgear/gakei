@@ -75,7 +75,8 @@ _CONTENT_FILTER_CODES = {"moderation_blocked", "content_policy_violation"}
 # code だけで判定できない場合に error.type / message から拾うヒント。
 _CONTENT_FILTER_HINTS = ("moderation", "content_policy", "safety")
 
-# 429 のうち、待っても直らないもの(残高・予算の不足)。`budget_exceeded` は OpenAI 互換のプロキシ。
+# 429s that waiting cannot fix (out of credit or budget). `budget_exceeded` comes from
+# OpenAI-compatible proxies.
 _QUOTA_CODES = {
     "insufficient_quota",
     "billing_hard_limit_reached",
@@ -85,11 +86,11 @@ _QUOTA_CODES = {
 
 
 async def _leave_rate_limit_to_runner(response: Any) -> None:
-    """429 を SDK に再試行させない(ADR-0065 4章)。
+    """Keep the SDK from retrying 429s (ADR-0065 section 4).
 
-    並べて実行している Run がそれぞれ再試行すると、失敗したリクエストも上限に数えられて混雑が
-    長引く。runner がモデルごとに止めて、間を空けて送り直す。`x-should-retry` は SDK が従う
-    OpenAI の応答ヘッダー。
+    If every parallel Run retried on its own, the failed requests would also count against the limit
+    and prolong the congestion. The runner pauses the model and resends with some spacing instead.
+    `x-should-retry` is an OpenAI response header that the SDK obeys.
     """
     if response.status_code == 429:
         response.headers["x-should-retry"] = "false"
@@ -472,7 +473,8 @@ def _convert_error(e: openai.APIError) -> ProviderError:
 
 
 def _retry_after(headers: Mapping[str, str]) -> float | None:
-    """429 の応答が示す待ち時間(秒)。`retry-after-ms`、`Retry-After`(秒か日時)の順に見る。"""
+    """The wait a 429 response asks for, in seconds: `retry-after-ms`, then `Retry-After` (seconds
+    or a date)."""
     for name, divisor in (("retry-after-ms", 1000), ("retry-after", 1)):
         try:
             seconds = float(headers.get(name, "")) / divisor

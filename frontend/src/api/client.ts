@@ -116,13 +116,13 @@ export type OpenAIModelsSettingsUpdateRequest = components['schemas']['OpenAIMod
 export type OpenAIRunLimits = components['schemas']['OpenAIRunLimitsResponse']
 export type OpenAIRunLimitsUpdateRequest = components['schemas']['OpenAIRunLimitsUpdateRequest']
 
-// -- OpenAI の同時実行数と1分あたりの上限(ADR-0065) ---------------------------------
+// -- OpenAI concurrency and per-minute limits (ADR-0065) ----------------------------
 
 export function getOpenAiRunLimits(): Promise<OpenAIRunLimits> {
   return request('/api/settings/openai-run-limits')
 }
 
-/** 省略したキーは変更しない。1分あたりの上限の `null` は制限なし。`models` は全体を置き換える。 */
+/** Omitted keys are left unchanged. A `null` per-minute limit means no limit. `models` replaces the whole list. */
 export function updateOpenAiRunLimits(body: OpenAIRunLimitsUpdateRequest): Promise<OpenAIRunLimits> {
   return request('/api/settings/openai-run-limits', {
     method: 'PATCH',
