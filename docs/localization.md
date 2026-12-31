@@ -1,6 +1,6 @@
 # ローカライズ
 
-GAKEI は日本語で開発している。翻訳しているのは利用者の目に触れる部分(画面、サーバーが返すメッセージ、起動スクリプトの表示、README)だけで、コード中のコメントや設計資料は日本語のまま。いま対応している言語は日本語(`ja`)と英語(`en`)。
+GAKEI は日本語で開発している。翻訳しているのは利用者の目に触れる部分(画面、サーバーが返すメッセージ、起動スクリプトの表示、README、機能一覧)だけで、コード中のコメントや設計資料は日本語のまま。いま対応している言語は日本語(`ja`)と英語(`en`)。
 
 ## 仕組み
 
@@ -76,4 +76,4 @@ cd backend && uv run pytest -q && uv run ruff check . && uv run ruff format --ch
 cd frontend && npm test && npm run lint && npm run build
 ```
 
-最後に `FAKE_PROVIDER=1` で起動し、設定画面で `xx` に切り替えて、フォーム、履歴、エラー表示、設定画面を一通り確かめる。README を翻訳する場合は `README.xx.md` として置き、各 README の先頭の言語リンクに加える。
+最後に `FAKE_PROVIDER=1` で起動し、設定画面で `xx` に切り替えて、フォーム、履歴、エラー表示、設定画面を一通り確かめる。README の正は英語の `README.md` で、日本語は `README.ja.md`(機能一覧も `docs/features.md` と `docs/features.ja.md`)。ほかの言語に翻訳する場合は `README.xx.md`、`docs/features.xx.md` として置き、各ファイルの先頭の言語リンクに加える。
