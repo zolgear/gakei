@@ -1,184 +1,186 @@
-# Stable Diffusion WebUI に接続する
+# Connect to Stable Diffusion WebUI
 
-GAKEI から、Stable Diffusion WebUI の系統(AUTOMATIC1111、Forge など)の HTTP API(`/sdapi/v1/*`。以下「A1111 互換の API」)を呼んで画像を生成できる。OpenAI や ComfyUI と同じ履歴・系列・ビューアで扱える。設計は [ADR-0038](adr/0038-sd-webui-provider.md)。
+English | [日本語](ja/sdwebui.md)
 
-利用者向けには **実験的な機能** である。主に Forge と AUTOMATIC1111 で確かめている。それ以外の実装(reForge、SD.Next など)は、A1111 互換の範囲で動けば使える。
+GAKEI can generate images by calling the HTTP API (`/sdapi/v1/*`, "the A1111-compatible API" below) of the Stable Diffusion WebUI family (AUTOMATIC1111, Forge, and so on). The results appear in the same history, lineage, and viewer as images from OpenAI or ComfyUI. The design is in [ADR-0038](adr/0038-sd-webui-provider.md).
 
-## できること
+For users, this is an **experimental feature**. It is tested mainly with Forge and AUTOMATIC1111. Other implementations (reForge, SD.Next, and so on) can be used as far as they work through the A1111-compatible API.
 
-- WebUI のチェックポイントを「モデル」として選び、プロンプトから生成する(Generate。WebUI の txt2img)
-- 入力画像を1枚選んで描き直す(Edit。WebUI の img2img)。マスクを描けば、その範囲だけを描き直す(inpaint)
-- ネガティブプロンプト、サンプラー、スケジューラー、ステップ数、CFG スケール、seed、サイズ(8 の倍数、長辺 2048px まで。次の項)、枚数(1〜8)、バッチ回数(1〜16)、VAE、Clip skip(1〜12、既定 1)を指定する
-- **サイズ** は、幅と高さが 8 の倍数で、長辺 2048px まで・総画素数 256×256〜2048×2048・縦横比 1:4〜4:1 の範囲。フォームに 8 の倍数でない値を入れると、欄を離れたときに **8 の倍数に切り捨てる**(803 なら 800。送るときも切り捨てた値を送る)。WebUI は 8 の倍数でない寸法を受け付けても内部で 8 の倍数に切り捨てて描くので、先に GAKEI で切り捨て、送った値・Run の `params`・出力の画像の寸法をそろえる。API や MCP から 8 の倍数でないサイズを送ると 422 になる。
-- **Clip skip**(`clip_skip`)は、テキストエンコーダーの最後の何層を飛ばすか(1 は飛ばさない)。VAE と同じく、WebUI の設定に任せず毎回送る(`override_settings.CLIP_stop_at_last_layers`。実行の後に WebUI の設定を元に戻す)。
-- **バッチ回数**(`n_iter`)は、WebUI のバッチ回数(Batch count)。枚数(`batch_size`)枚を1回として、それを何回くり返すか。1つの Run の画像は **枚数 × バッチ回数** で、上限は 64 枚(超える組み合わせは 422)。フォームでは枚数の隣に置き、その下に合計の枚数を出す(64 枚を超えると赤字で注意する)。一度に描く枚数(VRAM を使う量)は枚数で決まるので、VRAM が足りないときは枚数を減らしてバッチ回数を増やす。seed は WebUI が1枚ごとに 1 ずつ足していく(各画像の seed は Run 詳細で見られる)。1回の実行を待つ上限(既定 600 秒)は全体に掛かるので、多く描くときは上限を延ばす。Dynamic Prompts の「組み合わせをすべて作る」を使うときは、WebUI がバッチ回数を使わないので、枚数と同じく無効になる(GAKEI は `n_iter` を 1 で送る)。
-- **繰り返し回数**(GAKEI の機能。全プロバイダー共通。[ADR-0042](adr/0042-repeat-runs.md))は、同じ設定の Run を何回積むか(1〜20)。フォームでは枚数・バッチ回数の隣に置き、2 回以上のときは下の合計を「1回の枚数(枚数 × バッチ回数)× 繰り返し回数」で出し、生成ボタンに「×N」を添える。バッチ回数との違いは次のとおり。
-  - **バッチ回数** は WebUI の API を1回呼び、全部が終わってから一度に返る。1つの Run なので、全部そろうまで1枚も見られず、途中で失敗すると全部が失われ、途中で止められない。そのかわり速い。
-  - **繰り返し** は Run を1回ずつ別に作って順に実行する。終わったものから結果エリアに出て、待機中のものは取り消せ、記録も1回ずつ残る。ただし Run ごとに API を呼ぶので、WebUI の画面で選んでいるのと違うチェックポイントを使うと、毎回チェックポイントの切り替えと復元(`override_settings_restore_afterwards`)が起き、バッチ回数より遅くなる。
-  - 速さが要るときはバッチ回数、1枚ずつ確かめたいときや途中で止めたいときは繰り返し、と使い分ける。掛け合わせることもできる。
-  - seed が「固定」なら、2回目以降の Run の seed は1回の枚数ぶん先から始める(枚数 2 × バッチ回数 3 で seed 10 なら、10、16、22…)。上限(2^32 - 1)を超えたら 0 から回す。「ランダム」なら Run ごとに GAKEI が決める。各 Run が使った seed は Run 詳細で見られる。繰り返し回数そのものは Run の記録に残らない(パラメーターセットや「同じ設定で開く」にも入らない)。
-- 低めの解像度で描いてから拡大して描き直す(高解像度補助。hires fix。Generate だけ。後の節)
-- 実行中の進み具合と途中経過の画像を表示する
-- WebUI で作った画像に埋め込まれた生成情報を、フォームに読み込む(WebUI の「PNG 内の情報を表示 → txt2img に転送」に当たる。後の節)
+## What you can do
 
-チェックポイントは、その1回の実行だけ切り替え、終わったら WebUI の設定を元に戻す(`override_settings_restore_afterwards`)。WebUI の画面を直接使っている人の選択を変えたままにしない。WebUI が出力フォルダーに画像を保存することもない(`save_images` は false で送る)。原本は GAKEI が持つ。
+- Choose a WebUI checkpoint as the "Model" and generate from a prompt (Generate; txt2img in the WebUI)
+- Choose one input image and redraw it (Edit; img2img in the WebUI). If you paint a mask, only that area is redrawn (inpaint)
+- Set the negative prompt, sampler, scheduler, steps, CFG scale, seed, size (multiples of 8, up to 2048px on the long edge; see the next item), count (1 to 8), batch count (1 to 16), VAE, and Clip skip (1 to 12, default 1)
+- **Size:** width and height are multiples of 8, with a long edge of up to 2048px, a total of 256×256 to 2048×2048 pixels, and an aspect ratio of 1:4 to 4:1. If you enter a value in the form that is not a multiple of 8, it is **rounded down to a multiple of 8** when you leave the field (803 becomes 800; the rounded value is also what is sent). The WebUI accepts dimensions that are not multiples of 8 but rounds them down internally before drawing. GAKEI rounds first so that the value sent, the run's `params`, and the dimensions of the output image all match. A size that is not a multiple of 8 sent through the API or MCP returns 422.
+- **Clip skip** (`clip_skip`) is how many of the last layers of the text encoder to skip (1 skips none). As with the VAE, GAKEI does not rely on the WebUI's setting and sends the value every time (`override_settings.CLIP_stop_at_last_layers`; the WebUI's setting is restored after the run).
+- **Batch count** (`n_iter`) is the WebUI's Batch count: how many times to repeat a batch of "Count" (`batch_size`) images. One run produces **count × batch count** images, up to 64 (combinations above that return 422). In the form it is next to the count, with the total number of images below (a warning in red if it is over 64). The number of images drawn at once, which determines VRAM use, is set by the count. If you run out of VRAM, lower the count and raise the batch count. The WebUI adds 1 to the seed for each image (you can see each image's seed in the run details). The time limit for one run (600 seconds by default) applies to the whole run, so extend it when you draw many images. When you use "Generate all combinations" of Dynamic Prompts, the WebUI does not use the batch count, so it is disabled, like the count (GAKEI sends `n_iter` as 1).
+- **Repeat** (a GAKEI feature, common to all providers; [ADR-0042](adr/0042-repeat-runs.md)) is how many runs to queue with the same settings (1 to 20). In the form it is next to the count and batch count. When it is 2 or more, the total below is shown as "images per run (count × batch count) × repeat", and the generate button gets "×N". It differs from the batch count as follows.
+  - **Batch count** calls the WebUI API once, and everything comes back together when all of it is done. Because it is a single run, you cannot see any image until all are finished, a failure partway loses all of them, and you cannot stop it partway. In return, it is fast.
+  - **Repeat** creates separate runs and executes them in order. Results appear in the result area as each run finishes, you can cancel the ones still queued, and each has its own record. However, the API is called for each run. If you use a checkpoint other than the one selected in the WebUI, the checkpoint is switched and restored every time (`override_settings_restore_afterwards`), which makes it slower than the batch count.
+  - Use the batch count when you need speed, and repeat when you want to check images one by one or be able to stop partway. You can also combine them.
+  - If the seed is "Fixed", each run after the first starts its seed further ahead by the number of images per run (with count 2 × batch count 3 and seed 10: 10, 16, 22, ...). Past the upper limit (2^32 - 1), it wraps around to 0. If the seed is "Random", GAKEI chooses one for each run. You can see the seed each run used in the run details. The repeat number itself is not kept in the run record (nor in parameter sets, nor when you open the form again with the same settings).
+- Draw at a lower resolution, then upscale and redraw (Hires. fix; Generate only; see the section below)
+- See the progress and intermediate images while a run is in progress
+- Load the generation info embedded in an image made with the WebUI into the form (like "PNG Info" → "Send to txt2img" in the WebUI; see the section below)
 
-LoRA は、プロンプトに `<lora:名前:重み>` と書けば、そのまま WebUI に届く。名前を覚えていなくても、プロンプト欄の「LoRA」から接続先の LoRA を選んで入れられる(次の節)。LoRA のファイルの管理はしない。
+The checkpoint is switched only for that one run, and the WebUI's setting is restored afterwards (`override_settings_restore_afterwards`). This does not leave the selection changed for people who use the WebUI directly. The WebUI does not save images to its output folder either (`save_images` is sent as false). GAKEI holds the originals.
 
-## LoRA を選んでプロンプトに入れる
+For a LoRA, write `<lora:name:weight>` in the prompt, and it reaches the WebUI as is. If you do not remember the name, press "LoRA" below the prompt field to choose from the LoRAs on the connected WebUI (next section). GAKEI does not manage LoRA files.
 
-SD WebUI のモデルを選んでいるとき、プロンプト欄の下の操作列に「LoRA」が出る(ADR-0038 8章)。
+## Choose a LoRA and add it to the prompt
 
-1. 「LoRA」を押すと、接続先の LoRA の一覧が出る(狭い画面では全面のシート)。名前(別名があれば併記)で探せる。
-2. 各行の右に、学習時の記録から分かるベースモデルを **SDXL / SD1.5 / 不明** で出す。チェックポイントのベースモデルは API から分からないので、合わない LoRA を隠したり警告したりはしない。SDXL のチェックポイントに SD1.5 の LoRA を使うと効かないか崩れるので、目印を見て選ぶ。
-3. LoRA を選び、重み(既定 1.0、0.1 刻み、-2〜2)を決めて「プロンプトに入れる」を押すと、プロンプトの末尾に `<lora:名前:重み>` を足す(区切りのカンマは自動で入る)。名前は WebUI の `name` を使う。タグモード(ADR-0039)では、LoRA は1つのチップになる。
-4. **トリガーワードの候補** は、LoRA の学習データのタグ(`ss_tag_frequency`)を出現数の多い順に最大 20 個出したもの。タップでプロンプトに足す。括弧はタグモードの候補と同じく `\(` `\)` にエスケープする。学習の記録が無い LoRA では出ない。候補は手がかりで、作者が決めたトリガーワードとは限らない。
+When an SD WebUI model is selected, "LoRA" appears in the row of actions below the prompt field (ADR-0038, section 8).
 
-- 一覧はチェックポイントの一覧と同じく 60 秒ほどキャッシュしている。WebUI に LoRA を足したときは、管理者が「一覧を読み直す」を押す(WebUI の `refresh-loras` も呼ぶ)。一覧が空のときのダイアログにも、管理者には「一覧を読み直す」が出る。
-- GAKEI が WebUI から受け取って画面に返すのは、名前・別名・ベースモデル・トリガーワードの候補だけ。LoRA のファイルの場所や、学習時のメタ情報(学習した人の環境のパスやコメントなど)は返さない。
-- LoRA はプロンプトの一部として Run に残る。WebUI が生成の情報に入れる `Lora hashes` も、これまでどおり記録される。
-- 作らない: LoRA のプレビュー画像、ブロックごとの重み、LoRA のファイルの管理、ComfyUI での LoRA の選択。
+1. Press "LoRA" to see the LoRAs on the connected WebUI (a full-screen sheet on narrow screens). You can search by name (an alias is shown too, if there is one).
+2. On the right of each row is the base model, as far as the training record shows it: **SDXL / SD1.5 / Unknown**. The API does not tell GAKEI the base model of a checkpoint, so GAKEI does not hide LoRAs that do not match or warn about them. An SD1.5 LoRA used with an SDXL checkpoint has no effect or breaks the image, so use this label when you choose.
+3. Choose a LoRA, set the weight (default 1.0, in steps of 0.1, from -2 to 2), and press "Add to prompt". `<lora:name:weight>` is added to the end of the prompt (the separating comma is inserted automatically). The name is the WebUI's `name`. In tag mode (ADR-0039), a LoRA becomes one chip.
+4. **Suggested trigger words** are up to 20 tags from the LoRA's training data (`ss_tag_frequency`), most frequent first. Tap one to add it to the prompt. Parentheses are escaped as `\(` `\)`, as with suggestions in tag mode. LoRAs without a training record have none. The suggestions are hints and are not necessarily the trigger words the author chose.
 
-## 高解像度補助(hires fix)
+- Like the list of checkpoints, the list is cached for about 60 seconds. After adding a LoRA to the WebUI, an admin presses "Reload lists" (which also calls the WebUI's `refresh-loras`). When the list is empty, admins also see "Reload lists" in the dialog.
+- Of what it receives from the WebUI, GAKEI returns only names, aliases, base models, and suggested trigger words to the UI. It does not return the location of LoRA files or training metadata (such as paths in the trainer's environment and comments).
+- The LoRA stays in the run as part of the prompt. The `Lora hashes` that the WebUI writes into the generation info are recorded as before.
+- Not planned: LoRA preview images, per-block weights, managing LoRA files, and choosing LoRAs in ComfyUI.
 
-Generate(txt2img)では、低めの解像度で描いてから拡大し、もう一度描き直せる(ADR-0038 10章)。SDXL で 1024 前後で描いてから 1.5〜2 倍にする、といった使い方をする。Edit(img2img)には無い。
+## Hires fix
 
-- **高解像度補助**(`hires`、既定は無効)を有効にすると、次の項目が使えるようになる(無効の間はフォームで無効になる)。
-  - **アップスケーラー**(`hr_upscaler`): 拡大の方式。選択肢は接続先の一覧で、Latent 系(`Latent` など)を先に、そのあとに `Lanczos` や ESRGAN 系などを並べる。既定は一覧に `Latent` があればそれ。WebUI の一覧の `None` は出さない。Latent 系はノイズ除去強度を高め(0.5 以上)にしないと崩れやすい。
-  - **アップスケール倍率**(`hr_scale`、1〜4、0.05 刻み、既定 2): 1回目の寸法に掛ける倍率。フォームの倍率の欄の下に「拡大後 W×H」を出す。**拡大後の長辺は 4096px まで**(超えると実行できない。1回目の寸法は長辺 2048px まで)。
-  - **高解像度でのステップ数**(`hr_second_pass_steps`、0〜150、既定 0): 拡大後に描き直すステップ数。0 なら本体のステップ数と同じ。
-  - **ノイズ除去強度**(`hr_denoising_strength`、0〜1、既定 0.5): 拡大後にどれだけ描き直すか。WebUI には `denoising_strength` として送る。
-  - **Hires CFG Scale**(`hr_cfg`、1〜30。Forge のときだけ): 拡大後の描き直しの CFG スケール。未指定なら本体の CFG スケールと同じ値を送る(Forge の既定は 1.0 で、送らないと CFG 1 で描き直してしまうため)。
-  - **拡大後のプロンプト**(`hr_prompt`)と **拡大後のネガティブプロンプト**(`hr_negative_prompt`): 拡大後の描き直しにだけ使うプロンプト。**空なら本体のプロンプト(ネガティブプロンプト)と同じ** で、WebUI には送らない。プロンプト欄と同じく「テキスト / タグ」を切り替えられる。
-- 出力の画像は拡大後の寸法になる。WebUI の生成の情報(`info`)の幅と高さは1回目の寸法のまま。
-- Forge には、2回目も1回目と同じモジュール(VAE など)を使う指定(`hr_additional_modules: ["Use same choices"]`)を毎回送る。Forge はこれが無いと失敗する。VAE は1回目の指定がそのまま使われる。
-- 拡大後の寸法を直接指定する方式(`hr_resize_x` / `hr_resize_y`)と、2回目だけ別のチェックポイント・サンプラーにする項目は無い。
-- 「拡大後 W×H」は、1回目の寸法に倍率を掛けて切り捨て、さらに 8 の倍数に切り捨てた値で、実際の出力の画像の寸法と同じ(WebUI と同じ計算。512×768 を 1.5 倍なら 768×1152、1000×600 を 1.3 倍なら 1296×776)。長辺 4096px の判定もこの値で行う。
-- 接続先からアップスケーラーの一覧が取れないときは、高解像度補助の項目を出さない。一覧は「一覧を読み直す」で読み直す。
-- 無効のときは、高解像度補助の値を WebUI に送らない(WebUI の API の既定も無効)。送った値は `sdwebui_request` に残る。
+With Generate (txt2img), you can draw at a lower resolution, upscale, and redraw (ADR-0038, section 10). This is the WebUI's Hires. fix. A typical use is to draw at around 1024 with SDXL and then upscale 1.5 to 2 times. It is not available for Edit (img2img).
 
-## 画像の生成情報をフォームに読み込む
+- Turn on **Hires fix** (`hires`, off by default) to use the following settings (they are disabled in the form while it is off).
+  - **Upscaler** (`hr_upscaler`): the upscaling method. The choices come from the connected WebUI, with the Latent family (`Latent` and so on) first, followed by `Lanczos`, the ESRGAN family, and others. The default is `Latent` if it is in the list. `None` in the WebUI's list is not shown. With the Latent family, the image tends to break unless the denoising strength is high (0.5 or more).
+  - **Upscale by** (`hr_scale`, 1 to 4 in steps of 0.05, default 2): the factor applied to the first-pass size. "Upscaled to W×H" is shown below this field in the form. **The upscaled long edge can be up to 4096px** (above that, the run cannot start; the first-pass size can be up to 2048px on the long edge).
+  - **Hires steps** (`hr_second_pass_steps`, 0 to 150, default 0): the number of steps for the redraw after upscaling. 0 uses the same number as the main steps.
+  - **Denoising strength** (`hr_denoising_strength`, 0 to 1, default 0.5): how much to redraw after upscaling. It is sent to the WebUI as `denoising_strength`.
+  - **Hires CFG Scale** (`hr_cfg`, 1 to 30; Forge only): the CFG scale for the redraw after upscaling. If it is not set, the main CFG scale is sent (Forge's default is 1.0, so sending nothing would redraw at CFG 1).
+  - **Hires prompt** (`hr_prompt`) and **Hires negative prompt** (`hr_negative_prompt`): prompts used only for the redraw after upscaling. **If empty, they are the same as the main prompt (negative prompt)** and are not sent to the WebUI. You can switch between "Text" and "Tags", as in the prompt field.
+- The output image has the upscaled dimensions. The width and height in the WebUI's generation info (`info`) stay at the first-pass size.
+- For Forge, GAKEI always sends the option to use the same modules (VAE and so on) in the second pass as in the first (`hr_additional_modules: ["Use same choices"]`). Forge fails without it. The VAE chosen for the first pass is used as is.
+- There is no way to give the upscaled dimensions directly (`hr_resize_x` / `hr_resize_y`) or to use a different checkpoint or sampler for the second pass only.
+- "Upscaled to W×H" is the first-pass size multiplied by the factor and rounded down, then rounded down again to a multiple of 8. It matches the dimensions of the actual output (the same calculation as the WebUI: 512×768 at 1.5 times is 768×1152, and 1000×600 at 1.3 times is 1296×776). The 4096px limit on the long edge is checked against this value too.
+- If the list of upscalers cannot be loaded from the connected WebUI, the Hires fix settings are not shown. Use "Reload lists" to load the list again.
+- When Hires fix is off, its values are not sent to the WebUI (it is also off by default in the WebUI API). The values sent are kept in `sdwebui_request`.
 
-WebUI(A1111 形式)で作った画像には、プロンプトや設定(`parameters`)が埋め込まれている。これを SD WebUI の生成フォームに読み込める(ADR-0038 9章)。SD WebUI が有効なときだけ、次の2つの入口が出る。
+## Load an image's generation info into the form
 
-- **スタジオの「画像から設定を読み込む」**(プロンプト欄の下の操作列。どのプロバイダーを選んでいても出る): 押すとダイアログが開く。「ファイルを選ぶ」か、ダイアログに画像をドロップするか、ダイアログを開いたまま貼り付け(Ctrl+V)で画像を渡す。フォームへのドロップとプロンプト欄への貼り付けは、これまでどおり入力画像の追加になる。**画像は保存しない**(ストックにも入らない。サーバーはメモリの上で生成情報だけを読んで捨てる)。大きさの上限はアップロードと同じ。
-- **ストックの画像のビューア**: 生成情報が A1111 形式の画像では、「画像の生成メタ情報」の欄に「SD WebUI のフォームに読み込む」が出る。押すとスタジオへ移って読み込む。
+Images made with the WebUI (A1111 format) have the prompt and settings (`parameters`) embedded. You can load them into the SD WebUI generation form (ADR-0038, section 9). There are two ways to do this. SD WebUI must be enabled.
 
-読み込むと、プロバイダーを SD WebUI にし、プロンプトとパラメーターを画像の生成情報で置き換える。今のプロンプトが空でなければ、置き換える前に確かめる。
+- **"Load settings from image" in Studio** (in the "Parameter sets" menu of the prompt field; shown whichever provider is selected): opens a dialog. The same dialog also reads images made with GAKEI and ComfyUI. Press "Choose file", drop an image onto the dialog, or paste one (Ctrl+V) while the dialog is open. Dropping onto the form and pasting into the prompt field still add an input image, as before. **The image is not saved** (it does not go into the stock either; the server reads only the generation info in memory and discards the image). The size limit is the same as for uploads.
+- **The viewer, for an image in the stock**: if the generation info is in A1111 format, "Load into SD WebUI form" appears under "Generation info embedded in the image (unverified)". Press it to go to Studio and load the info.
 
-- **入れるもの:** プロンプトとネガティブプロンプト、ステップ数、サンプラー、スケジューラー(生成情報の表示名 `Automatic` などから WebUI の名前へ)、CFG スケール、seed、サイズ(8 の倍数に切り捨てて入れる。803x601 なら 800x600 にし、切り捨てたことを通知で知らせる。切り捨てた後でサイズの制約に収まらなければ入れない)、`Clip skip`(1〜12 のとき)、`Batch size` と `Batch count`(枚数とバッチ回数。範囲に収まるときだけ。1枚ごとの位置 `Batch pos` は並べない)、VAE(接続先の一覧にあるときだけ。Forge の `Module 1: 名前` のように拡張子の無い書き方でも探す)。古い A1111 の「DPM++ 2M Karras」のようにサンプラーの後ろにスケジューラーが付いた書き方は、分けて入れる。
-- **チェックポイント:** 生成情報の `Model` の名前で接続先のチェックポイントを探し、無ければ `Model hash` で探す(名前を変えたファイルでも、WebUI がハッシュを計算済みなら見つかる)。見つからなければモデルは変えず、通知の注意で知らせる。`Model hash` と `VAE hash` は照合にだけ使うので、見つかったかどうかにかかわらず「読み込めなかった項目」には出さない。
-- **高解像度補助:** `Hires upscale`(倍率)があり、接続先で高解像度補助を使えれば、高解像度補助を有効にして、倍率、`Hires steps`、`Hires upscaler`(接続先の一覧にあるときだけ)、`Hires CFG Scale`(Forge のときだけ)、`Denoising strength`(拡大後の描き直しの強さ)を入れる。`Hires prompt` / `Hires negative prompt` は、本体のプロンプト(ネガティブプロンプト)と違うとき(前後の空白は無視)だけ「拡大後のプロンプト」に入れ、同じなら空のまま(= 本体と同じ)にする。拡大後の寸法を指定した画像(`Hires resize`)や、2回目だけ別のチェックポイント・サンプラーを使った画像では、それらの項目は入れない。
-- **Dynamic Prompts:** 生成情報に `Template`(展開前のプロンプト)があり、接続先に Dynamic Prompts があれば、展開前のプロンプトを入れて Dynamic Prompts を有効にする。接続先に無ければ、展開後のプロンプトを入れる。
-- LoRA はプロンプトの中の `<lora:…>` としてそのまま入る。
-- 生成情報に無いパラメーター(枚数やバッチ回数が書かれていないときなど)は、新規のフォームと同じ初期値に戻す。**入力画像は変えない**(入力画像があれば、そのまま Edit のフォームになる)。
-- 入れられなかった項目(`Hires resize`、`Hires checkpoint`、`Hires sampler` など、hires でない画像の `Denoising strength` や `Hires prompt`、ADetailer や ControlNet の項目など)と注意(チェックポイントが見つからない、など)は、フォームの上部に出る通知で確かめられる。通知には読み込み元(生成情報の `Version`。WebUI の版)も出す。通知は × で閉じられ、「新規生成」でも消える。
-- 作らない: A1111 形式以外(ComfyUI、NovelAI など)の生成情報からの読み込み、img2img への読み込み(WebUI の「img2img に転送」に当たるもの)。
+Loading switches the provider to SD WebUI and replaces the prompt and parameters with the image's generation info. If the current prompt is not empty, GAKEI asks before replacing it.
 
-## 入力画像から描き直す(img2img と inpaint)
+- **What is loaded:** the prompt and negative prompt, steps, sampler, scheduler (converted from the display name in the generation info, such as `Automatic`, to the WebUI's name), CFG scale, seed, size (rounded down to a multiple of 8: 803x601 becomes 800x600, and the notice tells you it was rounded; if the result does not fit the size limits, it is not loaded), `Clip skip` (if it is 1 to 12), `Batch size` and `Batch count` (as the count and batch count, only if they are within range; `Batch pos`, the position of a single image, is not listed), and VAE (only if it is in the connected WebUI's list; names without an extension, such as Forge's `Module 1: name`, are also looked up). Older A1111 notation with the scheduler after the sampler, such as "DPM++ 2M Karras", is split into the two.
+- **Checkpoint:** GAKEI looks for a checkpoint on the connected WebUI by the name in `Model`, and if there is none, by `Model hash` (this finds renamed files too, if the WebUI has already computed the hash). If it is not found, the model is not changed, and a note in the notice tells you. `Model hash` and `VAE hash` are used only for matching, so they are not listed under "Items not loaded", whether a match was found or not.
+- **Hires fix:** if the info has `Hires upscale` (the factor) and Hires fix is available on the connected WebUI, Hires fix is turned on and these are loaded: the factor, `Hires steps`, `Hires upscaler` (only if it is in the connected WebUI's list), `Hires CFG Scale` (Forge only), and `Denoising strength` (the strength of the redraw after upscaling). `Hires prompt` / `Hires negative prompt` are loaded into "Hires prompt" and "Hires negative prompt" only if they differ from the main prompt (negative prompt), ignoring leading and trailing whitespace. If they are the same, the fields stay empty (which means the same as the main one). For images made with explicit upscaled dimensions (`Hires resize`), or with a different checkpoint or sampler for the second pass only, those items are not loaded.
+- **Dynamic Prompts:** if the info has `Template` (the prompt before expansion) and the connected WebUI has Dynamic Prompts, the unexpanded prompt is loaded and Dynamic Prompts is turned on. If the WebUI does not have it, the expanded prompt is loaded.
+- LoRAs are loaded as they are, as `<lora:…>` in the prompt.
+- Parameters that are not in the generation info (for example, when no count or batch count is written) go back to the same initial values as a new form. **Input images are not changed** (if there is an input image, the form stays an Edit form).
+- Items that could not be loaded (`Hires resize`, `Hires checkpoint`, `Hires sampler`, and so on; `Denoising strength` or `Hires prompt` in an image made without hires; ADetailer and ControlNet items; and so on) and notes (such as a checkpoint that was not found) are listed in a notice at the top of the form. The notice also shows the source (`Version` in the generation info, which is the WebUI version). Close it with ×. "New" clears it too.
+- Not planned: loading generation info from other tools such as NovelAI, and loading into img2img (like "Send to img2img" in the WebUI).
 
-スタジオで入力画像を1枚選ぶと Edit になり、WebUI の img2img を呼ぶ。入力画像は1枚だけ(2枚以上は選べない)。
+## Redraw from an input image (img2img and inpaint)
 
-- **マスクは任意。** マスクエディターで塗った範囲(GAKEI のマスクでは透明にした範囲)だけを描き直す。マスクが無ければ画像全体を描き直す。
-- GAKEI のマスク(透明 = 描き直す範囲)は、送るときだけ WebUI の形(白 = 描き直す範囲の白黒の PNG)に変換する。境目のぼかし(半透明)はそのまま濃淡として渡す。入力画像とマスクの原本は変えない。
-- **サイズ** を「未指定(自動)」にすると、入力画像の寸法(長辺 2048px に収め、8 の倍数に切り捨てる)で描く。入力画像を足したとき、サイズを自分で変えていなければ、フォームは自動で「未指定(自動)」に切り替わる(既定の 1024 × 1024 のままで入力の縦横比が崩れないように)。サイズを指定したときに入力画像と縦横比が違えば、「サイズの合わせ方」(引き伸ばす、切り抜いて合わせる、合わせて余白を埋める)で合わせる。
-- **ノイズ除去強度**(`denoising_strength`、既定 0.75)は、元の画像をどれだけ描き直すか。目安は、0.3〜0.5 で色や細部の手直し、0.6〜0.8 で構図を残した描き直し、0.9 以上で元の画像をほとんど残さない。
-- マスクがあるときだけ使う項目(マスクが無い間はフォームで無効になる):
-  - **マスクのぼかし**(`mask_blur`、既定 4px): 境目をなじませる幅。
-  - **マスク内の初期値**(`inpainting_fill`、既定は「元の画像」): 描き直す範囲を何から描き始めるか。元の画像を活かすなら「元の画像」、まったく別のものを描くなら「ノイズ」や「周りの色で埋める」。
-  - **マスク部分だけを拡大して描く**(`inpaint_full_res`、既定はオフ): マスクの範囲(と周りの余白)を切り出し、出力のサイズまで拡大して描いてから元の画像に戻す。顔や手など、小さな範囲を細かく描き直すときに使う。余白は「拡大するときの余白」(`inpaint_full_res_padding`、既定 32px)。
-- ネガティブプロンプト、サンプラー、ステップ数、CFG スケール、seed、VAE、Clip skip、枚数、バッチ回数、Dynamic Prompts(WebUI に入っているとき)は Generate と同じ。
-- 系列では、出力の主たる親は入力画像になる。マスクも Run の入力として残る。
+Choosing one input image in Studio makes the run an Edit, which calls the WebUI's img2img. Only one input image is allowed (you cannot choose two or more).
 
-## WebUI を起動する
+- **A mask is optional.** Only the area painted in the mask editor (the transparent area in a GAKEI mask) is redrawn. Without a mask, the whole image is redrawn.
+- GAKEI's mask (transparent = area to redraw) is converted to the WebUI's form (a black-and-white PNG where white = area to redraw) only when it is sent. Soft edges (partial transparency) are passed on as shades of gray. The originals of the input image and the mask are not changed.
+- If you set **Size** to "Unspecified (auto)", the image is drawn at the size of the input image (scaled down to fit 2048px on the long edge if needed, and rounded down to a multiple of 8). When you add an input image and have not changed the size yourself, the form switches to "Unspecified (auto)" automatically, so that the default of 1024 × 1024 does not distort the input's aspect ratio. If you set a size whose aspect ratio differs from the input image, "Resize mode" decides how to fit it (Just resize, Crop and resize, or Resize and fill).
+- **Denoising strength** (`denoising_strength`, default 0.75) is how much of the source image to redraw. As a guide, 0.3 to 0.5 touches up colors and details, 0.6 to 0.8 redraws while keeping the composition, and 0.9 or more keeps almost nothing of the source image.
+- Settings used only when there is a mask (disabled in the form without one):
+  - **Mask blur** (`mask_blur`, default 4px): the width over which the edge is blended.
+  - **Masked content** (`inpainting_fill`, default "Original"): what the area to redraw starts from. Use "Original" to build on the source image, and "Latent noise" or "Fill" to draw something completely different.
+  - **Inpaint only the masked area** (`inpaint_full_res`, off by default): crops the masked area (and the padding around it), draws it enlarged to the output size, and puts it back into the source image. Use it to redraw a small area, such as a face or a hand, in detail. The padding is "Padding for masked area" (`inpaint_full_res_padding`, default 32px).
+- The negative prompt, sampler, steps, CFG scale, seed, VAE, Clip skip, count, batch count, and Dynamic Prompts (if the WebUI has it) work as in Generate.
+- In the lineage, the primary parent of the output is the input image. The mask is also kept as an input of the run.
 
-WebUI は **`--api` を付けて起動する**。付けないと、画面は動いていても API(`/sdapi/v1/*`)が無く、GAKEI からは「API が見つかりません(404)」になる。
+## Start the WebUI
+
+**Start the WebUI with `--api`.** Without it, the API (`/sdapi/v1/*`) does not exist even though the WebUI's own screen works, and GAKEI reports "The SD WebUI API was not found (404)".
 
 ```bash
-# 例(起動の方法は WebUI ごとに違う。webui-user.sh / webui-user.bat の COMMANDLINE_ARGS などに足す)
+# Example (how to start it depends on the WebUI; add this to COMMANDLINE_ARGS in webui-user.sh / webui-user.bat, for example)
 --api
 ```
 
-### Basic 認証(`--api-auth`)
+### Basic authentication (`--api-auth`)
 
-WebUI を LAN に出すときは、`--api-auth` で API に Basic 認証を掛けられる。
+When you expose the WebUI to a LAN, you can protect the API with Basic authentication by using `--api-auth`.
 
 ```bash
---api --api-auth ユーザー名:パスワード
+--api --api-auth username:password
 ```
 
-- 書式は **`ユーザー名:パスワード`**(コロンで区切る)。書式を誤ると、Forge は画面だけを起動し、API は 404 のままになる(起動のログにエラーが出る)。接続テストで 404 になったら、起動のログを確かめる。
-- GAKEI では、設定 → SD WebUI の「資格情報」に同じユーザー名とパスワードを入れる。値は `DATA_DIR/secrets.json` に保存し、画面にも API の応答にも出さない(「設定済み」とだけ表示する)。
-- URL に `ユーザー名:パスワード@` を書くことはできない。
-- 資格情報は、保存したときの接続先と同じオリジン(スキーム・ホスト・ポート)にだけ送る。接続先をホストやポートの違う URL に変えるときは、資格情報を入れ直す(認証の要らない接続先なら、先に資格情報を削除する)。同じオリジンでパスだけを変えるなら、入れ直さなくてよい。
-- 資格情報が無い・違うと、接続テストは「Basic 認証が必要か、資格情報が違います(401)」になる。
+- The format is **`username:password`** (separated by a colon). If the format is wrong, Forge starts only its screen, and the API stays at 404 (an error appears in the startup log). If the connection test returns 404, check the startup log.
+- In GAKEI, enter the same username and password under "Credentials" in Settings → SD WebUI. The values are saved in `DATA_DIR/secrets.json` and never appear in the UI or in API responses (the UI shows only "Set").
+- You cannot write `username:password@` in the URL.
+- The credentials are sent only to the same origin (scheme, host, and port) as the connection they were saved for. If you change to a URL with a different host or port, enter the credentials again (if the new WebUI needs no authentication, delete the credentials first). If only the path changes within the same origin, you do not need to enter them again.
+- If the credentials are missing or wrong, the connection test reports "The SD WebUI API requires Basic authentication, or the credentials are wrong (401)".
 
-## GAKEI から接続する
+## Connect from GAKEI
 
-1. 管理者設定 → SD WebUI(`/settings/sdwebui`)を開く。
-2. WebUI の URL(例: `http://127.0.0.1:7860`)を入れて「接続テスト」を押す。Forge か AUTOMATIC1111 か、チェックポイントの数が表示される。
-3. 保存する。再起動は要らない。生成フォームのプロバイダーに「SD WebUI」が出る。
+1. Open Admin settings → SD WebUI (`/settings/sdwebui`).
+2. Enter the WebUI's URL (for example, `http://127.0.0.1:7860`) and press "Test connection". GAKEI shows whether it is Forge or AUTOMATIC1111, and the number of checkpoints.
+3. Press "Connect" ("Switch to this URL" when you are changing the URL). No restart is needed. "SD WebUI" appears among the providers in the generation form.
 
-- 環境変数 `SDWEBUI_URL` と `SDWEBUI_TIMEOUT_SECONDS` は、画面で一度も設定していないときの初期値としてだけ使う([configuration.md](configuration.md))。
-- 1回の実行を待つ上限は既定で 600 秒。同じページで変えられる(60〜10800 秒)。
-- チェックポイントや LoRA を WebUI に足したときは「一覧を読み直す」を押す(WebUI の `refresh-checkpoints` と `refresh-loras` を呼び、GAKEI の一覧も読み直す)。一覧は 60 秒ほどキャッシュしている。
-- SD WebUI の Run が待機中か実行中の間は、接続先と資格情報を変えられない(無効にする・切り離すもできない)。
+- The environment variables `SDWEBUI_URL` and `SDWEBUI_TIMEOUT_SECONDS` are used only as initial values, as long as nothing has ever been set in the UI ([configuration.md](configuration.md)).
+- The time limit for one run is 10 minutes by default. You can change it on the same page (1 to 180 minutes).
+- After adding checkpoints or LoRAs to the WebUI, press "Reload lists" (it calls the WebUI's `refresh-checkpoints` and `refresh-loras`, and reloads GAKEI's lists too). The lists are cached for about 60 seconds.
+- While an SD WebUI run is queued or running, you cannot change the connection or the credentials (nor disable or disconnect it).
 
-### 無効にする / 有効にする
+### Disable / enable
 
-WebUI を一時的に止めるときは「無効にする」を押す。接続先の URL・資格情報・待つ上限を残したまま、使わない状態になる。
+To stop using the WebUI temporarily, press "Disable". The URL, credentials, and time limit are kept, but the connection is not used.
 
-- 無効の間は、生成フォームのプロバイダーに「SD WebUI」が出ない。WebUI への問い合わせ(到達の確認、チェックポイントや LoRA の一覧)もしない。
-- 無効にしたことは設定として保存する。再起動しても無効のままで、環境変数 `SDWEBUI_URL` があっても有効にはならない。
-- 無効の間も、URL・資格情報・待つ上限は見られ、変えられる(変えても無効のまま)。「接続テスト」も押せる(試すだけで、無効のまま)。
-- 「有効にする」を押すと、同じ設定のまま接続する。再起動は要らない。
-- 過去の Run と履歴・系列の表示はそのまま。
-- 「切り離す」は URL を消す。もう使わないときは切り離し、一時的に止めるときは無効にする。
+- While it is disabled, "SD WebUI" does not appear among the providers in the generation form. GAKEI does not contact the WebUI either (to check that it is reachable, or to list checkpoints and LoRAs).
+- The disabled state is saved as a setting. It stays disabled after a restart, and the environment variable `SDWEBUI_URL` does not enable it.
+- While it is disabled, you can still view and change the URL, credentials, and time limit (it stays disabled). You can also press "Test connection" (this only tests; it stays disabled).
+- Press "Enable" to connect with the same settings. No restart is needed.
+- Past runs and their display in the history and lineage do not change.
+- "Disconnect" deletes the URL. Disconnect when you no longer use the WebUI, and disable it to stop temporarily.
 
-## VAE の選び方
+## Choosing a VAE
 
-VAE は **実行ごとに選ぶ**。既定は「チェックポイントに内蔵のもの」。
+You choose the VAE **for each run**. The default is "Built into the checkpoint".
 
-WebUI はチェックポイントを切り替えても VAE の設定を残すので、たとえば SDXL 用の VAE を選んだまま SD1.5 のチェックポイントで描くと、画像が崩れる。GAKEI は毎回 VAE を指定して送り(Forge は `forge_additional_modules`、AUTOMATIC1111 は `sd_vae`)、実行の後に WebUI の設定を元に戻す。
+The WebUI keeps its VAE setting when you switch checkpoints. For example, if you draw with an SD1.5 checkpoint while an SDXL VAE is still selected, the image breaks. GAKEI sends the VAE every time (`forge_additional_modules` for Forge, `sd_vae` for AUTOMATIC1111) and restores the WebUI's setting after the run.
 
-- VAE を内蔵しているチェックポイントは、「チェックポイントに内蔵のもの」のままでよい。
-- VAE を内蔵していないチェックポイントは、種類(SD1.5、SDXL など)に合う VAE を選ぶ。
-- 選択肢は接続先の VAE の一覧(Forge は `VAE` のフォルダーにあるもの)。
+- For checkpoints with a built-in VAE, leave it at "Built into the checkpoint".
+- For checkpoints without a built-in VAE, choose one that matches the type (SD1.5, SDXL, and so on).
+- The choices are the VAEs on the connected WebUI (for Forge, those in the `VAE` folder).
 
-Flux など、テキストエンコーダーを別に読み込むチェックポイントは対象外(動くかは WebUI の設定次第)。
+Checkpoints that load a separate text encoder, such as Flux, are not supported (whether they work depends on the WebUI's settings).
 
-## 指定したチェックポイントで描かれなかったとき
+## When the image was not drawn with the chosen checkpoint
 
-WebUI は、知らないチェックポイント名を渡されてもエラーにせず、今読み込んでいるもので描く。GAKEI は応答の情報で実際に使われたチェックポイントを確かめ、違えば画像を取り込まずに Run を失敗(`sdwebuiModelMismatch`)にする。チェックポイントのファイルを消したり名前を変えたりしたときは、「一覧を読み直す」を押す。
+If the WebUI is given a checkpoint name it does not know, it does not return an error. It draws with whatever is currently loaded. GAKEI checks the response to see which checkpoint was actually used. If it is a different one, GAKEI does not import the images and marks the run as failed (`sdwebuiModelMismatch`). After deleting or renaming a checkpoint file, press "Reload lists".
 
-## LAN の別の PC で WebUI を動かすとき
+## Running the WebUI on another PC on the LAN
 
-GPU のある PC で WebUI を動かし、GAKEI は別の PC で動かす使い方ができる。
+You can run the WebUI on a PC with a GPU and GAKEI on another PC.
 
-- WebUI を LAN から受けられるように起動する(例: `--listen`)。**`--api-auth` で Basic 認証を掛ける。** 認証の無い WebUI を LAN に出すと、同じネットワークの誰でも WebUI を使える。
-- GAKEI でループバック以外の URL を保存するときは、画面の確認のチェックを入れる。サーバーのログにも警告が出る。
-- Basic 認証は `http` では平文で流れる。信頼できるネットワークでだけ使う。
-- GAKEI を Docker で動かし、同じホストの WebUI に接続するときは `http://host.docker.internal:7860`(`--add-host=host.docker.internal:host-gateway` が要る。README の Docker の節)。
+- Start the WebUI so that it accepts connections from the LAN (for example, with `--listen`). **Protect it with Basic authentication by using `--api-auth`.** If you expose a WebUI without authentication to a LAN, anyone on the same network can use it.
+- When you save a non-loopback URL in GAKEI, check the confirmation box on the screen. A warning also appears in the server log.
+- Over `http`, Basic authentication is sent in plain text. Use it only on a network you trust.
+- When GAKEI runs in Docker and connects to a WebUI on the same host, use `http://host.docker.internal:7860` (this needs `--add-host=host.docker.internal:host-gateway`; see the Docker section of the README).
 
-## 実行中のキャンセル
+## Canceling a run
 
-キャンセルできるのは、GAKEI の中で待機中の Run だけ。WebUI で実行中のものは止めない(WebUI の中断の API は、誰が始めたかに関係なく、実行中のものを止めてしまうため)。
+You can cancel only runs that are still queued inside GAKEI. Runs that the WebUI is already executing are not stopped (the WebUI's interrupt API stops whatever is running, no matter who started it).
 
-## 記録されるもの
+## What is recorded
 
-Run の `params` には、利用者が指定した値に加えて、次を記録する(ADR-0038 3章)。
+In addition to the values you set, the run's `params` record the following (ADR-0038, section 3).
 
-- `sdwebui_seed`: 実際に使った seed(指定が無ければ GAKEI が決める)
-- `sdwebui_task_id`: 進み具合の問い合わせに使う ID
-- `sdwebui_request`: WebUI に送った本文そのもの。ただし Edit の入力画像とマスク(`init_images`、`mask`)は base64 を入れず、`{"asset_sha256": ...}`(GAKEI の原本の sha256)で記録する。画像そのものは Run の入力として残っている
+- `sdwebui_seed`: the seed actually used (GAKEI chooses one if you did not set it)
+- `sdwebui_task_id`: the ID used to ask for progress
+- `sdwebui_request`: the exact body sent to the WebUI. However, the input image and mask of an Edit (`init_images`, `mask`) are recorded not as base64 but as `{"asset_sha256": ...}` (the sha256 of the original in GAKEI). The images themselves are kept as the run's inputs
 
-`sdwebui_` で始まる項目はサーバーだけが書く。`sdwebui_request` と `sdwebui_task_id` は共有のページの公開パラメーターには出さず、`sdwebui_request` は PNG に埋め込む系列情報にも入れない(WebUI 自身が `parameters` として生成の設定を PNG に入れている)。
+Only the server writes items that start with `sdwebui_`. `sdwebui_request` and `sdwebui_task_id` are not among the parameters shown on share pages, and `sdwebui_request` is not included in the lineage embedded in PNGs either (the WebUI itself writes the generation settings into the PNG as `parameters`).
 
-## 作らないもの・今後
+## Not planned, and future work
 
-- 作らない: InvokeAI、Fooocus、SwarmUI など、A1111 互換でない API
-- 作らない: 拡張機能(ControlNet、ADetailer など)の項目、refiner、アップスケール(`extra-single-image`)。hires fix は倍率の指定だけある
-- 作らない: チェックポイント・LoRA・VAE のダウンロードや管理、WebUI の設定の変更(LoRA を一覧から選んでプロンプトに入れる補助はある)
-- 作らない: 実行中の Run のキャンセル
-- 作らない: 複数の WebUI サーバー
-- 作らない: 入力画像が2枚以上の Edit
+- Not planned: APIs that are not A1111-compatible, such as InvokeAI, Fooocus, and SwarmUI
+- Not planned: settings for extensions (ControlNet, ADetailer, and so on), the refiner, and upscaling (`extra-single-image`). Hires fix supports only a scale factor
+- Not planned: downloading or managing checkpoints, LoRAs, or VAEs, and changing the WebUI's settings (you can choose a LoRA from a list and add it to the prompt)
+- Not planned: canceling a run that is in progress
+- Not planned: multiple WebUI servers
+- Not planned: Edit with two or more input images

@@ -1,67 +1,69 @@
-# IP 素材
+# IP materials
 
-自社や他社から預かった版権の素材(IP 素材)を、許可したチーム・人だけが、許可した用途にだけ使えるようにする機能です。使ったことは記録に残り、権利者への報告に使えます。設計は ADR-0058(チーム)、ADR-0059(IP 素材)、ADR-0060(ロック)にあります。
+English | [日本語](ja/ip-materials.md)
 
-IP 素材とチームはベータ版です。使い方や記録の形式は、今後の版で変わることがあります。
+This feature is for copyrighted materials entrusted to you by your own company or by others (IP materials). Only the teams and people you permit can use them, and only for the purposes you permit. Their use is recorded, and you can use the records for reports to the rights holder. The design is in ADR-0058 (teams), ADR-0059 (IP materials), and ADR-0060 (locks).
 
-## 使える条件
+IP materials and teams are a beta feature. How they work and the format of the records may change in later versions.
 
-- 認証モード(OIDC)で動かしていること(`docs/auth.md`)。個人モードでは、誰が使ったかを示せないので使えません。
-- 管理者設定の「IP 素材」で「IP 素材を使う」をオンにすること(既定はオフ)。
+## Requirements
 
-オフに戻しても、取り込んだ素材の記録と、素材から作った画像の制限は残ります。
+- GAKEI must run in authentication mode (OIDC) (`docs/auth.md`). It is not available in personal mode, because GAKEI could not show who used a material.
+- "Use IP materials" must be on, on the "IP materials" page of the admin settings (off by default).
 
-## 役割
+If you turn it off again, the records of imported materials and the restrictions on images made from them remain.
 
-| 役割 | できること |
+## Roles
+
+| Role | What they can do |
 |---|---|
-| 管理者 | 機能の有効・無効。IP を作る・名前と状態(有効・停止・終了)を変える。担当者を決める。チームを作り、代表者を決める |
-| IP の担当者 | その IP の素材の取り込みと取り下げ、契約の条件の版、許可を出す・取り消す、証跡を見る |
-| チームの代表者 | 自分のチームのメンバーを出し入れする |
-| 許可を受けた人 | 素材を見る(許可によっては入力に使う) |
+| Administrator | Enable or disable the feature. Create IPs, and change their name and state (active, suspended, terminated). Assign managers. Create teams and choose their leads |
+| IP manager | For their IP: import and withdraw materials, add versions of the contract terms, grant and revoke permission, and view the audit log |
+| Team lead | Add and remove members of their own team |
+| Person with a grant | View materials (and use them as input, if the grant allows it) |
 
-## 流れ
+## Workflow
 
-1. 管理者が「チーム」(管理者設定)でチームを作り、代表者とメンバーを決めます。
-2. 管理者が「IP 素材」(管理者設定)で IP を作ります。名前、自社か他社か、権利者、最初の契約の条件(契約番号、期間、許諾された用途、外部の AI への送信、注記)を入れます。
-3. 管理者が IP のページの「担当者」で担当者を決めます。
-4. 担当者が「素材」で素材を取り込みます。素材は普段のストックには出ず、IP の棚(アイコンレールの盾のアイコン)に出ます。
-5. 担当者が「許可」で、チームか個人に、許す用途と「入力に使えるか」を選んで許可を出します。期間も決められます。
+1. An administrator creates a team under "Teams" (admin settings) and chooses its leads and members.
+2. An administrator creates an IP under "IP materials" (admin settings), entering its name, whether it is your own or a third party's, the rights holder, and the first contract terms (contract number, period, permitted purposes, sending to external AI, notes).
+3. An administrator assigns managers under "Managers" on the IP's page.
+4. A manager imports materials under "Materials". They do not appear in the normal stock, but on the IP shelf (the shield icon in the icon rail).
+5. A manager grants permission to a team or a person under "Grants", choosing the permitted purposes and whether the materials can be used as input. A period can also be set.
 
-## 使うとき
+## Using materials
 
-- IP 素材か、それから作った画像(派生物)を入力にすると、生成のフォームの送るボタンの近くに申告の欄が出ます。IP の名前と契約の注記を確かめ、用途を選んでから送ります。作業のメモ(案件や発注など)は自由に書けます(任意)。
-- 送るときと、実行する直前の2回、許可・用途・契約の期間・送り先を確かめます。合わなければ送らず、断ったことを記録します。
-- 派生物は、作った人と、同じ IP の許可を持つ人(チームのメンバーなど)に見え、許可の用途で入力にも使えます。IP の担当者は、ほかの IP が混ざったものも含めて、その IP の派生物をすべて見られます(IP のページの「派生物」)。
-- IP 素材と派生物は、共有リンクにできません。系列の書き出しはできますが、記録に残ります。
-- MCP から生成するときは、`ip_purpose`(用途)と `ip_work_note`(作業のメモ)を渡します。
+- If you use an IP material, or an image made from one (a derivative), as input, a declaration appears near the submit button in the generation form. Check the IP's name and the contract notes, choose a purpose, then submit. You can write anything in the work note, such as the project or order (optional).
+- GAKEI checks the grant, the purpose, the contract period, and the destination twice: when you submit, and just before the run is executed. If something does not match, nothing is sent and the refusal is recorded.
+- Derivatives are visible to the person who made them and to people with a grant for the same IP (such as members of the team), who can also use them as input for the purposes in their grant. An IP manager can see all derivatives of that IP, including ones mixed with other IPs ("Derivatives" on the IP's page).
+- IP materials and derivatives cannot be shared with share links. You can export their lineage, but the export is recorded.
+- When generating through MCP, pass `ip_purpose` (the purpose) and `ip_work_note` (the work note).
 
-## 契約の条件
+## Contract terms
 
-- 条件を変えるときは「条件を改める」で新しい版を作ります。古い版は残り、いつどの条件だったかを後から示せます。
-- 外部の AI への送信は3つから選びます。
-  - 許可: 外部の接続先にも送れます。
-  - 手元の接続先だけ: 管理者設定で「ローカル」とした接続先(ADR-0051 の接続先の区分)にだけ送ります。
-  - どの AI にも送らない: 画像の生成・編集の入力にも、自動タイトル・タグや埋め込みにも使いません。
-- 「許可」でない素材とその派生物は、自動タイトル・タグ、埋め込み、領域の検出、アシスタントへの添付に使いません(手元の接続先でも、今は使いません)。取り込みのときに Mod にも渡しません。
+- To change the terms, create a new version with "Revise terms". Old versions remain, so you can show later which terms applied and when.
+- Choose one of three options for sending to external AI:
+  - Allowed: materials can also be sent to external connections.
+  - Local connections only: materials are sent only to connections set to "Local" in the admin settings (the connection type in ADR-0051).
+  - Not sent to any AI: materials are not used as input for generating or editing images, nor for automatic titles and tags or embeddings.
+- Unless the option is "Allowed", materials and their derivatives are not used for automatic titles and tags, embeddings, region detection, or assistant attachments (for now, this applies to local connections too). They are not passed to Mods on import either.
 
-## 記録
+## Records
 
-- 証跡(IP のページの「証跡」)には、IP と条件の変更、素材の取り込みと取り下げ、許可の追加と取り消し、素材の詳細を開いたこと、原本を取得したことが残ります。
-- 原本のダウンロードは止めません。画面に表示できるものは写しなどで持ち出せるので、止めずに記録します。
-- 証跡は書き換えも削除もできません。
+- The audit log ("Audit log" on the IP's page) records changes to the IP and its terms, materials imported and withdrawn, grants added and revoked, views of a material's details, and downloads of originals.
+- Downloads of originals are not blocked. Anything that can be shown on screen can be taken out some other way, such as a screenshot, so GAKEI records downloads instead of blocking them.
+- The audit log cannot be changed or deleted.
 
-## レポート
+## Reports
 
-IP のページの「レポート」(担当者と管理者)で、期間を選んで利用の状況を見られます。
+Under "Report" on the IP's page (managers and administrators), choose a period to see how the IP was used.
 
-- 利用の件数、用途別・作業のメモ別・許可の先別・実行者別・送り先別の件数、素材ごとの利用、派生物の数、原本の取得、系列の書き出し、拒否の理由。
-- 「報告書(HTML)」は権利者に渡すための1つの HTML ファイルです。画像は入りません。実行者の名前は、「実行者の名前を入れる」を選んだときだけ入ります(既定は「利用者 1」などの仮の名前)。
-- 「CSV」は利用の1件ずつの一覧です(Excel で開けます)。
-- 書き出したことは証跡に残ります。
+- It shows the number of uses; counts by purpose, by work note, by grantee, by person, and by destination; uses per material; the number of derivatives; downloads of originals; lineage exports; and the reasons for denials.
+- "Report (HTML)" is a single HTML file to give to the rights holder. It contains no images. The names of the people who ran the generations are included only if you select "Include names" (by default, placeholder names such as "User 1" are used).
+- "CSV" is a list with one row per use (it opens in Excel).
+- Exporting a report is recorded in the audit log.
 
-## 状態
+## States
 
-- 停止: 許可がすべて一時的に効かなくなります。再開できます。
-- 終了: 許可がすべて効かなくなり、戻せません。派生物は作った人と担当者・管理者だけに見えます。
-- 破棄: 終了した IP では、素材の「素材の原本を破棄」で、素材の原本と縮小画像を消せます。記録(いつ何を取り込み、何に使ったか)は残り、報告書に「破棄」と出ます。同じ内容の画像を IP と関係なく取り込んだ人がいれば、そのファイルは消しません。
+- Suspended: all grants stop working for the time being. You can resume the IP.
+- Terminated: all grants stop working, and this cannot be undone. Derivatives are visible only to the people who made them and to managers and administrators.
+- Destroyed: for a terminated IP, "Destroy material originals" deletes the originals and reduced-size images of its materials. The records (what was imported when, and what it was used for) remain, and the report shows "Destroyed". If someone added an image with the same content outside this IP, that file is not deleted.

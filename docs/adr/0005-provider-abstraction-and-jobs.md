@@ -1,67 +1,67 @@
-# ADR-0005: プロバイダー抽象化とジョブ実行
+# ADR-0005: Provider abstraction and job execution
 
 **Status:** Proposed
 **Date:** 2026-09-21
 
 ## Context
 
-当面の生成バックエンドは Azure OpenAI の gpt-image-2.5 系だけだが、構想には ComfyUI API や他の AI API も含まれる。一方で、今それらを実装するのは方針(作り込まない)に反する。
+For now, the only generation backend is the gpt-image-2.5 family on Azure OpenAI, but the plan also includes the ComfyUI API and other AI APIs. At the same time, implementing those now would go against our policy of not overbuilding.
 
-実行面では次の制約がある。
-- 高品質・4K の生成は数十秒〜数分かかる。HTTP リクエストの中で待つとタイムアウトする。
-- 既定のレート制限は 5 images/分 程度。複数人や一括生成ではすぐ 429 になる。
-- コンテナの再起動でジョブが消えてはならない(証跡の欠落になる)。
-- `stream` + `partial_images` で途中経過の画像を受け取れる。
+Execution has the following constraints.
+- High-quality or 4K generation takes from tens of seconds to several minutes. Waiting inside an HTTP request would time out.
+- The default rate limit is around 5 images per minute. Several users, or a batch generation, quickly hit 429.
+- Jobs must not disappear when a container restarts (that would leave gaps in the records).
+- With `stream` + `partial_images`, intermediate images can be received.
 
 ## Decision
 
-### プロバイダー抽象化
+### Provider abstraction
 
-最小のインターフェースを1つ定義し、Phase 1 では Azure OpenAI アダプターだけを実装する。
+Define one minimal interface. In Phase 1, implement only the Azure OpenAI adapter.
 
 ```python
 class ImageProvider(Protocol):
     name: str
-    def capabilities(self) -> ProviderCapabilities: ...   # 対応サイズ、最大入力枚数、対応パラメータ
+    def capabilities(self) -> ProviderCapabilities: ...   # supported sizes, maximum number of inputs, supported parameters
     async def execute(self, run: RunRequest, on_progress: ProgressCallback) -> RunResult: ...
 ```
 
-- `RunRequest`: operation, prompt, params(辞書のまま), 入力 Asset の実体
-- `RunResult`: 出力画像のバイト列のリスト, usage, provider_request_id, 生のレスポンス情報
-- パラメータは共通化しない。UI のフォームは `capabilities()` から組み立て、値は `run.params` にそのまま保存する(ADR-0003)。
-- ComfyUI アダプターは作らない。このインターフェースに収まることを机上で確認するに留める。(2026-09-23 追記: ローカルの ComfyUI については ADR-0013 で置き換え。実験中)
+- `RunRequest`: operation, prompt, params (kept as a dictionary), and the contents of the input Assets
+- `RunResult`: a list of output image bytes, usage, provider_request_id, and the raw response information
+- Parameters are not unified. The UI builds its form from `capabilities()`, and the values are saved as they are in `run.params` (ADR-0003).
+- Do not build a ComfyUI adapter. Only confirm on paper that it would fit this interface. (Added 2026-09-23: for a local ComfyUI, this is replaced by ADR-0013. Experimental)
 
-### ジョブ実行
+### Job execution
 
-- **キューは PostgreSQL の `run` テーブルそのもの。** `status = 'queued'` の行を worker が `SELECT ... FOR UPDATE SKIP LOCKED` で取得する。
-- worker は api と同じコンテナイメージを別コマンドで起動する。最初は1プロセス。
-- レート制限はデプロイメント単位のトークンバケットで worker 側が守る。429 は指数バックオフで再試行し、回数上限で `failed` にする。(2026-12-31 注記: ADR-0065 で、プロセス内の worker に実装した)
-- 状態遷移: `queued → running → succeeded | failed | canceled`。コンテンツフィルターによる拒否は `failed` + `error_code = contentFilter` として残す。
-- 起動時に、一定時間以上 `running` のままの行を `queued` に戻す(worker が落ちた場合の回復)。
-- 進捗は worker が DB に書き(`LISTEN/NOTIFY`)、api が SSE でブラウザに流す。途中経過画像は一時領域に置き、Asset にはしない。
+- **The queue is the PostgreSQL `run` table itself.** The worker picks up rows with `status = 'queued'` using `SELECT ... FOR UPDATE SKIP LOCKED`.
+- The worker runs from the same container image as the api, started with a different command. Start with one process.
+- The worker enforces the rate limits with a token bucket per deployment. A 429 is retried with exponential backoff, and the Run becomes `failed` when the retry limit is reached. (Note 2026-12-31: implemented in the in-process worker by ADR-0065)
+- State transitions: `queued → running → succeeded | failed | canceled`. A rejection by the content filter is kept as `failed` + `error_code = contentFilter`.
+- At startup, rows that have stayed `running` for longer than a set time are returned to `queued` (recovery from a crashed worker).
+- The worker writes progress to the DB (`LISTEN/NOTIFY`), and the api streams it to the browser over SSE. Intermediate images go to temporary storage and do not become Assets.
 
 ## Options Considered
 
-| 案 | 複雑さ | 再起動耐性 | 評価 |
+| Option | Complexity | Survives restarts | Assessment |
 |---|---|---|---|
-| A: FastAPI の BackgroundTasks | 低 | なし | プロセスが落ちるとジョブが消える。レート制御を複数プロセスで共有できない |
-| B: PostgreSQL をキューにする(採用) | 低〜中 | あり | 部品が増えない。Run の記録とキューが同じ行なので不整合が起きない |
-| C: Celery / RQ + Redis | 中 | あり | Redis の運用が増える。この規模には過剰 |
-| D: Azure Service Bus / Storage Queue | 中 | あり | DBの行とメッセージの二重管理になる。ローカル開発が面倒になる |
+| A: FastAPI BackgroundTasks | Low | No | Jobs disappear when the process dies. Rate control cannot be shared across processes |
+| B: Use PostgreSQL as the queue (chosen) | Low to medium | Yes | No extra components. The Run record and the queue are the same row, so they cannot become inconsistent |
+| C: Celery / RQ + Redis | Medium | Yes | Adds Redis to operate. Excessive at this scale |
+| D: Azure Service Bus / Storage Queue | Medium | Yes | DB rows and messages have to be managed in two places. Local development becomes a chore |
 
 ## Trade-off Analysis
 
-1分あたり数枚という処理量では、キューの性能は問題にならない。重要なのは「依頼した時点で必ず記録が残り、結果か失敗のどちらかで必ず終わる」ことで、Run の行をそのままキューにする B が最も単純にこれを満たす。処理量が桁違いに増えたら D に移行するが、その時も `run` テーブルが正本である点は変わらない。
+At a throughput of a few images per minute, queue performance is not an issue. What matters is that a record always exists from the moment of the request, and that it always ends in either a result or a failure. B, which uses the Run row itself as the queue, meets this most simply. If throughput grows by orders of magnitude, we will move to D, but even then the `run` table remains the source of truth.
 
 ## Consequences
 
-- 依頼は即座に `run` として記録され、ブラウザを閉じても実行は続く。
-- 一括生成(Phase 2)は Run を複数行入れるだけで実現できる。
-- worker を複数にする場合は、レート制限の状態を DB で共有する必要がある(その時に対応)。
-- Azure OpenAI への接続はマネージド ID を使い、APIキーを持たない(ADR-0006)。
+- A request is recorded as a `run` immediately, and execution continues even if the browser is closed.
+- Batch generation (Phase 2) only needs multiple Run rows to be inserted.
+- Running multiple workers would require sharing the rate limit state through the DB (to be handled at that time).
+- Connections to Azure OpenAI use a managed identity, with no API key (ADR-0006).
 
 ## Action Items
 
-1. [ ] gpt-image-2.5 の実際のレート制限とクォータを確認し、必要なら引き上げを申請する
-2. [ ] ストリーミング(`partial_images`)が Edit でも使えるか実機で確認する
-3. [ ] ComfyUI API(`/prompt`, `/history`, WebSocket)がこのインターフェースに収まるか机上確認する(ADR-0013 で置き換え)
+1. [ ] Check the actual rate limits and quota of gpt-image-2.5, and request an increase if needed
+2. [ ] Check against the real API whether streaming (`partial_images`) also works with Edit
+3. [ ] Confirm on paper whether the ComfyUI API (`/prompt`, `/history`, WebSocket) fits this interface (replaced by ADR-0013)

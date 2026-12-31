@@ -1,89 +1,89 @@
-# ADR-0006: 認証と証跡
+# ADR-0006: Authentication and audit trail
 
 **Status:** Proposed
 **Date:** 2026-09-21
 
 ## Context
 
-組織でのAI利用として、「誰が、いつ、何を入力し、何が出力されたか」を後から示せる必要がある。また単一組織向けのツールなので、利用者は組織の Entra ID ユーザーに限られる。
+When an organization uses AI, it must be able to show later who entered what, when, and what was output. The tool is also for a single organization, so its users are limited to the organization's Entra ID users.
 
-証跡に求められる性質は、漏れなく記録されること、後から改変されないこと、実行者が本人と結び付くことの3点。
+An audit trail needs three properties: everything is recorded, records are not altered later, and each execution is tied to the real person.
 
 ## Decision
 
-### 認証
+### Authentication
 
-- **Entra ID によるシングルサインオン。** ホスティング基盤の組み込み認証(Container Apps / App Service の Easy Auth)を前段に置き、未認証のリクエストはアプリに届かせない。
-- API は基盤が付与するヘッダー(`X-MS-CLIENT-PRINCIPAL` 等)からユーザーの oid、名前、メールを取得し、初回アクセス時に `user` テーブルへ登録する。
-- ロールは `user` と `admin` の2つだけ。Entra ID のアプリロール(またはグループ)で割り当てる。
-- ローカル開発では、環境変数で有効化する開発用の固定ユーザーを使う。本番では無効であることを起動時に検査する。
-- Azure OpenAI、Blob Storage、PostgreSQL へはマネージド ID で接続する。APIキーや接続文字列をアプリに持たせない。
+- **Single sign-on with Entra ID.** The hosting platform's built-in authentication (Easy Auth in Container Apps / App Service) sits in front, so unauthenticated requests never reach the app.
+- The API reads the user's oid, name, and email from the headers the platform adds (`X-MS-CLIENT-PRINCIPAL` and others), and registers the user in the `user` table on first access.
+- There are only two roles, `user` and `admin`. They are assigned with Entra ID app roles (or groups).
+- Local development uses a fixed development user, enabled by an environment variable. Startup checks that it is disabled in production.
+- Connections to Azure OpenAI, Blob Storage, and PostgreSQL use a managed identity. The app holds no API keys or connection strings.
 
-### 認可
+### Authorization
 
-- プロジェクト単位。作成者が所有者で、メンバーを追加できる。メンバーは閲覧と実行ができる。
-- `admin` は全プロジェクトを閲覧できる(証跡確認のため)。
-- (要確認)全社員が全プロジェクトを見られる方が運用に合うなら、メンバー管理を省略して更に単純にできる。
+- Per project. The creator is the owner and can add members. Members can view and run.
+- `admin` can view all projects (to check the audit trail).
+- (To be confirmed) If it suits operations better for all employees to see all projects, member management can be dropped to make this even simpler.
 
-### 証跡
+### Audit trail
 
-証跡は2層で持つ。
+The audit trail has two layers.
 
-1. **Run の記録(正本)。** ADR-0003 の `run` / `run_input` / `asset`。プロンプト、API に送ったパラメータ、入力画像、出力画像、モデルとデプロイメント名、usage、実行者、時刻、失敗内容を含む。追記のみ。
-2. **`audit_event` テーブル。** Run に現れない操作を記録する。
+1. **The Run record (authoritative).** `run` / `run_input` / `asset` from ADR-0003. It includes the prompt, the parameters sent to the API, input images, output images, the model and deployment name, usage, who ran it, times, and failure details. Append-only.
+2. **The `audit_event` table.** Records operations that do not appear in a Run.
 
-| 列 | 内容 |
+| Column | Content |
 |---|---|
 | id, occurred_at | |
-| user_id | 実行者 |
-| action | `asset.upload`, `asset.download_original`, `asset.delete`, `project.create`, `project.member_add`, `export.create`, `admin.view` など |
-| target_type, target_id | 対象 |
-| detail(JSONB) | 補足 |
+| user_id | Who did it |
+| action | `asset.upload`, `asset.download_original`, `asset.delete`, `project.create`, `project.member_add`, `export.create`, `admin.view`, and so on |
+| target_type, target_id | Target |
+| detail (JSONB) | Supplementary information |
 | ip, user_agent | |
 
-- どちらも UPDATE / DELETE をアプリのDBロールに許可しない(`audit_event` は INSERT と SELECT のみ)。
-- 削除は論理削除のみ。物理削除は保存期間の方針が決まってから、管理者の手動運用として別途定める。
-- 管理者向けに、期間・ユーザー・プロジェクトで絞った Run の一覧と CSV エクスポートを用意する(Phase 2)。
+- The app's DB role is not allowed to UPDATE / DELETE either of them (`audit_event` allows only INSERT and SELECT).
+- Deletion is soft delete only. Physical deletion will be defined separately, as a manual operation by admins, once the retention policy is decided.
+- For admins, provide a list of Runs filtered by period, user, and project, and a CSV export (Phase 2).
 
-### 2026-11-01 追記
+### Added 2026-11-01
 
-- `audit_event` は ADR-0059 7章で実装した。列は上の表の `ip` を `client_ip` とし、IP ごとに絞るための `ip_id` を足した。記録するのは、IP 素材とチーム(ADR-0058)とロック(ADR-0060)の操作から始める。
-- 「プロジェクト単位の認可」は作らず、チーム(ADR-0058)と IP の許可(ADR-0059)で置き換える。
+- `audit_event` was implemented in ADR-0059 section 7. The `ip` column in the table above became `client_ip`, and `ip_id` was added to filter by IP. Recording starts with operations on IP materials, teams (ADR-0058), and locks (ADR-0060).
+- "Authorization per project" will not be built. Teams (ADR-0058) and IP permissions (ADR-0059) replace it.
 
 ## Options Considered
 
-### 認証の実装場所
+### Where to implement authentication
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: 基盤の組み込み認証(採用) | アプリのコードがほぼ不要。トークン検証の実装ミスが起きない。ローカル開発には代替が要る |
-| B: SPA で MSAL、API で JWT 検証 | 基盤に依存しないが、実装と設定(アプリ登録2つ、スコープ、CORS)が増える |
-| C: 独自のID/パスワード | 組織内ツールでは論外。退職者の無効化が連動しない |
+| A: The platform's built-in authentication (adopted) | Almost no app code. No chance of mistakes in implementing token validation. Local development needs a substitute |
+| B: MSAL in the SPA, JWT validation in the API | Does not depend on the platform, but adds implementation and configuration (two app registrations, scopes, CORS) |
+| C: Our own IDs and passwords | Out of the question for a tool used inside an organization. Accounts of people who leave would not be disabled along with their organization account |
 
-### 証跡の持ち方
+### How to keep the audit trail
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: 来歴データ自体を追記のみにする+操作ログ表(採用) | 証跡と実データがずれない。追加の仕組みが不要 |
-| B: アプリのログ(Log Analytics)だけに頼る | 保存期間と検索性が弱い。画像との結び付けが難しい |
-| C: イベントソーシング | 改変耐性は高いが、この規模には過剰 |
-| D: C2PA / IPTC を画像に埋め込む | 画像が外に出た後の来歴証明には有効だが、組織内の証跡の代わりにはならない。Phase 3 |
+| A: Make the provenance data itself append-only, plus an operation log table (adopted) | The audit trail and the real data cannot diverge. No extra mechanism needed |
+| B: Rely only on app logs (Log Analytics) | Weak retention and searchability. Hard to link to images |
+| C: Event sourcing | Highly tamper-resistant, but overkill at this scale |
+| D: Embed C2PA / IPTC in images | Useful for proving provenance after an image leaves the organization, but no substitute for an audit trail inside it. Phase 3 |
 
 ## Trade-off Analysis
 
-A の認証は Azure の基盤に依存するが、ホスティング先を Azure と決めている(ADR-0007)ので実害はない。将来オンプレに移す場合は、リバースプロキシ(oauth2-proxy 等)で同じヘッダーを付ければアプリは変えずに済む。
+Authentication option A depends on the Azure platform, but hosting on Azure is already decided (ADR-0007), so this does no real harm. If we move on-premises in the future, a reverse proxy (oauth2-proxy or similar) can add the same headers and the app does not have to change.
 
-証跡は「特別な監査機能」を作るのではなく、「普段のデータが消せない・書き換えられない」ことで満たす。これが最も漏れが少なく、実装も小さい。
+The audit trail is not met by building a special audit feature. It is met because everyday data cannot be erased or rewritten. This leaves the fewest gaps and is also the smallest implementation.
 
 ## Consequences
 
-- 利用者の入社・退職は Entra ID に連動する。
-- 「消してほしい」という要望には論理削除で応える。完全な削除が必要な場合(誤って機微な画像をアップロードした等)の手順を運用として決めておく必要がある。
-- DB管理者権限を持つ者による改変までは防げない。必要になれば、Run のハッシュチェーンや不変ストレージへの定期エクスポートを検討する。
+- People joining and leaving is handled through Entra ID.
+- Requests to delete something are met with a soft delete. A procedure for cases that need complete deletion (such as a sensitive image uploaded by mistake) must be defined as part of operations.
+- This does not prevent alteration by someone with DB admin privileges. If that becomes necessary, consider a hash chain over Runs or periodic export to immutable storage.
 
 ## Action Items
 
-1. [ ] 閲覧範囲(メンバー制か全員閲覧か)を決める
-2. [ ] 保存期間を運用する組織の規程に合わせて決める
-3. [ ] Entra ID のアプリ登録とアプリロール(`user` / `admin`)を作成する
-4. [ ] アプリ用DBロールの権限を最小にする(`run_input`, `audit_event` は INSERT / SELECT のみ)
+1. [ ] Decide the visibility (by membership, or everyone sees everything)
+2. [ ] Decide the retention period according to the rules of the organization that runs the tool
+3. [ ] Create the Entra ID app registration and app roles (`user` / `admin`)
+4. [ ] Minimize the privileges of the app's DB role (`run_input` and `audit_event`: INSERT / SELECT only)

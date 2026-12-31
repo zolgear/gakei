@@ -1,66 +1,66 @@
-# ADR-0012: 個人がローカルで手軽にセルフホストできるようにする
+# ADR-0012: Easy local self-hosting for individuals
 
 **Status:** Proposed
 **Date:** 2026-09-23
 
 ## Context
 
-ソースの公開(ADR-0011)に向けて、ローカルMVP(ADR-0008)を ComfyUI や Stable Diffusion WebUI のように、個人が自分の PC で手軽に動かせる状態にしたい。今の導入手順には次の問題がある。
+Before publishing the source (ADR-0011), we want the local MVP (ADR-0008) to be something an individual can easily run on their own PC, like ComfyUI or Stable Diffusion WebUI. The current setup procedure has these problems.
 
-- `npm install` が peer dependency の衝突(`openapi-typescript` 7.13.0 が TypeScript 5 系を要求し、このリポジトリは 6 系)で止まる。
-- uv、Node、`.env` の作成、フロントのビルド、サーバーの起動を、利用者が手順どおりに1つずつ実行する必要がある。
-- `backend/.env.example` の既定が `PROVIDER=fake` なので、README のとおりキーだけを書くと、ダミー画像しか出ない。
-- API キーは `.env` を手で編集しないと設定できない。キーがないと `PROVIDER=openai` のサーバーは起動しない。
-- Windows での動作を確認していない。
+- `npm install` stops on a peer dependency conflict (`openapi-typescript` 7.13.0 requires TypeScript 5.x, and this repository uses 6.x).
+- Users have to run each step themselves, in order: uv, Node, creating `.env`, building the frontend, and starting the server.
+- The default in `backend/.env.example` is `PROVIDER=fake`, so if you only fill in the key as the README says, you get nothing but dummy images.
+- The API key can be set only by editing `.env` by hand. Without a key, a server with `PROVIDER=openai` does not start.
+- Operation on Windows has not been checked.
 
 ## Decision
 
-1. **導入は `git clone` と起動スクリプトで行う。** リポジトリ直下に `run.sh`(Linux)と `run.bat`(Windows)を置く。利用者の手順は「clone して起動スクリプトを実行する」だけにする。更新は `git pull` してから起動スクリプトを再び実行する。
-2. **起動スクリプトは uv を用意し、その後の処理を Python のランチャーに任せる。**
-   - uv がなければ、インストールしてよいか確認(`[Y/n]`)してから公式のインストーラーを実行する。Python 本体は uv が用意する。
-   - ランチャー(`backend/app/launch.py`)は OS に依存しない処理を受け持つ: Node のバージョン確認、フロントのビルドが必要かの判定とビルド、サーバーの起動、ブラウザを開く。
-3. **フロントは利用者の PC で Node を使ってビルドする。** Node.js 22.12 以上が必要(24 推奨)。ランチャーはフロントのソースとロックファイルのハッシュを `frontend/dist` に記録し、変わっていたときだけ `npm ci` と `npm run build` を実行する。Node がなくても、ビルド済みの dist が最新なら起動できる。
-4. **API キーは画面の設定からも入力できる。**
-   - 保存先はデータディレクトリの `secrets.json`。POSIX ではファイルの権限を 0600 にする。Windows ではユーザープロファイルのアクセス制御に任せる。
-   - 環境変数と `.env` のキーは、画面で保存したキーより優先する。そのときは画面から変更できない。
-   - キーをブラウザに返さない。設定済みかどうかと出どころだけを出し、キーの一部(末尾など)も出さない(2026-09-30 改訂。当初は末尾4文字を表示していた)。保存するときは、OpenAI の無料の API(モデル一覧)で有効かどうかを確かめる。拒否するのは認証エラー(401)のときだけで、権限不足(403)は受け入れる。画像の権限だけを付けた制限付きキーはモデル一覧を読めないが、キー自体は有効なため(2026-09-23 追記)。
-   - キーがなくてもサーバーは起動する。キーがない状態で実行を作ろうとすると、Run を作らずにエラーを返す。
-5. **サポートする OS は Windows と Linux。** GitHub Actions で、両方の OS でテスト、ビルド、ランチャーの起動確認を行う。macOS は動く見込みだが保証しない。
-   - Windows で回すバックエンドのテストは、OS の違いが出るものに絞る(2026-10-04 改訂)。対象は、起動とランチャー、ファイルの読み書き(保存先のキーとパス、原本と派生画像、`secrets.json`、アバター、モデルのダウンロード先)、SQLite のファイルと起動時のマイグレーション、ローカル時刻、文字コードとロケール。該当するテストファイルに pytest のマーカー `windows` を付け、`dev` への push では Windows で `pytest -m windows` だけを回す。ビルドとランチャーの起動確認は従来どおり毎回行う。
-   - Windows でもテストを全部回すのは、リリースの PR(`dev` → `main`)、`main` への push、週1回の定期実行(`dev` を対象にする)、手動実行のとき。マーカーの付け忘れはここで拾う。
-   - 理由: GitHub の Windows ランナーではテスト全体に 25〜80 分かかる(Linux は約4分)。2026-09-29〜10-04 に Windows だけで落ちた 13 回は、すべてテスト側の移植性の問題(Unix にしか無い API、OS で変わるエラーの文言、テストの収集中の同時書き込み)で、Windows の利用者に影響する不具合ではなかった。Windows の利用者の使い方(`run.bat` で起動する個人モード、SQLite、ローカルの保存)で OS の違いが出る範囲は限られる。
-6. **npm の peer dependency の衝突は `package.json` の `overrides` で解消する。** フラグなしの `npm ci` と `npm install` が通るようにする。
+1. **Setup is `git clone` plus a start script.** Put `run.sh` (Linux) and `run.bat` (Windows) at the repository root. The user's procedure is only "clone and run the start script". To update, `git pull` and run the start script again.
+2. **The start script sets up uv and leaves the rest to a Python launcher.**
+   - If uv is missing, it asks whether to install it (`[Y/n]`) and then runs the official installer. uv provides Python itself.
+   - The launcher (`backend/app/launch.py`) handles the OS-independent work: checking the Node version, deciding whether the frontend needs a build and building it, starting the server, and opening the browser.
+3. **The frontend is built with Node on the user's PC.** Node.js 22.12 or later is required (24 recommended). The launcher records a hash of the frontend source and lock file in `frontend/dist`, and runs `npm ci` and `npm run build` only when it has changed. Even without Node, GAKEI can start if the built dist is up to date.
+4. **The API key can also be entered in the settings screen.**
+   - It is saved in `secrets.json` in the data directory. On POSIX the file permissions are set to 0600. On Windows we rely on the access control of the user profile.
+   - A key in an environment variable or `.env` takes precedence over one saved on the screen. In that case it cannot be changed from the screen.
+   - The key is never returned to the browser. The screen shows only whether it is configured and where it comes from, and no part of the key (such as the last characters) (amended 2026-09-30. Originally the last 4 characters were shown). When saving, GAKEI checks that the key is valid by calling a free OpenAI API (the model list). Only an authentication error (401) is rejected; insufficient permission (403) is accepted. This is because a restricted key with only image permissions cannot read the model list, but the key itself is valid (added 2026-09-23).
+   - The server starts even without a key. Trying to create a run without a key returns an error and does not create a Run.
+5. **The supported OSes are Windows and Linux.** GitHub Actions runs the tests, the build, and a launcher startup check on both. macOS is expected to work but is not guaranteed.
+   - The backend tests run on Windows are narrowed down to those where the OS makes a difference (amended 2026-10-04). They cover startup and the launcher, file I/O (storage keys and paths, originals and derived images, `secrets.json`, avatars, the model download location), the SQLite file and migrations at startup, local time, and character encodings and locale. These test files get the pytest marker `windows`, and on a push to `dev`, Windows runs only `pytest -m windows`. The build and the launcher startup check still run every time, as before.
+   - The full test suite runs on Windows too for release PRs (`dev` → `main`), pushes to `main`, a weekly scheduled run (against `dev`), and manual runs. These catch forgotten markers.
+   - Reason: on GitHub's Windows runners the full test suite takes 25 to 80 minutes (about 4 minutes on Linux). The 13 failures that happened only on Windows between 2026-09-29 and 10-04 were all portability problems in the tests (APIs that exist only on Unix, error messages that vary by OS, concurrent writes during test collection), not defects that affect Windows users. For the way Windows users run GAKEI (personal mode started with `run.bat`, SQLite, local storage), the area where the OS makes a difference is limited.
+6. **The npm peer dependency conflict is resolved with `overrides` in `package.json`.** `npm ci` and `npm install` must succeed without flags.
 
-ADR-0001 のゴールに「個人がローカルで手軽にセルフホストできる」を加える。本線(Azure、Entra ID、証跡)の方針は変えない。ローカル版は引き続き認証と証跡を持たず、既定では `127.0.0.1` だけで待ち受ける。
+We add "individuals can easily self-host locally" to the goals in ADR-0001. The policy for the main track (Azure, Entra ID, audit trail) does not change. The local version still has no authentication or audit trail, and by default listens only on `127.0.0.1`.
 
 ## Options Considered
 
-| 配布の方法 | 評価 |
+| Distribution method | Assessment |
 |---|---|
-| A: `git clone` と起動スクリプト(採用) | ComfyUI や SD WebUI と同じで、利用者になじみがある。更新は `git pull` で済む |
-| B: PyPI(`uvx gakei`) | 1行で起動できるが、Python パッケージ名の変更(`app` → `gakei`)と、PyPI への公開の運用が必要 |
-| C: Docker | Docker Desktop が必要で、個人の PC では敷居が高い |
+| A: `git clone` and a start script (adopted) | The same as ComfyUI and SD WebUI, so users are familiar with it. Updating is just `git pull` |
+| B: PyPI (`uvx gakei`) | Starts with one line, but requires renaming the Python package (`app` → `gakei`) and running a PyPI publishing process |
+| C: Docker | Requires Docker Desktop, which is a high barrier on a personal PC |
 
-| フロントの届け方 | 評価 |
+| How to deliver the frontend | Assessment |
 |---|---|
-| A: ローカルで Node を使ってビルドする(採用) | 仕組みが単純。利用者に Node が必要 |
-| B: GitHub Releases にビルド済みのものを置く | 利用者に Node は不要だが、リリースの CI とダウンロード処理が増える |
-| C: dist をコミットする | clone だけで済むが、変更のたびに大きな差分が出る |
+| A: Build locally with Node (adopted) | The mechanism is simple. Users need Node |
+| B: Put a prebuilt version on GitHub Releases | Users do not need Node, but it adds release CI and download handling |
+| C: Commit dist | Cloning is all that is needed, but every change produces a large diff |
 
 ## Consequences
 
-- 利用者に必要なのは Git と Node.js(22.12 以上)だけで、uv と Python は起動スクリプトが用意する。
-- API キーがデータディレクトリに平文で保存される。データディレクトリの扱いに注意が要ることを README に書く。
-- LAN に公開している(`HOST=0.0.0.0`)と、同じネットワークの誰でもキーを差し替えられる。キーの全文は読み出せない。
-- Windows の CI が加わるので、パスの扱いやファイルのロックなど、Windows 固有の不具合が見つかる可能性がある。見つかったらこの ADR の範囲で直す。
-- Windows で `dev` への push ごとに回すのはマーカー付きのテストだけなので、マーカーの無いテストが Windows でだけ壊れても、気づくのはリリースの PR か週1回の定期実行のときになる。OS の違いが出るテストを足すときはマーカーを付ける(2026-10-04 追記)。
+- Users need only Git and Node.js (22.12 or later). The start script provides uv and Python.
+- The API key is stored in plain text in the data directory. The README must say that the data directory needs to be handled with care.
+- When exposed to the LAN (`HOST=0.0.0.0`), anyone on the same network can replace the key. They cannot read out the full key.
+- Adding Windows CI may turn up Windows-specific defects, such as path handling and file locking. If so, fix them within the scope of this ADR.
+- On Windows, only marked tests run on each push to `dev`, so if an unmarked test breaks only on Windows, we notice at the release PR or the weekly scheduled run. When adding a test where the OS makes a difference, add the marker (added 2026-10-04).
 
 ## Action Items
 
-1. [x] `run.sh`、`run.bat`、`backend/app/launch.py`
-2. [x] API キーの設定 API(`/api/settings/openai-key`)と、キーがなくても起動する provider
-3. [x] 設定画面と、キーが未設定のときの案内
-4. [x] npm の `overrides`、ルートの `.env.example`
-5. [x] GitHub Actions(Windows と Linux)
-   - [x] Windows のテストを `windows` マーカーで絞る(2026-10-04)
-6. [x] README のクイックスタート
+1. [x] `run.sh`, `run.bat`, `backend/app/launch.py`
+2. [x] The settings API for the API key (`/api/settings/openai-key`), and a provider that starts without a key
+3. [x] The settings screen, and guidance when no key is set
+4. [x] npm `overrides`, and `.env.example` at the root
+5. [x] GitHub Actions (Windows and Linux)
+   - [x] Narrow the Windows tests with the `windows` marker (2026-10-04)
+6. [x] Quick start in the README

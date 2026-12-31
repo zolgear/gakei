@@ -1,114 +1,114 @@
-# ADR-0025: 認証モードでは本人のものだけを見せる(他人のプライバシーを守る)
+# ADR-0025: In authentication mode, show people only what is their own (protecting other people's privacy)
 
 **Status:** Proposed
 **Date:** 2026-09-28
 
-2026-09-28 にユーザーが次のように決めた。
+On 2026-09-28 the user decided the following.
 
-- 認証を有効にしたとき、他人のプライバシーが侵されないようにする。
-- 共有機能は将来の課題とし、今回は作らない。
-- 管理者も、他人の Run や画像は見られない。
-- 実行者が記録されていない既存のデータ(個人モードの頃のもの)は、管理者だけが見られる。
+- When authentication is enabled, other people's privacy must not be violated.
+- Sharing is left for the future and is not built this time.
+- Admins cannot see other people's Runs or images either.
+- Existing data with no recorded creator (from the time of personal mode) is visible only to admins.
 
-同日、この ADR の内容がユーザーに承認された。
+On the same day, the user approved the content of this ADR.
 
 ## Context
 
-ADR-0019 4章は、認証モードの閲覧範囲を「全員が全件」と決めていた。単一組織なのでメンバー管理を作らない、という理由だった。この決め方では、ログインした人は誰でも、他人のプロンプト、生成画像、アップロード画像、実行者の名前とメールアドレスを見られる。削除や取り消しも他人のものに対してできた(ADR-0019 4章の追記、指摘 I-6)。MCP(ADR-0023)の `list_runs` と `search_assets` も同じ範囲を返す。
+ADR-0019 section 4 set the visibility in authentication mode to "everyone sees everything". The reason was that the tool is for a single organization, so member management is not built. Under that rule, anyone who signs in can see other people's prompts, generated images, uploaded images, and the names and email addresses of the people who ran them. They could also delete and cancel other people's items (addition to ADR-0019 section 4, finding I-6). `list_runs` and `search_assets` in MCP (ADR-0023) return the same range.
 
-プロンプトやアップロード画像には、個人的な内容や業務上の秘密が含まれうる。組織の中であっても、本人の同意なく他人に見えるのは望ましくない。
+Prompts and uploaded images can contain personal content or business secrets. Even inside an organization, it is not desirable for others to see them without the owner's consent.
 
 ## Decision
 
-### 1. 閲覧範囲
+### 1. Visibility
 
-| モード | 見られる範囲 |
+| Mode | What can be seen |
 |---|---|
-| 個人モード(`AUTH_MODE=none`) | 変えない(全件。利用者は 1 人) |
-| 認証モード(`AUTH_MODE=oidc`) | **本人が作ったものだけ。** 管理者も同じ |
+| Personal mode (`AUTH_MODE=none`) | No change (everything; there is one user) |
+| Authentication mode (`AUTH_MODE=oidc`) | **Only what the person created.** The same for admins |
 
-- 実行者が記録されていないもの(`created_by_user_id` が NULL。個人モードで作ったデータ)は、認証モードでは **管理者だけ** が見られる。個人モードでは利用者が管理者として動いていたため。
-- 共有(他人に見せる)機能は作らない。必要になったら、この ADR を改めて足す。
-  - 注記(2026-09-30): ログイン不要の共有リンク(画像1枚、または系列)を ADR-0029 で足した。共有の範囲は、この ADR の可視性の判定とは別の関数で確かめる。利用者どうしで見せ合う機能は、引き続き作らない。
-  - 注記(2026-11-01): IP 素材(ADR-0059)は、管理者・その IP の担当者・許可を受けた人に見える(許可を受けた人は読むだけ)。IP の派生物は、許可を共有する人に見える(ADR-0059 6章)。例外はこの2つだけで、判定は `visibility.py` に置く。
+- Items with no recorded creator (`created_by_user_id` is NULL; data created in personal mode) are visible **only to admins** in authentication mode. This is because in personal mode the user was acting as an admin.
+- No sharing feature (showing things to others) is built. If one becomes necessary, this ADR will be amended to add it.
+  - Note (2026-09-30): ADR-0029 added share links that need no sign-in (one image, or a lineage). The scope of a share is checked by a function separate from the visibility decision in this ADR. A feature for users to show things to each other is still not built.
+  - Note (2026-11-01): IP materials (ADR-0059) are visible to admins, the people in charge of that IP, and people who have been granted permission (who can only read). Derivatives of an IP are visible to people who share the permission (ADR-0059 section 6). These two are the only exceptions, and the decision is made in `visibility.py`.
 
-### 2. 「本人のもの」の決め方
+### 2. How ownership is determined
 
-| 対象 | 所有者 |
+| Target | Owner |
 |---|---|
 | Run | `run.created_by_user_id` |
-| 生成された Asset | その Asset を作った Run の実行者 |
-| アップロード、マスク、スケッチの Asset | `asset.created_by_user_id` |
-| グループ | `asset_group.created_by_user_id` |
-| プロンプトセット | `prompt_set.created_by_user_id`(新しく足す列。既存の行は NULL) |
+| Generated Asset | The person who ran the Run that made the Asset |
+| Uploaded, mask, and sketch Assets | `asset.created_by_user_id` |
+| Group | `asset_group.created_by_user_id` |
+| Prompt set | `prompt_set.created_by_user_id` (a new column. NULL for existing rows) |
 
-- 所有者の判定は、サーバー側の 1 か所(可視性の関数)にまとめる。一覧、詳細、画像の配信、系列、検索、SSE、MCP のすべてがそこを通る。
-- 他人のものへのアクセスは、存在を明かさないよう **403 ではなく 404** を返す。
+- Ownership is decided in one place on the server (the visibility functions). Lists, details, image delivery, lineage, search, SSE, and MCP all go through it.
+- Access to someone else's item returns **404, not 403**, so as not to reveal that it exists.
 
-### 3. 対象になる操作
+### 3. Operations covered
 
-見る操作:
-- Run の一覧・詳細・履歴、Asset の詳細・ストック・検索、画像の配信(原本、プレビュー、サムネイル。ADR-0004)、系列のグラフ(ADR-0003)、比較画面。
-- 進捗の SSE と、実行中・待機中の件数(App バー)。本人の Run だけを数え、流す。
-- MCP のすべてのツール(ADR-0023)。`list_runs` の `created_by=anyone` はなくす。
+Viewing:
+- The Run list, details, and history; Asset details, stock, and search; image delivery (original, preview, thumbnail. ADR-0004); the lineage graph (ADR-0003); and the compare screen.
+- Progress SSE, and the running and queued counts (app bar). Only the person's own Runs are counted and streamed.
+- All MCP tools (ADR-0023). `created_by=anyone` in `list_runs` is removed.
 
-変える操作:
-- Run の取り消し・削除・再実行、Asset の削除、グループの編集、プロンプトセットの編集。ADR-0019 4章の追記「削除・取り消し・編集は全員可」は、この ADR で改める(本人だけ)。
+Changing:
+- Canceling, deleting, and re-running Runs; deleting Assets; editing groups; and editing prompt sets. The addition to ADR-0019 section 4, "anyone can delete, cancel, and edit", is changed by this ADR (only the owner can).
 
-入力に使う操作:
-- Run の入力画像とマスクには、本人が見られる Asset だけを指定できる。見られない Asset を指定すると、その Asset が存在しない場合と同じエラーにする。
+Using as input:
+- Only Assets the person can see can be specified as a Run's input images and mask. Specifying an Asset the person cannot see gives the same error as when the Asset does not exist.
 
-### 4. 系列と重複の扱い
+### 4. Lineage and duplicates
 
-- **アップロードの重複判定は、本人の Asset の中だけで行う。** ADR-0014 では、ダウンロードした PNG を再アップロードすると、埋め込まれた系列の参照と内容が一致すれば既存の Asset を返していた。今後は、その既存の Asset が本人に見えるときだけ返す。見えなければ、新しい Asset として取り込む。他人の画像の存在が、ファイルを持っているだけで分かってしまうことを防ぐため。
-  - 同じ内容の画像ファイルは、これまでどおり保存領域の中で共有する(ADR-0004)。ファイルの共有は利用者からは見えない。
-- **系列の自称の参照(`origin_asset_id`、`origin_ref_asset_id`)が他人の Asset を指す場合、その Asset は見せない。** 画面は「このインスタンスの別の Asset(表示できません)」とだけ示す。埋め込みメタ情報の内容そのもの(ADR-0014、ADR-0018)は、ファイルに書かれていたものなので、これまでどおり表示する。
-- 系列のグラフは、見られるノードだけで作る。共有機能が無いので、本人の Run が他人の Asset を入力にすることは、3 章の入力の制限により起きない。
+- **Duplicate detection for uploads looks only within the person's own Assets.** Under ADR-0014, re-uploading a downloaded PNG returned the existing Asset if the embedded lineage reference and the content matched. From now on, the existing Asset is returned only when it is visible to the person. If it is not, the image is imported as a new Asset. This prevents someone from learning that another person's image exists merely by having the file.
+  - Identical image files are still shared within the storage area, as before (ADR-0004). Users cannot see that a file is shared.
+- **If a self-declared lineage reference (`origin_asset_id`, `origin_ref_asset_id`) points to someone else's Asset, that Asset is not shown.** The screen shows only "Another Asset in this instance (cannot be shown)". The content of the embedded metadata itself (ADR-0014, ADR-0018) was written in the file, so it is still displayed as before.
+- The lineage graph is built only from nodes the person can see. Because there is no sharing feature, the input restriction in section 3 means a person's Run never takes someone else's Asset as input.
 
-### 5. 管理者
+### 5. Admins
 
-- 管理者も、他人の Run、Asset、グループ、プロンプトセットは見られない。見られるのは、本人のものと、所有者が NULL のもの(1 章)だけ。
-- 管理者設定(OpenAI のキー、ComfyUI の接続、MCP、ワークフローの登録など)はこれまでどおりで、利用者のデータとは別。
-- 利用者ごとの件数や料金の集計を管理者に見せる機能は、必要になったら別に決める(今回は作らない)。
+- Admins also cannot see other people's Runs, Assets, groups, or prompt sets. They can see only their own items and items whose owner is NULL (section 1).
+- The admin settings (the OpenAI key, the ComfyUI connection, MCP, workflow registration, and so on) are unchanged. They are separate from users' data.
+- A feature that shows admins counts or cost totals per user will be decided separately if it becomes necessary (not built this time).
 
-### 6. 変わらないもの
+### 6. What does not change
 
-- 来歴の記録(ADR-0003)は変えない。可視性は読み出しの側で絞る。
-- 個人モードの動作は変えない。
+- Provenance records (ADR-0003) do not change. Visibility is narrowed on the reading side.
+- Behavior in personal mode does not change.
 
 ## Options Considered
 
-### Option A: 全員全件のまま(ADR-0019)
-**Pros:** 実装が要らない。チームで成果物を見せ合える。
-**Cons:** 本人の同意なく、プロンプトや画像が他人に見える。
+### Option A: Keep "everyone sees everything" (ADR-0019)
+**Pros:** No implementation needed. A team can show each other their results.
+**Cons:** Prompts and images are visible to others without the owner's consent.
 
-### Option B: 本人だけ + 共有機能
-**Pros:** プライバシーを守りつつ、見せたいものは見せられる。
-**Cons:** 共有の単位(グループ、1 枚ずつ、相手の指定)を決める必要があり、画面も大きくなる。ユーザーの判断で将来に回した。
+### Option B: Owner only + a sharing feature
+**Pros:** Protects privacy while letting people show what they want to show.
+**Cons:** The unit of sharing (groups, single images, how to specify recipients) must be decided, and the screens grow. The user decided to leave it for the future.
 
-### Option C: 本人だけ、共有なし(採用)
-**Pros:** 規則が単純で、漏れを検査しやすい。共有は後から足せる。
-**Cons:** チームで画像を見せ合うには、ダウンロードして渡す必要がある。
+### Option C: Owner only, no sharing (adopted)
+**Pros:** The rule is simple, and leaks are easy to test for. Sharing can be added later.
+**Cons:** To show images to each other, a team has to download and pass them on.
 
 ## Trade-off Analysis
 
-決め手はユーザーの判断で、プライバシーを優先する。共有を後から足せるよう、可視性の判定を 1 か所に集める。そうすれば、共有を足すときも、その関数の条件を広げるだけで済む。
+The user's judgment was decisive: privacy comes first. The visibility decision is gathered in one place so that sharing can be added later. Then adding sharing only requires widening the condition in that function.
 
 ## Consequences
 
-- 認証モードでは、利用者どうしが互いの Run と画像を見られなくなる。管理者も同じ。
-- 個人モードで作ったデータは、認証を有効にした後は管理者だけに見える。
-- `prompt_set` に `created_by_user_id` が加わる(マイグレーション)。
-- ADR-0019 4章の「閲覧範囲は全員全件」と「削除・取り消し・編集は全員可」を改める。ADR-0023 の `list_runs` の `created_by=anyone` をなくす。
-- タイトルとタグ(ADR-0024。PR #20、未マージ)の編集、タグの一覧と件数も、本人の Asset に限る。
+- In authentication mode, users can no longer see each other's Runs and images. The same goes for admins.
+- Data created in personal mode is visible only to admins after authentication is enabled.
+- `created_by_user_id` is added to `prompt_set` (migration).
+- This changes "visibility: everyone sees everything" and "anyone can delete, cancel, and edit" in ADR-0019 section 4, and removes `created_by=anyone` from `list_runs` in ADR-0023.
+- Editing titles and tags (ADR-0024. PR #20, not merged yet) and the tag list and counts are also limited to the person's own Assets.
 
 ## Action Items
 
-1. [x] 可視性の関数(所有者の判定)と、Run・Asset・グループ・プロンプトセットの全エンドポイントへの適用(他人のものは 404)
-2. [x] 画像の配信、系列、検索、比較、SSE と実行中件数、MCP の全ツール
-3. [x] Run の入力の所有者検査、アップロードの重複判定の範囲、系列の自称の参照の表示
-4. [x] `prompt_set.created_by_user_id` とマイグレーション
-5. [x] ADR-0019、ADR-0023 の記述の改訂、`docs/auth.md` への説明
-6. [x] 利用者 2 人(と管理者)で、互いに見えないことを確かめるテスト
+1. [x] The visibility functions (deciding ownership), applied to every endpoint for Runs, Assets, groups, and prompt sets (404 for other people's items)
+2. [x] Image delivery, lineage, search, compare, SSE and the running count, and all MCP tools
+3. [x] Ownership checks on Run inputs, the scope of duplicate detection for uploads, and the display of self-declared lineage references
+4. [x] `prompt_set.created_by_user_id` and its migration
+5. [x] Amend the text of ADR-0019 and ADR-0023, and explain this in `docs/auth.md`
+6. [x] Tests with two users (and an admin) that check that they cannot see each other's items
 
-実装メモ(2026-09-28): 判定は `backend/app/domain/visibility.py` に集め、`backend/tests/test_visibility.py` が REST の全ルート(`app.openapi()` から列挙)と MCP の各ツールで確かめる。他人のアバター(`GET /api/users/{id}/avatar`)も本人のものだけを返すようにした(他人の実行者表示が出る画面が無くなったため)。
+Implementation note (2026-09-28): the decision is gathered in `backend/app/domain/visibility.py`, and `backend/tests/test_visibility.py` checks every REST route (enumerated from `app.openapi()`) and each MCP tool. Other people's avatars (`GET /api/users/{id}/avatar`) are also no longer returned, only your own (because no screen shows other people as the creator any more).

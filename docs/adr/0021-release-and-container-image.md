@@ -1,120 +1,120 @@
-# ADR-0021: リリース(バージョンとタグ)とコンテナイメージの公開
+# ADR-0021: Releases (versions and tags) and publishing the container image
 
 **Status:** Proposed
 **Date:** 2026-09-27
 
 ## Context
 
-- ADR-0011 でソースを Apache-2.0 で公開することを決め、公開の準備を進めている。公開後は「どの時点のものを使っているか」を利用者と開発者が同じ言葉で指せる必要がある(不具合の報告、更新の案内、ADR の「取り込み済み」の目印)。今はバージョンもタグもなく、`backend/pyproject.toml` の `0.1.0` と `frontend/package.json` の `0.0.0` は何も指していない。
-- ADR-0016 では Docker イメージをレジストリに公開せず、利用者が clone してビルドする方針にした。Decision 6 で「公開は OSS 公開の後に改めて検討する」としていた。イメージを公開すれば、サーバーに置く人は clone も Node も uv も要らなくなり、`docker run` 一行で動かせる。
-- イメージを配布物として出すには、同梱する第三者のライブラリのライセンス表記が要る(ADR-0011 Consequences、Action Item 4)。Python のホイールはライセンス文書を `dist-info` に含めたままイメージに入るが、フロントのバンドル(`frontend/dist`)にはライブラリのライセンス文書が入らない。
-- 公開用のリポジトリは新しく作る(ADR-0011 Decision 2)ので、リリースの仕組みは private リポジトリのうちに用意して試し、公開後は最初のタグを打つだけで動く状態にしておきたい。
+- ADR-0011 decided to publish the source under Apache-2.0, and preparations are under way. After publication, users and developers need to be able to say in the same words "which point in time am I using" (for bug reports, update notices, and "merged" marks in ADRs). At present there are neither versions nor tags, and `0.1.0` in `backend/pyproject.toml` and `0.0.0` in `frontend/package.json` refer to nothing.
+- ADR-0016 set the policy that the Docker image is not published to a registry, and users clone and build. Decision 6 said that "publishing will be considered again after the OSS release". If the image is published, people who run it on a server no longer need to clone or to have Node or uv, and can start it with a single `docker run`.
+- To release the image as a distributable, license notices for the bundled third-party libraries are needed (ADR-0011 Consequences, Action Item 4). Python wheels go into the image with their license documents inside `dist-info`, but the frontend bundle (`frontend/dist`) does not contain the libraries' license documents.
+- The public repository will be newly created (ADR-0011 Decision 2). So we want to prepare and try the release mechanism while still in the private repository, so that after publication it works just by pushing the first tag.
 
 ## Decision
 
-### 1. バージョンとタグ
+### 1. Versions and tags
 
-- **バージョンは SemVer。** ローカルMVPの間は `0.y.z` で、`0.y` を上げるのは利用者に見える機能の追加や互換性のない変更(設定名や DB の意味が変わるとき)、`z` は修正と小さな改善。`1.0.0` にするのは本線(Azure)に着手したときではなく、「ローカルMVPとして完成」とユーザーが判断したとき。
-- **バージョンの正は `backend/pyproject.toml` の `version` の1か所。** `frontend/package.json` の `version` は使わない(`"private": true` で npm に公開しないパッケージなので `0.0.0` のまま)。サーバーは起動時に `pyproject.toml` を読み、画面と API に出す(3章)。
-- **タグは `vX.Y.Z`**(先頭に `v`)。プレリリースは `vX.Y.Z-rc.N`。タグは main のコミットにだけ打つ。
-- **ブランチは `dev` と `main` の2本**(2026-09-27 追記)。開発は `dev` に PR で集め、リリースのときだけ `dev` → `main` の PR を入れる。`main` は常にリリース済みの状態を指し、既定ブランチも `main`(利用者が clone して手にするのはリリース済みの状態。PR の向き先は `dev` を明示する)。両方とも PR 経由のみ・CI 必須・force push 禁止をルールセットで強制し、`v*` タグは削除と上書きを禁止する。
-- **リリースの手順:** (1) `dev` で `pyproject.toml` のバージョンを上げる PR を作り、マージする。(2) `dev` → `main` の PR をマージする。(3) main で `git tag vX.Y.Z && git push origin vX.Y.Z`。(4) 以降は自動(2章)。手順は `docs/release.md` に書く。
-- **リリースノートは GitHub の自動生成**(マージされた PR の一覧)を使い、手で書かない。書きたいことがあれば、GitHub Release の本文を後から編集する。
-- CHANGELOG ファイルは作らない。変更の経緯は ADR と GitHub Release で追う。
+- **Versions follow SemVer.** While GAKEI is a local MVP, they are `0.y.z`. `0.y` goes up for added features that users can see and for incompatible changes (when the meaning of a setting name or the DB changes), and `z` for fixes and small improvements. It becomes `1.0.0` not when work on the main track (Azure) starts, but when the user judges it "complete as a local MVP".
+- **The source of truth for the version is one place, `version` in `backend/pyproject.toml`.** `version` in `frontend/package.json` is not used (it is a package with `"private": true` that is not published to npm, so it stays `0.0.0`). The server reads `pyproject.toml` at startup and shows the version on the screen and in the API (section 3).
+- **Tags are `vX.Y.Z`** (starting with `v`). Prereleases are `vX.Y.Z-rc.N`. Tags are put only on commits on main.
+- **There are two branches, `dev` and `main`** (added 2026-09-27). Development is gathered in `dev` through PRs, and a `dev` → `main` PR is made only for a release. `main` always points to a released state and is also the default branch (what users get when they clone is a released state. The PR target is set to `dev` explicitly). Rulesets enforce PR-only changes, required CI, and no force push on both, and forbid deleting or overwriting `v*` tags.
+- **Release steps:** (1) On `dev`, make a PR that raises the version in `pyproject.toml`, and merge it. (2) Merge the `dev` → `main` PR. (3) On main, `git tag vX.Y.Z && git push origin vX.Y.Z`. (4) The rest is automatic (section 2). The steps are written in `docs/release.md`.
+- **Release notes use GitHub's automatic generation** (a list of merged PRs) and are not written by hand. If there is something to add, edit the body of the GitHub Release afterward.
+- No CHANGELOG file is made. Follow the background of changes in the ADRs and GitHub Releases.
 
-### 2. リリースの自動化(GitHub Actions `release.yml`)
+### 2. Release automation (GitHub Actions `release.yml`)
 
-`v*` のタグが push されたら動く。手順は次のとおりで、途中で失敗したらそこで止まる。
+It runs when a `v*` tag is pushed. The steps are as follows, and it stops at any step that fails.
 
-1. **タグとバージョンの一致を確かめる。** `pyproject.toml` の `version` が `X.Y.Z` で、タグが `vX.Y.Z` でなければ失敗する(タグの打ち間違いと、バージョンを上げ忘れたタグを防ぐ)。プレリリース `vX.Y.Z-rc.N` は「これから出す `X.Y.Z` の候補」なので、`-` の前の `vX.Y.Z` だけを比べる(`pyproject.toml` は PEP 440 で `-rc.N` の形を書けず、候補のたびに版を書き換えたくもない)。
-2. **イメージを `linux/amd64` で作り、起動確認する。** CI の docker ジョブと同じく `FAKE_PROVIDER=1` で起動し、`/api/capabilities` と `/`(`<title>GAKEI</title>`)を確かめる。push より前に行い、壊れたイメージを公開しない。(2026-09-30 追記、Issue #43: 起動待ちはログイン不要の生存確認 `GET /api/health` で行い、その後に `/api/capabilities` と `/` を確かめる。イメージの `HEALTHCHECK` も `/api/health` を叩く。`/api/capabilities` は oidc モードではログインが要り、ヘルスチェックが 401 で unhealthy になるため)
-3. **`linux/amd64` と `linux/arm64` のマルチアーキテクチャでビルドして GHCR に push する。** イメージ名は `ghcr.io/<owner>/gakei`(`github.repository` から取る。public リポジトリでは `ghcr.io/zolgear/gakei`)。
-   - タグ: `X.Y.Z`、`X.Y`、`latest`。プレリリース(`-rc.N` など)には `X.Y.Z-rc.N` だけを付け、`X.Y` と `latest` は動かさない。
-   - OCI のラベル(`org.opencontainers.image.source` / `version` / `revision` / `licenses`)を付ける。`source` により GHCR のパッケージがリポジトリに紐づき、README がパッケージのページに出る。
-   - フロントのビルド段(Node)は `--platform=$BUILDPLATFORM` でビルド元のアーキテクチャで1回だけ動かし、成果物の `dist` を両方の実行段にコピーする(QEMU の上で `npm ci` と `vite build` を動かすと数倍遅く、結果は同じ)。
-   - `GAKEI_COMMIT`(コミットの SHA)をビルド引数で渡し、イメージの環境変数にする(3章)。
-4. **第三者ライセンス表記(4章)をイメージから取り出す。**
-5. **GitHub Release を作る。** 本文は自動生成のリリースノート。添付は第三者ライセンス表記の1ファイルだけ。タグに `-` が含まれていれば Pre-release にする。バイナリは配布しない(利用者は clone するか、イメージを pull する)。
+1. **Check that the tag and the version match.** It fails unless `version` in `pyproject.toml` is `X.Y.Z` and the tag is `vX.Y.Z` (this prevents mistyped tags and tags where the version was not raised). A prerelease `vX.Y.Z-rc.N` is "a candidate for the upcoming `X.Y.Z`", so only `vX.Y.Z` before the `-` is compared (PEP 440 does not allow the `-rc.N` form in `pyproject.toml`, and we do not want to rewrite the version for every candidate).
+2. **Build the image for `linux/amd64` and check that it starts.** As in the docker job in CI, start it with `FAKE_PROVIDER=1` and check `/api/capabilities` and `/` (`<title>GAKEI</title>`). This happens before the push, so a broken image is not published. (Added 2026-09-30, Issue #43: waiting for startup uses the liveness check `GET /api/health`, which needs no sign-in, and `/api/capabilities` and `/` are checked after that. The image's `HEALTHCHECK` also calls `/api/health`. In oidc mode `/api/capabilities` needs a sign-in, so the health check would get a 401 and become unhealthy.)
+3. **Build multi-architecture for `linux/amd64` and `linux/arm64` and push to GHCR.** The image name is `ghcr.io/<owner>/gakei` (taken from `github.repository`. In the public repository it is `ghcr.io/zolgear/gakei`).
+   - Tags: `X.Y.Z`, `X.Y`, `latest`. A prerelease (such as `-rc.N`) gets only `X.Y.Z-rc.N`, and `X.Y` and `latest` do not move.
+   - Add OCI labels (`org.opencontainers.image.source` / `version` / `revision` / `licenses`). `source` links the GHCR package to the repository, and the README appears on the package page.
+   - The frontend build stage (Node) runs only once, on the build machine's architecture with `--platform=$BUILDPLATFORM`, and the resulting `dist` is copied to both runtime stages (running `npm ci` and `vite build` on QEMU is several times slower with the same result).
+   - `GAKEI_COMMIT` (the commit SHA) is passed as a build argument and becomes an environment variable of the image (section 3).
+4. **Extract the third-party license notices (section 4) from the image.**
+5. **Create a GitHub Release.** The body is the automatically generated release notes. The only attachment is the one file of third-party license notices. If the tag contains `-`, it is marked as a Pre-release. No binaries are distributed (users clone, or pull the image).
 
-その他:
+Other points:
 
-- ワークフローの権限は `contents: write`(Release の作成)と `packages: write`(GHCR)だけ。`GITHUB_TOKEN` で足り、個人のトークンや secret は要らない。
-- GHCR のパッケージの公開範囲はリポジトリに従う。public リポジトリの Actions から push すれば自動で public になる(2026-09-27 の `v0.1.0` で確認。当初は手で切り替える想定だったが不要だった)。private リポジトリから push した場合だけ、設定画面で手で public にする(`docs/release.md`)。
-- private リポジトリのうちに `v0.1.0-rc.1` のようなプレリリースのタグで一度動かして確かめる。その際に作られたパッケージと Release は、公開リポジトリでの最初のリリースより前に削除する(名前が同じ `ghcr.io/zolgear/gakei` になり、旧リポジトリに紐づいたパッケージが残ると混乱する)。
-- CI(`ci.yml`)の docker ジョブは変えない(単一アーキテクチャのビルドと起動確認のまま)。マルチアーキテクチャのビルドは時間がかかるので、リリース時だけ行う。
+- The workflow's permissions are only `contents: write` (creating the Release) and `packages: write` (GHCR). `GITHUB_TOKEN` is enough; no personal token or secret is needed.
+- The visibility of the GHCR package follows the repository. Pushing from Actions in a public repository makes it public automatically (confirmed with `v0.1.0` on 2026-09-27. We had expected to switch it by hand, but that was not needed). Only when pushing from a private repository, make it public by hand on the settings screen (`docs/release.md`).
+- While still in the private repository, run it once with a prerelease tag such as `v0.1.0-rc.1` to check it. Delete the package and Release created at that time before the first release in the public repository (the name is the same, `ghcr.io/zolgear/gakei`, and a leftover package linked to the old repository would cause confusion).
+- The docker job in CI (`ci.yml`) does not change (still a single-architecture build and a startup check). A multi-architecture build takes time, so it is done only at release.
 
-### 2a. dev 版のイメージ(2026-10-01 追記)
+### 2a. Dev images (added 2026-10-01)
 
-リリース前の dev の状態をサーバーで試すため、dev 版のイメージも公開する(ユーザーの判断)。
+To try the pre-release state of dev on a server, dev images are published too (the user's decision).
 
-- **作ると決めたときだけ作る**(`.github/workflows/dev-image.yml`)。dev への push や PR のたびには作らない(マルチアーキテクチャのビルドに時間がかかるため)。きっかけは次の2つ。
-  - `dev-image` ブランチへの push(`git push -f origin origin/dev:dev-image`)。このブランチは作るきっかけにだけ使い、開発には使わない。push したコミットが dev に含まれていなければ失敗させる(レビューを経ていない変更を公開しない)。
-  - 手動実行(`workflow_dispatch`)。dev ブランチ以外で実行したら失敗させる。ただし `workflow_dispatch` は、ワークフローのファイルが既定ブランチ(`main`)にないと実行できない。`main` はリリースのときしか動かないので、主に push のほうを使う。
-- 手順は2章の 2・3 と同じ(`linux/amd64` で起動確認してから、`linux/amd64` と `linux/arm64` で push する)。`GAKEI_COMMIT` を渡すので、`/api/about` と設定画面の「GAKEI について」でコミットが分かる。
-- タグは `dev`(最新の dev 版。実行のたびに動く)と `dev-<コミットの SHA の先頭 7 文字>`。`latest`・`X.Y.Z`・`X.Y` は動かさず、GitHub Release も作らない。
-- パッケージは public なので、dev 版も誰でも pull できる。利用者向けの案内(README)には載せず、`docs/release.md` にだけ書く。dev 版はリリース前の状態で、起動時の `upgrade head`(ADR-0008)で DB が先に進むと、リリース版に戻すには DB のバックアップが要る。
-- 古い `dev-<SHA>` のタグは自動では消さない。増えすぎたら GHCR のパッケージの画面で消す。
+- **They are made only when we decide to make one** (`.github/workflows/dev-image.yml`). They are not made on every push to dev or every PR (because a multi-architecture build takes time). There are two triggers.
+  - A push to the `dev-image` branch (`git push -f origin origin/dev:dev-image`). This branch is used only as a trigger, not for development. If the pushed commit is not contained in dev, it fails (changes that have not been reviewed are not published).
+  - A manual run (`workflow_dispatch`). It fails if run on any branch other than dev. However, `workflow_dispatch` can be run only if the workflow file is on the default branch (`main`). `main` moves only at a release, so the push is what we mainly use.
+- The steps are the same as 2 and 3 of section 2 (check startup on `linux/amd64`, then push for `linux/amd64` and `linux/arm64`). `GAKEI_COMMIT` is passed, so `/api/about` and "About GAKEI" in the settings screen show the commit.
+- The tags are `dev` (the latest dev image. It moves on every run) and `dev-<first 7 characters of the commit SHA>`. `latest`, `X.Y.Z`, and `X.Y` do not move, and no GitHub Release is created.
+- The package is public, so anyone can pull the dev images too. They are not listed in the user-facing guidance (README), only in `docs/release.md`. A dev image is a pre-release state. If `upgrade head` at startup (ADR-0008) moves the DB ahead, going back to a released version needs a DB backup.
+- Old `dev-<SHA>` tags are not deleted automatically. If there are too many, delete them on the GHCR package screen.
 
-### 3. バージョンと第三者ライセンス表記を画面と API に出す
+### 3. Show the version and third-party license notices on the screen and in the API
 
-- **`GET /api/about`** → `{ "version": "0.1.0", "commit": "abc1234..." | null }`。`version` は `pyproject.toml` から、`commit` は環境変数 `GAKEI_COMMIT` から(未設定なら `null`。起動スクリプトで動かすときは null になる。git を呼んで補うことはしない)。他の API と同じくログインが要る(ADR-0019)。
-- **設定画面の「GAKEI について」**(ADR-0011)に、著作権表示の下にバージョン(と commit の先頭 7 文字があれば括弧で)を出し、第三者ライセンス表記へのリンクを足す。
-- **`GET /api/about/third-party-notices`** → `text/plain; charset=utf-8` の一覧(4章)。
+- **`GET /api/about`** → `{ "version": "0.1.0", "commit": "abc1234..." | null }`. `version` comes from `pyproject.toml` and `commit` from the environment variable `GAKEI_COMMIT` (`null` if not set. It is null when running with the start script. We do not call git to fill it in). Like the other APIs, it requires sign-in (ADR-0019).
+- **"About GAKEI" in the settings screen** (ADR-0011) shows the version below the copyright notice (with the first 7 characters of the commit in parentheses, if there is one), and gets a link to the third-party license notices.
+- **`GET /api/about/third-party-notices`** → the list (section 4) as `text/plain; charset=utf-8`.
 
-### 4. 第三者ライセンス表記(ADR-0011 Action Item 4)
+### 4. Third-party license notices (ADR-0011 Action Item 4)
 
-同梱する第三者のライブラリの名前、バージョン、ライセンス、URL と、ライセンス文書の本文を1つのテキストにまとめる。生成は2段に分ける。
+The name, version, license, URL, and license text of each bundled third-party library are gathered in one text. Generation has two stages.
 
-- **フロント:** `frontend/scripts/third-party-notices.mjs` を `npm run build` の最後に走らせ、`frontend/dist/third-party-notices.txt` を作る。対象は `package-lock.json` の `packages` のうち `dev: true` でないもの(ルートを除く)。ライセンス名は各パッケージの `package.json` の `license`、本文は `node_modules/<name>/` の `LICENSE*` / `LICENCE*` / `COPYING*`(無ければ「本文なし」と書く)。`dist` に入るので、起動スクリプトで動かす場合も Docker でも同じ場所(`/third-party-notices.txt`)にある。
-- **サーバー:** `app/domain/third_party.py` が、起動している Python 環境の配布物(`importlib.metadata`)から名前、バージョン、ライセンス(`License-Expression` → `License` → `Classifier: License ::` の順)、URL、`License-File` の本文を集め、フロントの `third-party-notices.txt` を末尾に連結する。開発用の依存(pytest、ruff など)は Docker イメージには入らないが、起動スクリプトで動かす環境には入る。一覧に載っても害はないので、除外の仕組みは作らない。
-- **配布物への添付:** `python -m app.tools.third_party_notices <出力パス>`(`-` で標準出力)で同じ内容を書き出す。リリースのワークフローは、作ったイメージでこれを実行して `THIRD_PARTY_NOTICES.txt` を取り出し、GitHub Release に添付する。イメージの中では API(3章)で読める。
-- GAKEI 自身の LICENSE と NOTICE はイメージの `/app/` にコピーする。
+- **Frontend:** `frontend/scripts/third-party-notices.mjs` runs at the end of `npm run build` and creates `frontend/dist/third-party-notices.txt`. It covers the entries in `packages` of `package-lock.json` that are not `dev: true` (excluding the root). The license name is `license` in each package's `package.json`, and the text is `LICENSE*` / `LICENCE*` / `COPYING*` in `node_modules/<name>/` (if there is none, it says "no text"). Because it goes into `dist`, it is at the same place (`/third-party-notices.txt`) with the start script and with Docker.
+- **Server:** `app/domain/third_party.py` collects the name, version, license (in the order `License-Expression` → `License` → `Classifier: License ::`), URL, and the text of `License-File` from the distributions in the running Python environment (`importlib.metadata`), and appends the frontend's `third-party-notices.txt` at the end. Development dependencies (pytest, ruff, and so on) are not in the Docker image but are in the environment run with the start script. Listing them does no harm, so no exclusion mechanism is made.
+- **Attaching to distributables:** `python -m app.tools.third_party_notices <output path>` (`-` for standard output) writes out the same content. The release workflow runs this in the image it built, extracts `THIRD_PARTY_NOTICES.txt`, and attaches it to the GitHub Release. Inside the image it can be read through the API (section 3).
+- GAKEI's own LICENSE and NOTICE are copied to `/app/` in the image.
 
-### 5. `compose.yaml` と README
+### 5. `compose.yaml` and the README
 
-- **`compose.yaml` は変えない**(clone してビルドする人向けのまま)。`image:` を GHCR の名前にすると、`--build` で作ったローカルのイメージが公開イメージと同じ名前になり、`pull` と `up --build` の使い分けで混乱する。
-- README の Docker の節に、**clone せずに公開イメージで起動する例**(`docker run` と、その compose 相当)を先に置き、clone してビルドする手順を「自分で変更を加えたい場合」として後ろに回す。更新は `docker compose pull && docker compose up -d`(公開イメージ)または `git pull && docker compose up -d --build`(自前ビルド)。
-- README にバージョンとリリースの見つけ方(GitHub の Releases、設定画面の「GAKEI について」)を1行足す。
+- **`compose.yaml` does not change** (it stays for people who clone and build). If `image:` were the GHCR name, a local image built with `--build` would have the same name as the published image, and it would be confusing when to use `pull` and when `up --build`.
+- In the Docker section of the README, put **an example of starting from the published image without cloning** (`docker run` and its Compose equivalent) first, and move the clone-and-build steps later as "if you want to make your own changes". To update, use `docker compose pull && docker compose up -d` (published image) or `git pull && docker compose up -d --build` (your own build).
+- Add one line to the README on where to find versions and releases (GitHub Releases, and "About GAKEI" in the settings screen).
 
 ## Options Considered
 
-| バージョンの正 | 評価 |
+| Source of truth for the version | Assessment |
 |---|---|
-| A: `backend/pyproject.toml` の1か所(採用) | 変更は1か所。Python 側は `tomllib` で読むだけ。フロントは API から受け取る |
-| B: `pyproject.toml` と `package.json` の両方を同期 | 2か所を揃えるテストが要る。`package.json` の版は誰も使わない |
-| C: タグから導出(ビルド時に埋め込む) | 起動スクリプトで動かす場合はタグがローカルに無いことがある(zip でダウンロードした場合など)。ファイルに書いてあるほうが確実 |
+| A: One place, `backend/pyproject.toml` (adopted) | One place to change. Python just reads it with `tomllib`. The frontend receives it from the API |
+| B: Keep `pyproject.toml` and `package.json` in sync | Needs a test that the two match. Nobody uses the version in `package.json` |
+| C: Derive it from the tag (embed at build time) | When running with the start script, the tag may not exist locally (for example, when downloaded as a zip). Having it written in a file is more reliable |
 
-| 第三者ライセンス表記の作り方 | 評価 |
+| How to make the third-party license notices | Assessment |
 |---|---|
-| A: ビルド時に生成し、API で配信、Release に添付(採用) | 依存の変更に自動で追随する。`license-checker` などの追加ツールは要らない(`package-lock.json` と `importlib.metadata` で足りる) |
-| B: 手で書いた一覧をリポジトリに置く | 依存を足したときに更新を忘れる。ADR-0011 で一度作って捨てた経緯(2026-09-25)と同じ問題 |
-| C: 何もしない(Python の dist-info だけ) | フロントのバンドルの表記が無く、Apache-2.0 / MIT の条件を満たさない |
+| A: Generate at build time, serve through the API, attach to the Release (adopted) | Follows dependency changes automatically. No extra tool such as `license-checker` is needed (`package-lock.json` and `importlib.metadata` are enough) |
+| B: Keep a handwritten list in the repository | It gets forgotten when a dependency is added. The same problem as the list that ADR-0011 made once and threw away (2026-09-25) |
+| C: Do nothing (only Python's dist-info) | No notices for the frontend bundle, so the conditions of Apache-2.0 / MIT are not met |
 
-| `compose.yaml` の `image:` | 評価 |
+| `image:` in `compose.yaml` | Assessment |
 |---|---|
-| A: ローカルビルドの名前のまま(採用) | 既存の手順が変わらない。公開イメージは README の `docker run` / compose 例で案内する |
-| B: GHCR の名前にして `build:` も残す | `up -d` はイメージが無ければビルドし、あれば使うので、どちらが動いているか分かりにくい |
+| A: Keep the name of the local build (adopted) | The existing steps do not change. The published image is covered by the `docker run` / Compose examples in the README |
+| B: Use the GHCR name and keep `build:` too | `up -d` builds if there is no image and uses it if there is one, so it is hard to tell which one is running |
 
 ## Trade-off Analysis
 
-- 公開イメージにより導入は楽になるが、リリースのたびに ~10 分のビルド(arm64 の Python 依存は QEMU 上で `uv sync` が動く。ホイールがあるので実行はほぼコピーだけ)が走る。頻度はタグの数だけなので受け入れる。
-- `latest` を動かす運用は、`docker compose pull` で予告なく新しい版に上がることを意味する。ローカルMVPは起動時に DB を自動で `upgrade head` する(ADR-0008)ので、上がった先で戻すには DB のバックアップが要る。README のバックアップの案内に「更新の前に」と添える。
-- 第三者ライセンス表記は自動生成なので、`package.json` に `license` が無いパッケージや、ライセンス文書を同梱しないパッケージは「不明」「本文なし」と出る。それ自体を隠さず、生成物を見て気になれば個別に対応する。
+- A published image makes setup easier, but every release runs a build of ~10 minutes (for the arm64 Python dependencies, `uv sync` runs on QEMU. Wheels are available, so it is almost entirely copying). This happens only as often as we tag, so we accept it.
+- Moving `latest` means that `docker compose pull` can move to a new version without notice. The local MVP automatically runs `upgrade head` on the DB at startup (ADR-0008), so going back after moving up needs a DB backup. Add "before updating" to the backup guidance in the README.
+- The third-party license notices are generated automatically, so packages without `license` in `package.json`, or that do not bundle a license document, appear as "unknown" or "no text". We do not hide this. We look at the output and deal with individual cases if something stands out.
 
 ## Consequences
 
-- 利用者は `ghcr.io/zolgear/gakei:latest`(または `0.y`)を pull するだけでサーバーに置ける。
-- ADR-0016 Decision 6(イメージを公開しない)はこの ADR で置き換える。ADR-0011 Action Item 4(第三者のライセンス表記)は 4章で満たす。
-- 依存が増えたときに何もしなくても表記に載る。
-- `docs/release.md` にリリースの手順(バージョンを上げる PR → タグ → 確認 → 失敗したときの対処、GHCR を public にする手順、private での予行演習)を置く。
-- 開発者向けの環境(`run.sh`)でも設定画面にバージョンが出るので、不具合の報告に版を書いてもらえる。
-- (2026-09-30 追記、Issue #43)イメージの `HEALTHCHECK` と CI の起動待ちは `GET /api/health`(ログイン不要。`{"status":"ok"}` だけを返す)を使う。`AUTH_MODE=oidc` でもコンテナが healthy になる。
+- Users can put it on a server just by pulling `ghcr.io/zolgear/gakei:latest` (or `0.y`).
+- ADR-0016 Decision 6 (not publishing the image) is replaced by this ADR. ADR-0011 Action Item 4 (third-party license notices) is met by section 4.
+- When dependencies are added, they appear in the notices without any extra work.
+- `docs/release.md` holds the release steps (the PR that raises the version → tag → checks → what to do on failure, how to make GHCR public, and the rehearsal in the private repository).
+- The version appears in the settings screen in developer environments (`run.sh`) too, so people can include it in bug reports.
+- (Added 2026-09-30, Issue #43) The image's `HEALTHCHECK` and the wait for startup in CI use `GET /api/health` (no sign-in needed. Returns only `{"status":"ok"}`). The container becomes healthy even with `AUTH_MODE=oidc`.
 
 ## Action Items
 
-1. [x] `GET /api/about`、`GET /api/about/third-party-notices`、`app/version.py`、`app/domain/third_party.py`、`app.tools.third_party_notices`
-2. [x] `frontend/scripts/third-party-notices.mjs` と `npm run build` への組み込み、「GAKEI について」にバージョンと表記へのリンク
-3. [x] `Dockerfile`(`$BUILDPLATFORM`、`GAKEI_COMMIT`、LICENSE / NOTICE のコピー、OCI ラベル)、`.github/workflows/release.yml`
-4. [x] `docs/release.md`、README(日英)の Docker の節、`docs/configuration.md`(`GAKEI_COMMIT` は利用者が設定するものではないので載せない)、CLAUDE.md、ADR-0016 / ADR-0011 への追記
-5. [x] private リポジトリで `v0.1.0-rc.1` を打ってワークフローを一度動かし、パッケージと Release を消す(2026-09-27。同日に public で `v0.1.0` をリリース)
-6. [x] dev 版のイメージ(2a 章。`dev-image.yml`、`docs/release.md`。2026-10-01)
+1. [x] `GET /api/about`, `GET /api/about/third-party-notices`, `app/version.py`, `app/domain/third_party.py`, `app.tools.third_party_notices`
+2. [x] `frontend/scripts/third-party-notices.mjs` and adding it to `npm run build`, and the version and a link to the notices in "About GAKEI"
+3. [x] `Dockerfile` (`$BUILDPLATFORM`, `GAKEI_COMMIT`, copying LICENSE / NOTICE, OCI labels), `.github/workflows/release.yml`
+4. [x] `docs/release.md`, the Docker section of the README (Japanese and English), `docs/configuration.md` (`GAKEI_COMMIT` is not something users set, so it is not listed), CLAUDE.md, and additions to ADR-0016 / ADR-0011
+5. [x] Push `v0.1.0-rc.1` in the private repository to run the workflow once, then delete the package and Release (2026-09-27. `v0.1.0` was released publicly on the same day)
+6. [x] Dev images (section 2a. `dev-image.yml`, `docs/release.md`. 2026-10-01)

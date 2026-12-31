@@ -1,278 +1,278 @@
-# ADR-0038: Stable Diffusion WebUI(A1111 互換の API)をプロバイダーに加える
+# ADR-0038: Add Stable Diffusion WebUI (A1111-compatible API) as a provider
 
 **Status:** Proposed
 **Date:** 2026-10-10
 
 ## Context
 
-ローカル版(ADR-0012)の利用者には、ComfyUI(ADR-0013)ではなく、Stable Diffusion WebUI の系統(AUTOMATIC1111、Forge、reForge、SD.Next など)を使っている人も多い。これらは起動時に `--api` を付けると、共通の HTTP API(`/sdapi/v1/*`。以下「A1111 互換の API」)を出す。Draw Things や KoboldCpp なども、この API の一部を真似ている。
+Many users of the local version (ADR-0012) use the Stable Diffusion WebUI family (AUTOMATIC1111, Forge, reForge, SD.Next, and so on) rather than ComfyUI (ADR-0013). When started with `--api`, these expose a common HTTP API (`/sdapi/v1/*`, "the A1111-compatible API" below). Draw Things, KoboldCpp, and others also imitate part of this API.
 
-GAKEI から A1111 互換の API を呼べれば、ComfyUI と同じように、OpenAI の画像 API とローカルのモデルの実行を、同じ履歴、同じ系列グラフ、同じビューアで扱える。ComfyUI と違って、ワークフローを登録しなくても、チェックポイントを選んでプロンプトを入れるだけで使える。
+If GAKEI could call the A1111-compatible API, then, as with ComfyUI, runs on OpenAI's image API and on local models could be handled in the same history, the same lineage graph, and the same viewer. Unlike ComfyUI, it can be used without registering a workflow, just by choosing a checkpoint and entering a prompt.
 
-一方で、ADR-0001 は「ComfyUI 以外の他プロバイダー対応」を非ゴール(Phase 3)にしており、ADR-0013 の「作らないもの」にも「ComfyUI 以外のプロバイダー」がある。この ADR はその2つを改める。
+However, ADR-0001 makes "support for providers other than ComfyUI" a non-goal (Phase 3), and "Not included" in ADR-0013 also has "providers other than ComfyUI". This ADR changes both.
 
-A1111 互換の API で使うもの(2026-10-10 時点。実装時に Forge と A1111 のソースで確かめ直す):
+What is used from the A1111-compatible API (as of 2026-10-10; to be checked again in the Forge and A1111 source during implementation):
 
-- `POST /sdapi/v1/txt2img`、`POST /sdapi/v1/img2img`。本文は JSON で、入力画像とマスクは base64。応答は `images`(base64 の配列)と `info`(JSON 文字列。`seed`、`all_seeds`、`infotext` など)。
-- `GET /sdapi/v1/progress`(`progress`、`eta_relative`、`state`、`current_image`(途中経過の画像、base64))。これは WebUI で今動いているもの(誰が始めたかを問わない)の進み具合を返す。
-- 本文の `force_task_id` で実行に ID を付けると、`POST /internal/progress`(`id_task`、`live_preview`)で、その実行だけの進み具合(`active`、`queued`、`completed`、`progress`、`live_preview`)を取れる。`/internal/*` は WebUI の画面が使う内部の API で、`/sdapi/v1/*` ほど安定していない。`--api-auth` は `/internal/*` には掛からない(Forge で確認)。GAKEI は、同じ資格情報をどちらにも付けて送る。
-- `GET /sdapi/v1/sd-models`、`/samplers`、`/schedulers`、`/options`。Forge には `/sdapi/v1/sd-vae` が無く、VAE やテキストエンコーダーは `/sdapi/v1/sd-modules` と設定の `forge_additional_modules` で扱う。
-- `override_settings.sd_model_checkpoint` に一覧に無い名前を渡しても、エラーにならず、WebUI で今読み込まれているチェックポイントで描く(Forge で確認。応答は 200)。何で描いたかは `info` の `sd_model_name` で分かる。
-- チェックポイントを切り替えても、VAE(Forge の `forge_additional_modules`、A1111 の `sd_vae`)は WebUI の設定のまま残る。SDXL 用の VAE を選んだ WebUI で SD1.5 のチェックポイントに切り替えると、画像が崩れる(Forge で確認)。`override_settings` で VAE も1回だけ変えられ、`override_settings_restore_afterwards` で元に戻る。
-- 本文の `save_images` の既定は false で、API からの実行は WebUI の出力フォルダーに保存されない。Forge は Flux 用の `distilled_cfg_scale` も受け付ける(A1111 には無い)。
-- `override_settings`(`sd_model_checkpoint` などをその1回だけ変える)と `override_settings_restore_afterwards`。
-- img2img のマスクは **白が描き直す範囲**(`inpainting_mask_invert = 0` のとき)。GAKEI の規約(alpha = 0 が編集範囲。OpenAI の Edit と同じ)とは逆である。
-- 出力の PNG には、WebUI が生成の設定を `parameters` のテキストとして埋め込む。GAKEI はこれを ADR-0018 で既に読める。
-- `--api` を付けずに起動すると、`/sdapi/v1/*` は 404 になる(拡張機能が足したルートだけが残ることがある)。`--api-auth user:pass` を付けると、API に Basic 認証が掛かる。
+- `POST /sdapi/v1/txt2img` and `POST /sdapi/v1/img2img`. The body is JSON, with input images and masks in base64. The response has `images` (an array of base64) and `info` (a JSON string with `seed`, `all_seeds`, `infotext`, and so on).
+- `GET /sdapi/v1/progress` (`progress`, `eta_relative`, `state`, and `current_image` (the image in progress, base64)). It returns the progress of whatever is running in the WebUI now, no matter who started it.
+- If the execution is given an ID with `force_task_id` in the body, `POST /internal/progress` (`id_task`, `live_preview`) returns the progress of that execution only (`active`, `queued`, `completed`, `progress`, `live_preview`). `/internal/*` is the internal API used by the WebUI's own pages and is not as stable as `/sdapi/v1/*`. `--api-auth` does not apply to `/internal/*` (confirmed on Forge). GAKEI sends the same credentials to both.
+- `GET /sdapi/v1/sd-models`, `/samplers`, `/schedulers`, `/options`. Forge has no `/sdapi/v1/sd-vae`; it handles VAEs and text encoders with `/sdapi/v1/sd-modules` and the `forge_additional_modules` setting.
+- Passing a name that is not in the list to `override_settings.sd_model_checkpoint` does not cause an error; the image is drawn with the checkpoint currently loaded in the WebUI (confirmed on Forge; the response is 200). What it was drawn with can be seen in `sd_model_name` in `info`.
+- Switching the checkpoint leaves the VAE (`forge_additional_modules` on Forge, `sd_vae` on A1111) as set in the WebUI. On a WebUI with an SDXL VAE selected, switching to an SD1.5 checkpoint gives broken images (confirmed on Forge). The VAE can also be changed for one execution with `override_settings`, and `override_settings_restore_afterwards` puts it back.
+- `save_images` in the body defaults to false, and executions from the API are not saved in the WebUI's output folder. Forge also accepts `distilled_cfg_scale` for Flux (A1111 does not have it).
+- `override_settings` (changes `sd_model_checkpoint` and others for that one execution) and `override_settings_restore_afterwards`.
+- In the img2img mask, **white is the area to redraw** (when `inpainting_mask_invert = 0`). This is the opposite of GAKEI's convention (alpha = 0 is the area to edit, the same as OpenAI's Edit).
+- The WebUI embeds the generation settings in output PNGs as the `parameters` text. GAKEI can already read this through ADR-0018.
+- If it is started without `--api`, `/sdapi/v1/*` returns 404 (sometimes only routes added by extensions remain). With `--api-auth user:pass`, the API requires Basic authentication.
 
 ## Decision
 
-### 1. 範囲
+### 1. Scope
 
-- 対象は **A1111 互換の API を出す WebUI 1台** だけにする。プロバイダーの ID は `sdwebui`、表示名は「SD WebUI」。主な確認の対象は Forge と AUTOMATIC1111 で、それ以外の実装は「互換の範囲で動けば使える」扱いにする(個別の対応はしない)。
-- InvokeAI、Fooocus、SwarmUI など、API の形が違うものは対象にしない。
-- **既定は無効。** 利用者が管理者設定から接続先を入れて有効にする(6章)。ComfyUI、OpenAI と同時に有効にでき、Run ごとに選ぶ(ADR-0013 2章をそのまま使う)。系列はプロバイダーをまたいでつながる。
-- 利用者向けには、ComfyUI と同じく **実験的な機能** と表示する。
-- 操作は2つ。
-  - **Generate:** `txt2img`。
-  - **Edit:** `img2img`。入力画像は1枚、マスクは任意で1枚。
+- The only target is **one WebUI that exposes the A1111-compatible API**. The provider ID is `sdwebui` and the display name is "SD WebUI". The main targets for checking are Forge and AUTOMATIC1111; other implementations are treated as "usable if they work within the compatible range" (there is no individual support).
+- Tools with a different API, such as InvokeAI, Fooocus, and SwarmUI, are not covered.
+- **Disabled by default.** It is enabled by entering the endpoint in the admin settings (section 6). It can be enabled at the same time as ComfyUI and OpenAI, and is chosen per Run (ADR-0013 section 2 is used as is). Lineage connects across providers.
+- For users, it is shown as an **experimental feature**, the same as ComfyUI.
+- There are two operations.
+  - **Generate:** `txt2img`.
+  - **Edit:** `img2img`. One input image and an optional single mask.
 
-### 2. モデルとパラメーター
+### 2. Models and parameters
 
-- **モデル = チェックポイント。** `GET /sdapi/v1/sd-models` の一覧を、capabilities のモデルとして見せる。実行のときは `override_settings.sd_model_checkpoint` で指定し、`override_settings_restore_afterwards = true` を付ける。WebUI の画面を直接使っている人の選択を、GAKEI の実行で変えたままにしないため。
-  - **VAE はパラメーター `vae` で毎回指定する。** 選択肢は「チェックポイントに内蔵のもの」(既定)と、接続先の VAE の一覧(Forge は `/sdapi/v1/sd-modules`、A1111 は `/sdapi/v1/sd-vae`)。WebUI の設定のままにはしない。チェックポイントの種類(SD1.5 と SDXL など)と合わない VAE が残っていると、画像が崩れるため。送り方は接続先に合わせる(`/options` に `forge_additional_modules` があれば Forge として `forge_additional_modules`、無ければ `sd_vae`)。
-  - チェックポイントは、capabilities の一覧に無い名前を 422 で断る。実行の後、`info.sd_model_name` が指定と違えば、画像を取り込まずに `failed` + `sdwebuiModelMismatch` にする。WebUI は知らない名前を黙って無視し、別のチェックポイントで描くため。
-  - Flux など、テキストエンコーダーを別に読み込むチェックポイントは、VAE だけの指定では足りないので、この ADR では対象にしない(動くかは WebUI の設定次第)。
-  - チェックポイントの切り替えには数十秒かかることがある。同じチェックポイントの実行が続くときは切り替えが起きない(WebUI 側の動き)。GAKEI は並べ替えなどの工夫をしない。
-  - 一覧は接続先から取るので、接続できないときはモデルの選択肢を出さない(プロバイダーごと選べなくする)。一覧は短い時間だけキャッシュし、設定画面に「一覧を読み直す」を置く。
-- パラメーターは **GAKEI が固定で定義する**(ComfyUI のような登録はしない)。
-  - 共通: `negative_prompt`、`sampler_name`、`scheduler`、`steps`、`cfg_scale`、`seed`(ADR-0013 8章と同じ seed の欄)、`width` / `height`、`batch_size`(GAKEI の枚数 `n`)。
-  - Edit だけ: `denoising_strength`、`resize_mode`。マスクがあるときは `mask_blur`、`inpainting_fill`、`inpaint_full_res`、`inpaint_full_res_padding`。マスクの無い Run でこれらを指定したら、黙って捨てずに 422 にする(capabilities では `mask_only` の印を付け、フォームはマスクが無い間は無効にする)。
-  - Edit でサイズを指定しなければ、入力画像の寸法を、縦横比を保って長辺 2048px に収め、8 の倍数に切り捨てて使う。
-  - `sampler_name` と `scheduler` の選択肢は接続先から補う。取れなければ自由入力にはせず、項目を出さない(WebUI の既定に任せる)。
-  - サイズは 8 の倍数、上限は長辺 2048px にする(大きいサイズは WebUI 側で VRAM が足りなくなりやすいため。ADR-0004 の 3840px とは別)。WebUI は 8 の倍数でない寸法を受け付けるが、内部で 8 の倍数に切り捨てて描く(Forge で確認。803×601 を送ると 800×600 の画像になり、infotext には 803x601 と残る)。そのため GAKEI は **8 の倍数に切り捨ててから送る**(2026-10-10 改訂。いったん「そのまま送る」としたが、送った値・Run の記録・画像の寸法を一致させるため、ユーザーの判断で API の動きに合わせた)。フォームの入力、9章の読み込み、Edit の自動サイズのいずれも切り捨てる。サーバーは 8 の倍数でないサイズを 422 にする。
-  - **バッチ回数:** パラメーター `n_iter`(1〜16、既定 1)を足す(2026-10-10 追記)。WebUI は `batch_size`(GAKEI の枚数 `n`)枚を1回として、それを `n_iter` 回くり返す。1つの Run の出力は最大 `n × n_iter` 枚で、上限は 64 枚(超える組み合わせは 422)。seed は WebUI が1枚ごとに足していく(`all_seeds`)。フォームでは枚数の隣に置き、合計の枚数を示す。Dynamic Prompts の組み合わせ生成のときは、WebUI がバッチ回数を使わない(7章)ので、枚数と同じく無効にする。1回の実行の待ち時間の上限(6章)は変えない。
-  - **Clip skip:** パラメーター `clip_skip`(1〜12、既定 1)を `override_settings.CLIP_stop_at_last_layers` で毎回送る(2026-10-10 追記)。VAE と同じく、WebUI の設定に任せると Run の記録と実際が食い違うため。
-- `save_images` は false のまま送る。原本は GAKEI が持つ(ADR-0004)。
-- **送らないもの:** `distilled_cfg_scale`(Forge だけの項目)、7章で対応を決めた拡張機能以外の `alwayson_scripts`(ControlNet などの拡張)、refiner、`script_name`(hires fix は10章で対応する)。LoRA は、プロンプトに `<lora:名前:重み>` と書けば、そのまま WebUI に届く(GAKEI は解釈も管理もしない。ADR-0001 の非ゴール「LoRA 管理」は変えない)。
+- **Model = checkpoint.** The list from `GET /sdapi/v1/sd-models` is presented as the models in capabilities. At execution, it is specified with `override_settings.sd_model_checkpoint`, together with `override_settings_restore_afterwards = true`, so that a GAKEI run does not permanently change the selection of someone using the WebUI's own screen.
+  - **The VAE is specified every time with the parameter `vae`.** The choices are "Built into the checkpoint" (the default) and the list of VAEs on the server (`/sdapi/v1/sd-modules` on Forge, `/sdapi/v1/sd-vae` on A1111). It is not left to the WebUI's setting, because a leftover VAE that does not match the type of checkpoint (SD1.5, SDXL, and so on) gives broken images. How it is sent depends on the server (if `/options` has `forge_additional_modules`, treat it as Forge and use `forge_additional_modules`; otherwise use `sd_vae`).
+  - A checkpoint name that is not in the capabilities list is rejected with 422. After execution, if `info.sd_model_name` differs from what was specified, the image is not ingested and the Run becomes `failed` + `sdwebuiModelMismatch`. This is because the WebUI silently ignores unknown names and draws with a different checkpoint.
+  - Checkpoints that load a text encoder separately, such as Flux, need more than a VAE, so they are not covered by this ADR (whether they work depends on the WebUI's settings).
+  - Switching checkpoints can take tens of seconds. No switch happens while consecutive executions use the same checkpoint (this is the WebUI's behavior). GAKEI does nothing special such as reordering.
+  - The list comes from the server, so when it cannot be reached, no model choices are shown (the whole provider becomes unavailable for selection). The list is cached only briefly, and the settings page has "Reload lists".
+- The parameters are **a fixed definition in GAKEI** (there is no registration as with ComfyUI).
+  - Common: `negative_prompt`, `sampler_name`, `scheduler`, `steps`, `cfg_scale`, `seed` (the same seed field as in ADR-0013 section 8), `width` / `height`, `batch_size` (GAKEI's count `n`).
+  - Edit only: `denoising_strength`, `resize_mode`. With a mask: `mask_blur`, `inpainting_fill`, `inpaint_full_res`, `inpaint_full_res_padding`. If these are specified for a Run without a mask, return 422 instead of silently dropping them (in capabilities they are marked `mask_only`, and the form disables them while there is no mask).
+  - If no size is specified for Edit, use the dimensions of the input image, fitted within a long edge of 2048px with the aspect ratio kept, and rounded down to multiples of 8.
+  - The choices for `sampler_name` and `scheduler` come from the server. If they cannot be fetched, the fields are not turned into free text but hidden (left to the WebUI's defaults).
+  - Sizes are multiples of 8 with a long edge of up to 2048px (large sizes easily run out of VRAM on the WebUI side; this is separate from the 3840px of ADR-0004). The WebUI accepts dimensions that are not multiples of 8, but internally rounds them down to multiples of 8 when drawing (confirmed on Forge: sending 803×601 gives an 800×600 image, while the infotext says 803x601). So GAKEI **rounds down to multiples of 8 before sending** (amended 2026-10-10; it was once decided to "send as is", but at the user's decision this was aligned with how the API behaves, so that the sent value, the Run record, and the image dimensions match). Values entered in the form, values loaded by section 9, and the automatic size for Edit are all rounded down. The server returns 422 for sizes that are not multiples of 8.
+  - **Batch count:** add the parameter `n_iter` (1 to 16, default 1) (added 2026-10-10). The WebUI treats `batch_size` images (GAKEI's count `n`) as one batch and repeats it `n_iter` times. One Run outputs at most `n × n_iter` images, up to a limit of 64 (combinations above that return 422). The WebUI increments the seed for each image (`all_seeds`). In the form it is next to the count, with the total number of images shown. For combinatorial generation with Dynamic Prompts, the WebUI does not use the batch count (section 7), so it is disabled, like the count. The time limit for one execution (section 6) does not change.
+  - **Clip skip:** send the parameter `clip_skip` (1 to 12, default 1) every time as `override_settings.CLIP_stop_at_last_layers` (added 2026-10-10). As with the VAE, leaving it to the WebUI's settings would make the Run record differ from what actually happened.
+- `save_images` is sent as false. GAKEI holds the originals (ADR-0004).
+- **Not sent:** `distilled_cfg_scale` (a Forge-only item), `alwayson_scripts` other than the extensions whose support is decided in section 7 (extensions such as ControlNet), refiner, and `script_name` (hires fix is supported in section 10). LoRAs written in the prompt as `<lora:name:weight>` reach the WebUI as they are (GAKEI neither interprets nor manages them; the non-goal "LoRA management" of ADR-0001 does not change).
 
-### 3. Run の記録(`run.params`)
+### 3. The Run record (`run.params`)
 
-ADR-0003 のルール4(`params` には API に送った値をそのまま保存する)を守るため、ComfyUI と同じく **Run を作る時点で送る本文を確定し、`run.params` に保存する。**
+To keep rule 4 of ADR-0003 (`params` stores the values sent to the API as they are), as with ComfyUI, **the body to send is finalized when the Run is created and stored in `run.params`.**
 
-- 利用者が指定した値に加えて、サーバーが次の値を付け足す。
-  - `sdwebui_seed`: 指定がなければサーバーが決める(2^32 未満。WebUI の seed の範囲)。`-1`(WebUI 側で乱数)は送らない。記録と実際が食い違うため。
-  - `sdwebui_task_id`: `force_task_id` に送る ID(`gakei-` + 新しい UUID。`finalize_params` の時点では Run の ID がまだ無いため)。
-  - `sdwebui_request`: 送る本文そのもの。ただし `init_images` と `mask` は base64 を入れず、`{"asset_sha256": ...}` に置き換える。入力画像は `run_input` に記録されているので、実行時にそこから組み立てる。
-- `sdwebui_` で始まる項目はサーバーだけが書く。クライアントから送られたら 422 にする。
-- 応答の `info` から `all_seeds` と `infotext`(1枚目)を `usage` に入れる。`provider_request_id` には `sdwebui_task_id` を入れる。料金は表示しない。
-- 保存先のフォルダー(ADR-0026)は `assets/sdwebui/{チェックポイント名}/...`。チェックポイント名は、フォルダー名に使えない文字を置き換え、拡張子とハッシュの表記(`[abcd1234]`)を除く。
+- In addition to the values the user specified, the server adds the following.
+  - `sdwebui_seed`: chosen by the server if not specified (below 2^32, the range of WebUI seeds). `-1` (random on the WebUI side) is not sent, because the record would differ from what actually happened.
+  - `sdwebui_task_id`: the ID to send as `force_task_id` (`gakei-` + a new UUID, because the Run has no ID yet at the time of `finalize_params`).
+  - `sdwebui_request`: the exact body to send. However, `init_images` and `mask` do not hold base64 and are replaced with `{"asset_sha256": ...}`. The input images are recorded in `run_input`, so they are assembled from there at execution.
+- Only the server writes items starting with `sdwebui_`. If a client sends one, return 422.
+- `all_seeds` and `infotext` (of the first image) from `info` in the response go into `usage`. `provider_request_id` holds `sdwebui_task_id`. No cost is shown.
+- The storage folder (ADR-0026) is `assets/sdwebui/{checkpoint name}/...`. In the checkpoint name, characters that cannot be used in folder names are replaced, and the extension and the hash notation (`[abcd1234]`) are removed.
 
-### 4. 実行
+### 4. Execution
 
-- プロバイダーごとの実行レーン(ADR-0013 5章)に乗せ、同じプロバイダーの中では直列に実行する。
-- `txt2img` / `img2img` は応答まで返らない長い要求になる。その間、`POST /internal/progress` に `sdwebui_task_id` を渡して 1 秒に 1 回問い合わせ、`progress` を SSE の `progress` イベントで流す。`live_preview` があれば、既存の途中経過画像の仕組みで流す(0.5 秒に 1 回まで。Asset にしない。ADR-0005)。WebUI の中で順番を待っている間(`queued`)は、待機中と示す。
-  - `/internal/progress` が使えない実装(404 など)では、`GET /sdapi/v1/progress` に切り替える。こちらは WebUI を直接使っている人の進み具合が混ざることがあるので、目安として扱う。
-  - 進捗は表示のためだけに使い、Run の結果には使わない。
-- **マスクは送るときだけ変換する。** GAKEI のマスク(alpha = 0 が編集範囲)から、白が編集範囲の白黒 PNG を作って送る。Asset の原本は変えない(ADR-0004)。
-- 出力は `images` の順に Asset にする(`output_index`)。WebUI が応答に足すことがある補助の画像は取り込まない。先頭のグリッドは `info.index_of_first_image` で飛ばし(`return_grid` が有効な WebUI は先頭にグリッドを足す)、残りは `batch_size` を超える分を捨てる。
-- **キャンセルは待機中(`queued`)の Run だけ。** `POST /sdapi/v1/interrupt` は、誰が始めたかに関係なく WebUI の実行中のものを止めるので使わない(ADR-0013 5章と同じ理由)。
-- 再起動で中断した Run は `failed` + `interrupted`(ADR-0008)。起動時に、有効でないプロバイダーの `queued` の Run は `failed` + `providerUnavailable`(ADR-0013 と同じ)。
+- It runs on the per-provider execution lane (ADR-0013 section 5), serially within the same provider.
+- `txt2img` / `img2img` are long requests that do not return until the response is ready. Meanwhile, query `POST /internal/progress` with `sdwebui_task_id` once a second and send `progress` as SSE `progress` events. If there is a `live_preview`, send it through the existing mechanism for partial images (at most once every 0.5 seconds; it does not become an Asset; ADR-0005). While waiting for its turn inside the WebUI (`queued`), show it as waiting.
+  - On implementations where `/internal/progress` is not available (404 and so on), switch to `GET /sdapi/v1/progress`. This can include the progress of someone using the WebUI directly, so treat it as approximate.
+  - Progress is used only for display, not for the result of the Run.
+- **The mask is converted only when sending.** From GAKEI's mask (alpha = 0 is the area to edit), make and send a black-and-white PNG in which white is the area to edit. The original of the Asset does not change (ADR-0004).
+- Outputs become Assets in the order of `images` (`output_index`). Auxiliary images that the WebUI may add to the response are not ingested. The grid at the beginning is skipped with `info.index_of_first_image` (a WebUI with `return_grid` enabled puts a grid first), and of the rest, anything beyond `batch_size` is discarded.
+- **Only waiting (`queued`) Runs can be canceled.** `POST /sdapi/v1/interrupt` stops whatever is running in the WebUI, no matter who started it, so it is not used (the same reason as ADR-0013 section 5).
+- Runs interrupted by a restart become `failed` + `interrupted` (ADR-0008). At startup, `queued` Runs of providers that are not enabled become `failed` + `providerUnavailable` (the same as ADR-0013).
 
-### 5. 接続できないとき、失敗したとき
+### 5. When it cannot connect, and when it fails
 
-- 接続できないときは、**Run を作らずに 409 を返す**(ADR-0013 6章と同じ)。確認は `GET /sdapi/v1/options` を短いタイムアウトで行い、結果を数秒キャッシュする。
-- `GET /api/capabilities` は、接続の確認とチェックポイントなどの一覧の取得を待たない(2026-10-11 追記。ADR-0013 6章と同じ)。手元にある値を返し、古いか無ければ裏で取り直す(確認と一覧それぞれ同時に1つだけ)。一度も取れていないときは、短い間(0.2 秒)だけ待ち、それでも済まなければモデルを空にして `available: false` と `checking: true` で返す(フロントは選んでいたモデルを既定に戻さず、少し後に読み直す)。キャッシュの長さ(確認は数秒、一覧は 60 秒、一覧が取れなかったことは数秒)は変えない。Run の作成と送る本文の確定、設定画面の状態の確認と接続テストは、これまでどおりその場で問い合わせる。
-- 接続テストで `/sdapi/v1/*` が 404 のときは、「WebUI を `--api` を付けて起動したか、起動のログに API のエラーがないかを確かめてください」と案内する。`--api-auth` の書式が誤っている(`user:pass` でない)と、Forge は画面だけを起動し、API は 404 のままになる(2026-10-10 に実物で確認)。401 のときは、Basic 認証の資格情報が要る(または違う)と案内する。
-- 実行後の失敗は `failed` の Run として残す。`error_code` は次のとおり。
-  - `sdwebuiUnavailable`: 実行の途中で接続できなくなった
-  - `sdwebuiValidation`: WebUI が本文を拒否した(422 など。応答の要約を `error_message` に入れる)
-  - `executionError`: 実行中に失敗した(VRAM 不足などの 500)
-  - `sdwebuiNoOutput`: 画像が返らなかった
-  - `sdwebuiModelMismatch`: 指定と違うチェックポイントで描かれた(2章)
-  - `timeout`: 時間切れ
+- When it cannot connect, **return 409 without creating a Run** (the same as ADR-0013 section 6). The check is `GET /sdapi/v1/options` with a short timeout, and its result is cached for a few seconds.
+- `GET /api/capabilities` does not wait for the connection check or for fetching lists such as checkpoints (added 2026-10-11; the same as ADR-0013 section 6). It returns the values at hand, and if they are old or missing, fetches them again in the background (only one at a time each for the check and the lists). If they have never been fetched, it waits only briefly (0.2 seconds), and if that is not enough, it returns empty models with `available: false` and `checking: true` (the frontend does not reset the selected model to the default, and reads again a little later). The cache times (a few seconds for the check, 60 seconds for the lists, a few seconds for a failure to get the lists) do not change. Creating a Run, finalizing the body to send, checking the status in the settings page, and testing the connection still query on the spot.
+- When `/sdapi/v1/*` returns 404 in the connection test, guide the user with "Check that the WebUI was started with `--api` and that there are no API errors in its startup log". If the format of `--api-auth` is wrong (not `user:pass`), Forge starts only its UI and the API keeps returning 404 (confirmed on a real one on 2026-10-10). For 401, say that Basic authentication credentials are needed (or are wrong).
+- Failures after execution are kept as `failed` Runs. The `error_code` values are as follows.
+  - `sdwebuiUnavailable`: the connection was lost during execution
+  - `sdwebuiValidation`: the WebUI rejected the body (such as 422; a summary of the response goes into `error_message`)
+  - `executionError`: failed during execution (500, such as running out of VRAM)
+  - `sdwebuiNoOutput`: no image was returned
+  - `sdwebuiModelMismatch`: drawn with a different checkpoint from the one specified (section 2)
+  - `timeout`: timed out
 
-### 6. 設定
+### 6. Settings
 
-ComfyUI の設定(ADR-0013 7章、ADR-0031)と同じ形にする。
+The same form as the ComfyUI settings (ADR-0013 section 7, ADR-0031).
 
-- 管理者設定に「SD WebUI」のページ(`/settings/sdwebui`)を足す。接続先の URL、接続テスト(Forge か A1111 かと、チェックポイントの数を表示する。バージョンは、安全に取れる API が無いので出さない。`/internal/sysinfo` は環境変数やパスを大量に含むので使わない)、切り離し、1回の実行を待つ上限(既定 600 秒)を置く。保存先は `app_setting`。変更は再起動なしで反映し、`sdwebui` の Run が `queued` か `running` の間は 409 で断る。
-- **無効にする / 有効にする(2026-10-11 追記):** ADR-0013 7章の同名の項目と同じ。URL・資格情報・待つ上限を残したまま使わない状態にし、無効の間はモデルの選択肢から外して接続先に問い合わせない。有効に戻せば同じ設定で接続する。
-- 環境変数 `SDWEBUI_URL` と `SDWEBUI_TIMEOUT_SECONDS` は、画面で一度も設定していないときの既定値としてだけ使う(ComfyUI と同じ優先順位)。
-- URL は `http` / `https` だけ。ループバック以外のアドレスは、画面で警告を出し、確認のチェックを入れないと保存できない。サーバーのログにも警告を出す。LAN の別の PC で WebUI を動かす使い方(GPU の PC と GAKEI の PC を分ける)は、ComfyUI と違って正式に対象にする。
-- **Basic 認証(`--api-auth`)に対応する。** ユーザー名とパスワードを入れられるようにし、`DATA_DIR/secrets.json` に保存する。画面にも API の応答にも値を一部も出さず、「設定済み」だけを示す。URL に `user:pass@` を含めることは受け付けない(ADR-0017 と同じ)。
-- 本線(Azure)での扱いは、ComfyUI と同じく本線に着手するときに決める。
+- Add an "SD WebUI" page (`/settings/sdwebui`) to the admin settings. It has the endpoint URL, the connection test (which shows whether it is Forge or A1111 and the number of checkpoints; the version is not shown, because no API gives it safely: `/internal/sysinfo` contains many environment variables and paths, so it is not used), disconnecting, and the time limit for one execution (default 600 seconds). It is stored in `app_setting`. Changes take effect without a restart, and are refused with 409 while an `sdwebui` Run is `queued` or `running`.
+- **Disable / Enable (added 2026-10-11):** the same as the item of the same name in ADR-0013 section 7. It stops using the WebUI while keeping the URL, credentials, and time limit; while disabled, it is left out of the model choices and the endpoint is not contacted. Enabling it again connects with the same settings.
+- The environment variables `SDWEBUI_URL` and `SDWEBUI_TIMEOUT_SECONDS` are used only as defaults when nothing has ever been set in the UI (the same precedence as ComfyUI).
+- URLs are `http` / `https` only. For addresses other than loopback, the page shows a warning and the URL cannot be saved without ticking a confirmation. A warning is also logged on the server. Unlike with ComfyUI, running the WebUI on another PC on the LAN (separating the GPU PC from the GAKEI PC) is officially covered.
+- **Basic authentication (`--api-auth`) is supported.** A user name and password can be entered and are stored in `DATA_DIR/secrets.json`. No part of the values appears in the UI or in API responses; only "set" is shown. A URL containing `user:pass@` is not accepted (the same as ADR-0017).
+- How it is handled in the main track (Azure) will be decided when work on the main track starts, the same as for ComfyUI.
 
-### 7. 拡張機能(2026-10-10 追記。最初は Dynamic Prompts)
+### 7. Extensions (added 2026-10-10; Dynamic Prompts first)
 
-A1111 互換の WebUI の拡張機能のうち、`alwayson_scripts` で動くものは、API の本文で指定しなければ **WebUI の画面の既定値のまま動く**(Forge と sd-dynamic-prompts で確認。Dynamic Prompts は既定で有効で、`{a|b}` を 1 枚ずつ展開する)。そのため、GAKEI が何もしなくても拡張機能の効果は出るが、Run には何で動いたかが残らない。拡張機能ごとに次の形で対応する。
+Among the extensions of A1111-compatible WebUIs, those that run through `alwayson_scripts` **run with the default values of the WebUI's screen** if the API body does not specify them (confirmed with Forge and sd-dynamic-prompts; Dynamic Prompts is enabled by default and expands `{a|b}` for each image). So the effect of an extension appears even if GAKEI does nothing, but the Run does not record what it ran with. Extensions are supported one by one in the following form.
 
-- **対応する拡張機能は GAKEI が1つずつ決める(アダプター)。** 接続先の `/sdapi/v1/scripts` に名前があるときだけ、その拡張機能のパラメーターをフォームに出す。任意の拡張機能の引数を汎用のフォームで出すことはしない(項目の意味が分からないため。2章の案 B と同じ理由)。
-- **引数の組み立て:** `/sdapi/v1/script-info` の引数の並び(`label` と既定の `value`)を取り、GAKEI のパラメーターに当たる引数だけを **label で探して** 値を差し替え、残りは既定値のまま送る。並び順や引数の数は拡張機能の版で変わるので、位置で決め打ちしない。必要な label が見つからなければ、その拡張機能は「対応外の版」として項目を出さない。
-- **記録:** 組み立てた `alwayson_scripts`(スクリプト名と引数の全体)を `sdwebui_request` に入れる(ADR-0003 ルール4)。対応する拡張機能が接続先にあるときは、利用者が値を変えなくても毎回明示して送る。WebUI の画面の既定値が後で変わっても、Run の記録と実際が食い違わないようにするため。
-- **出力ごとのプロンプト:** 応答の `info.all_prompts` と `all_negative_prompts` を、出力の順に `usage` と `run.text_outputs`(ADR-0030。`output_index` 付きの `final_prompt` / `final_negative_prompt`)に記録する。画面では、Asset ごとに「展開後のプロンプト」として見せる。拡張機能を使わない Run でも記録し、Run のプロンプトと同じなら表示しない。検索や自動タイトルの対象にするかは別に決める。
+- **GAKEI decides which extensions to support, one at a time (adapters).** The parameters of an extension appear in the form only when its name is in `/sdapi/v1/scripts` on the server. There is no generic form for the arguments of any extension (the meaning of the items is not known; the same reason as option B of section 2).
+- **Assembling the arguments:** get the list of arguments (`label` and the default `value`) from `/sdapi/v1/script-info`, **find by label** only the arguments that correspond to GAKEI's parameters and replace their values, and send the rest with their defaults. The order and number of arguments change with the version of the extension, so positions are not hard-coded. If a required label is not found, the extension is treated as an "unsupported version" and its items are not shown.
+- **Record:** put the assembled `alwayson_scripts` (script names and all arguments) into `sdwebui_request` (ADR-0003 rule 4). When the server has a supported extension, it is sent explicitly every time, even if the user changes no values. This keeps the Run record consistent with what actually happened, even if the defaults on the WebUI's screen change later.
+- **Prompt per output:** record `info.all_prompts` and `all_negative_prompts` from the response, in output order, in `usage` and `run.text_outputs` (ADR-0030; `final_prompt` / `final_negative_prompt` with `output_index`). The UI shows them per Asset as "Expanded prompt". They are recorded for Runs that do not use an extension too, and are not shown when they are the same as the Run's prompt. Whether they are covered by search and automatic titles is decided separately.
 
-#### Dynamic Prompts(sd-dynamic-prompts)
+#### Dynamic Prompts (sd-dynamic-prompts)
 
-- パラメーター: `dynamic_prompts`(有効/無効。既定は有効。WebUI の既定に合わせる)、`dynamic_prompts_combinatorial`(組み合わせをすべて作る。既定は無効)。
-- 組み合わせ生成では、WebUI は組み合わせの数だけ画像を作り、GAKEI の枚数(`batch_size`)は効かない(Forge で確認。`{red|blue|green}` で batch 1 でも 2 でも 3 枚)。GAKEI は引数「Max generations」に上限(32)を入れて送り、作られる枚数を抑える。組み合わせ生成のときは、フォームの枚数を使わない旨を示す。画像の枚数は `info.all_prompts` の数で決め(補助の画像を混ぜないため)、上限 32 枚まで取り込む(4章の「batch_size を超える分を捨てる」は、組み合わせ生成のときはこの規則に読み替える)。捨てた枚数は `usage` に記録する。
-- 出さないもの: Magic prompt、I'm feeling lucky、Attention grabber(外部のモデルやネットワークを使う、または結果の再現が難しい)、Jinja2 テンプレート、「画像を作らない」。これらは常に無効として送る。
-- ワイルドカード(`__名前__`)は WebUI 側のファイルをそのまま使う。GAKEI は一覧を出さない。見つからないときは展開されずに残る(展開後のプロンプトで分かる)。
-- Dynamic Prompts が無い接続先では、項目を出さない。`{a|b}` はそのまま WebUI に届く。
+- Parameters: `dynamic_prompts` (enabled/disabled; enabled by default, matching the WebUI's default) and `dynamic_prompts_combinatorial` (make all combinations; disabled by default).
+- In combinatorial generation, the WebUI makes as many images as there are combinations, and GAKEI's count (`batch_size`) has no effect (confirmed on Forge: `{red|blue|green}` gives 3 images with a batch of 1 or 2). GAKEI sends a limit (32) in the argument "Max generations" to hold down the number of images. For combinatorial generation, the form says that the count is not used. The number of images is determined by the number of `info.all_prompts` (so that auxiliary images are not mixed in), and up to 32 are ingested (for combinatorial generation, this rule replaces "anything beyond batch_size is discarded" in section 4). The number discarded is recorded in `usage`.
+- Not offered: Magic prompt, I'm feeling lucky, Attention grabber (they use external models or the network, or their results are hard to reproduce), Jinja2 templates, and "do not generate images". These are always sent as disabled.
+- Wildcards (`__name__`) use the files on the WebUI side as they are. GAKEI does not list them. If one is not found, it stays unexpanded (this can be seen in the expanded prompt).
+- On a server without Dynamic Prompts, the items are not shown. `{a|b}` reaches the WebUI as is.
 
-#### 他の拡張機能の検討(この ADR では作らない)
+#### Considering other extensions (not built in this ADR)
 
-候補は、同じアダプターの形に収まるか(引数が label で特定でき、値が単純な型か)と、ADR-0001 の非ゴールに当たらないかで選ぶ。ControlNet(入力画像が要る)、ADetailer(検出モデルとの組)、hires fix(本体の機能)などは、個別に検討する。
+Candidates are chosen by whether they fit the same adapter form (arguments can be identified by label, and values have simple types) and whether they avoid the non-goals of ADR-0001. ControlNet (needs an input image), ADetailer (comes with detection models), hires fix (a feature of the WebUI itself), and so on are considered individually.
 
-### 8. LoRA の選択(2026-10-10 追記)
+### 8. Choosing LoRAs (added 2026-10-10)
 
-LoRA は、プロンプトに `<lora:名前:重み>` と書けば WebUI が読み込む(2章)。名前を覚えて打つのは難しいので、**接続先の LoRA の一覧から選んでプロンプトに入れる** 補助を作る。LoRA のファイルの管理(ダウンロード、削除、名前の変更)はしない(ADR-0001 の非ゴール「LoRA 管理」は変えない)。
+The WebUI loads a LoRA when `<lora:name:weight>` is written in the prompt (section 2). Names are hard to remember and type, so build help for **choosing from the list of LoRAs on the server and putting them in the prompt**. LoRA files are not managed (downloading, deleting, renaming); the non-goal "LoRA management" of ADR-0001 does not change.
 
-A1111 互換の API で使うもの(Forge で確認):
+What is used from the A1111-compatible API (confirmed on Forge):
 
-- `GET /sdapi/v1/loras` → `[{name, alias, path, metadata}]`。`metadata` は学習時の情報(kohya の `ss_*`、`modelspec.*`)で、無いものもある。
-  - ベースモデルは `ss_base_model_version`(`sdxl_base_v1-0`、`sd_v1` など)か `modelspec.architecture` で分かるが、分からない LoRA も多い(確認した環境では約 4 割)。
-  - `ss_tag_frequency` は学習データのタグの出現数で、トリガーワードの手がかりになる。
-  - `ss_dataset_dirs` や `ss_training_comment` など、学習した人の環境の情報(パスを含む)も入っている。
-- `POST /sdapi/v1/refresh-loras` で一覧を読み直す。
+- `GET /sdapi/v1/loras` → `[{name, alias, path, metadata}]`. `metadata` is information from training (kohya's `ss_*`, `modelspec.*`), and some LoRAs have none.
+  - The base model can be told from `ss_base_model_version` (`sdxl_base_v1-0`, `sd_v1`, and so on) or `modelspec.architecture`, but for many LoRAs it is unknown (about 40% in the environment checked).
+  - `ss_tag_frequency` is how often tags appear in the training data, and gives a clue to the trigger words.
+  - It also contains information about the environment of the person who trained it, including paths, such as `ss_dataset_dirs` and `ss_training_comment`.
+- `POST /sdapi/v1/refresh-loras` reloads the list.
 
-決めたこと:
+What was decided:
 
-- **API:** `GET /api/sdwebui/loras`(`require_user`)。1件ごとに `name`、`alias`(name と違うときだけ)、`base_model`(`sdxl` / `sd1` / `null`)、`trigger_tags`(`ss_tag_frequency` を足し合わせて多い順に最大 20 個。`_` は空白に)だけを返す。**`path` とその他のメタ情報は返さない。** 一覧はチェックポイントの一覧と同じくキャッシュし、「一覧を読み直す」で LoRA も読み直す。
-- **画面:** プロンプト欄の操作に「LoRA」を置く(SD WebUI のモデルを選んでいるときだけ)。検索できる一覧から選ぶと、重み(既定 1.0、0.1 刻み)を決めて `<lora:名前:重み>` をプロンプトに足す。トリガーワードの候補はチップで出し、タップでプロンプトに足す。タグモード(ADR-0039)では LoRA は1つのチップになる。
-- **ベースモデルの目印:** 一覧に SDXL / SD1.5 / 不明を出す。チェックポイントのベースモデルは API から分からないので、合わない LoRA を隠したり警告したりはしない。
-- **記録:** LoRA はプロンプトの一部として Run に残る(ADR-0003)。WebUI が infotext に入れる `Lora hashes` も、これまでどおり `usage` に残る。
-- 作らないもの: LoRA のプレビュー画像(`/sd_extra_networks/thumb` は WebUI の画面用の内部の API)、ブロックごとの重み、LoRA のファイルの管理、ComfyUI での LoRA の選択。
+- **API:** `GET /api/sdwebui/loras` (`require_user`). For each LoRA it returns only `name`, `alias` (only when it differs from name), `base_model` (`sdxl` / `sd1` / `null`), and `trigger_tags` (`ss_tag_frequency` summed up, at most 20 in descending order, with `_` turned into spaces). **`path` and other metadata are not returned.** The list is cached like the list of checkpoints, and "Reload lists" reloads the LoRAs too.
+- **UI:** put "LoRA" among the actions of the prompt field (only while an SD WebUI model is selected). Choosing from a searchable list, then setting the weight (default 1.0, in steps of 0.1), adds `<lora:name:weight>` to the prompt. Trigger word candidates appear as chips, and a tap adds them to the prompt. In tag mode (ADR-0039), a LoRA becomes one chip.
+- **Base model marker:** the list shows SDXL / SD1.5 / unknown. The base model of the checkpoint cannot be known from the API, so LoRAs that do not match are neither hidden nor warned about.
+- **Record:** LoRAs remain in the Run as part of the prompt (ADR-0003). `Lora hashes`, which the WebUI puts in the infotext, also remains in `usage` as before.
+- Not included: LoRA preview images (`/sd_extra_networks/thumb` is an internal API for the WebUI's screen), weights per block, managing LoRA files, and choosing LoRAs in ComfyUI.
 
-### 9. 画像の生成情報をフォームに読み込む(2026-10-10 追記)
+### 9. Loading an image's generation info into the form (added 2026-10-10)
 
-WebUI の「PNG 内の情報を表示 → txt2img に転送」に当たる操作を作る。A1111 互換の WebUI が画像に埋め込んだ生成情報(`parameters`。ADR-0018 で既に読める)から、SD WebUI の生成フォームの値を組み立てる。
+Build an operation equivalent to the WebUI's "PNG Info → Send to txt2img". From the generation info that an A1111-compatible WebUI embedded in an image (`parameters`, already readable through ADR-0018), assemble the values of the SD WebUI generation form.
 
-- **入口は2つ。**
-  - **ストックの画像から:** 生成情報が A1111 形式の画像(ADR-0018 の `tool = "a1111"`)のビューアに「SD WebUI のフォームに読み込む」を置く。
-  - **ストックに入れずに:** 生成のフォームに「画像から設定を読み込む」を置き、ファイルの選択・ドロップ・貼り付けで画像を渡す。サーバーはメモリの上で生成情報だけを読み、**画像を保存しない**(ファイルにも DB にもログにも残さない。Asset にしない)。大きさの上限はアップロードと同じ。
-- **API:** `POST /api/sdwebui/import-params`(`require_user`)。本文は画像のファイル(multipart)か、`asset_id`(本人に見える Asset。ADR-0025)。応答はフォームに入れる値(`model`、`prompt`、`params`)と、入れられなかった項目の一覧(`unapplied`。名前と値)と、注意(チェックポイントが見つからない、など)。対応付けはサーバーで行う(WebUI の一覧が要るため)。
-- **対応付け:**
-  - プロンプトとネガティブプロンプト。Dynamic Prompts の `Template` / `Negative Template` があれば、展開前のそれを使う(7章)。
-  - `Steps`、`Sampler`、`Schedule type`(表示名から WebUI のスケジューラーの名前へ。大文字小文字を無視)、`CFG scale`、`Seed`、`Size`(サイズの制約に収まらなければ入れない)。
-  - `Model` は接続先のチェックポイントの `model_name` と照合し、無ければ `Model hash` を `/sdapi/v1/sd-models` のハッシュと照合する。見つからなければモデルは変えず、注意を返す。
-  - VAE(`VAE` または Forge の `Module 1` など)は、接続先の VAE の一覧にあれば入れる。
-  - `Clip skip` は `clip_skip` に入れる。`Model hash` と `VAE hash` は照合にだけ使い、「読み込めなかった項目」には出さない(チェックポイントが見つからないときは注意で知らせる)。`Version` は読み込み元として別に見せる。
-  - 入れられないもの(拡大後の寸法の指定など10章で作らない hires fix の項目、hires でない画像の `Denoising strength`、ADetailer や ControlNet の項目 など)は `unapplied` に並べ、画面で「読み込めなかった項目」として見せる。LoRA はプロンプトの `<lora:…>` としてそのまま入る。
-- **フォームへの反映:** プロバイダーを SD WebUI、操作を Generate にし、プロンプトとパラメーターを置き換える(入力画像は変えない)。今のプロンプトが空でなければ確かめてから置き換える。SD WebUI が有効でないときは、どちらの入口も出さない。
-- 作らないもの: A1111 形式以外(ComfyUI、NovelAI など)の生成情報からの読み込み、img2img への読み込み(WebUI の「img2img に転送」に当たるもの)。
+- **There are two entry points.**
+  - **From an image in the stock:** in the viewer of an image whose generation info is in A1111 format (`tool = "a1111"` in ADR-0018), put "Load into SD WebUI form".
+  - **Without adding it to the stock:** in the generation form, put "Load settings from image", and pass the image by choosing a file, dropping, or pasting. The server reads only the generation info in memory and **does not save the image** (it stays in no file, DB, or log, and does not become an Asset). The size limit is the same as for uploads.
+- **API:** `POST /api/sdwebui/import-params` (`require_user`). The body is an image file (multipart) or an `asset_id` (an Asset the user can see; ADR-0025). The response has the values to put in the form (`model`, `prompt`, `params`), a list of the items that could not be applied (`unapplied`; names and values), and notes (such as a checkpoint that was not found). The mapping is done on the server, because it needs the WebUI's lists.
+- **Mapping:**
+  - The prompt and the negative prompt. If there is a Dynamic Prompts `Template` / `Negative Template`, use that text from before expansion (section 7).
+  - `Steps`, `Sampler`, `Schedule type` (from the display name to the WebUI's scheduler name, ignoring case), `CFG scale`, `Seed`, and `Size` (not applied if it does not fit the size constraints).
+  - `Model` is matched against the `model_name` of the checkpoints on the server, and if there is none, `Model hash` is matched against the hashes in `/sdapi/v1/sd-models`. If it is not found, the model is not changed and a note is returned.
+  - The VAE (`VAE`, or `Module 1` and so on for Forge) is applied if it is in the server's list of VAEs.
+  - `Clip skip` goes into `clip_skip`. `Model hash` and `VAE hash` are used only for matching and do not appear under "Items not loaded" (when the checkpoint is not found, a note says so). `Version` is shown separately as the source.
+  - What cannot be applied (hires fix items not built in section 10, such as specifying the enlarged dimensions; the `Denoising strength` of an image without hires; items of ADetailer and ControlNet; and so on) is listed in `unapplied` and shown in the UI as "Items not loaded". LoRAs come in as they are, as `<lora:…>` in the prompt.
+- **Applying to the form:** set the provider to SD WebUI and the operation to Generate, and replace the prompt and the parameters (input images do not change). If the current prompt is not empty, confirm before replacing it. When SD WebUI is not enabled, neither entry point is shown.
+- Not included: loading from generation info in formats other than A1111 (ComfyUI, NovelAI, and so on), and loading into img2img (the equivalent of the WebUI's "Send to img2img").
 
-### 10. 高解像度補助(hires fix)(2026-10-10 追記)
+### 10. High-resolution assistance (hires fix) (added 2026-10-10)
 
-当初は「作らない」としたが、SDXL では低めの解像度で描いてから拡大して描き直す hires fix が日常的に使われるため、ユーザーの指摘を受けて対応する。txt2img だけで使う(img2img には無い)。
+At first this was "not included", but with SDXL, hires fix (drawing at a lower resolution, then enlarging and redrawing) is used routinely, so it is supported after the user pointed this out. It is used only with txt2img (img2img does not have it).
 
-A1111 互換の API で使うもの(Forge で確認):
+What is used from the A1111-compatible API (confirmed on Forge):
 
-- `txt2img` の本文の `enable_hr`、`hr_scale`(倍率)、`hr_resize_x` / `hr_resize_y`(0 なら倍率を使う)、`hr_upscaler`、`hr_second_pass_steps`(0 なら本体と同じ)、`denoising_strength`(2回目の描き直しの強さ)、`hr_cfg`(Forge だけ)、`hr_additional_modules`(Forge だけ)、`hr_checkpoint_name`、`hr_sampler_name`、`hr_scheduler`、`hr_prompt`、`hr_negative_prompt`。
-- アップスケーラーの一覧は `GET /sdapi/v1/upscalers`(`None`、`Lanczos`、ESRGAN 系など)と `GET /sdapi/v1/latent-upscale-modes`(`Latent` など)を合わせたもの。
-- **Forge では `hr_additional_modules` を送らないと 500 になる**(`argument of type 'NoneType' is not iterable`)。`["Use same choices"]` で、1回目と同じモジュール(VAE など)を使う。
-- **Forge の `hr_cfg` の既定は 1.0** で、送らないと2回目を CFG 1 で描く。
-- `info` の `width` / `height` は1回目の寸法のまま。出力の画像は拡大後の寸法になる。
+- In the body of `txt2img`: `enable_hr`, `hr_scale` (scale factor), `hr_resize_x` / `hr_resize_y` (0 uses the scale factor), `hr_upscaler`, `hr_second_pass_steps` (0 is the same as the main pass), `denoising_strength` (strength of the redrawing in the second pass), `hr_cfg` (Forge only), `hr_additional_modules` (Forge only), `hr_checkpoint_name`, `hr_sampler_name`, `hr_scheduler`, `hr_prompt`, `hr_negative_prompt`.
+- The list of upscalers is `GET /sdapi/v1/upscalers` (`None`, `Lanczos`, the ESRGAN family, and so on) combined with `GET /sdapi/v1/latent-upscale-modes` (`Latent` and so on).
+- **Forge returns 500 if `hr_additional_modules` is not sent** (`argument of type 'NoneType' is not iterable`). `["Use same choices"]` uses the same modules (VAE and so on) as the first pass.
+- **`hr_cfg` on Forge defaults to 1.0**, and if it is not sent, the second pass is drawn with CFG 1.
+- `width` / `height` in `info` stay at the dimensions of the first pass. The output image has the enlarged dimensions.
 
-決めたこと:
+What was decided:
 
-- **パラメーター(Generate だけ):** `hires`(有効/無効、既定は無効)、`hr_scale`(1〜4、0.05 刻み、既定 2)、`hr_upscaler`(接続先の一覧。既定は一覧に `Latent` があればそれ)、`hr_second_pass_steps`(0〜150、既定 0 = 本体と同じ)、`hr_denoising_strength`(0〜1、既定 0.5。本文では `denoising_strength` として送る)、`hr_cfg`(Forge のときだけ。1〜30。指定がなければ本体の `cfg_scale` と同じ値を送る)。`hires` が無効のときは、ほかの項目を無効にする。
-- アップスケーラーの選択肢は latent の方式 → `/upscalers` の順で、`None` は出さない(単純な拡大で、`Lanczos` で足りる)。2つの一覧がどちらも取れなければ、hires の項目を出さない。
-- `hires` が無効のときは `enable_hr` も hr の値も送らない。無効なのに hr の項目を指定したら 422(マスクの無い Run のマスクの項目と同じ考え方)。Edit での hr の項目、A1111 での `hr_cfg` も 422。
-- 拡大後の寸法を指定する方式(`hr_resize_x` / `hr_resize_y`)、2回目だけ別のチェックポイント・サンプラーにする項目は作らない(倍率だけにする)。
-- **2回目のプロンプト:** `hr_prompt`、`hr_negative_prompt`(空なら本体と同じ。送らない)を足す(2026-10-10 追記)。基本は本体と同じでよいので空のままにし、9章の読み込みでは `Hires prompt` / `Hires negative prompt` が本体と違うときだけ入れる。
-- **Forge では `hr_additional_modules: ["Use same choices"]` を常に送る。** VAE は1回目の指定(2章)がそのまま使われる。
-- **寸法の上限:** 1回目の寸法は2章の制約(長辺 2048)。拡大後の長辺は 4096 まで(超える倍率は 422)。拡大後の寸法は、WebUI と同じく `int(寸法 × 倍率)` を 8 の倍数に切り捨てた、実際に出てくる寸法で判定・表示する。
-- 送った値はこれまでどおり `sdwebui_request` に残る。9章の読み込みでも、`Hires upscale`、`Hires steps`、`Hires upscaler`、`Hires CFG Scale`、`Denoising strength`(hires の画像のとき)をフォームに入れる(拡大後の寸法の指定 `Hires resize` や、別のチェックポイント・プロンプトは「読み込めなかった項目」)。
+- **Parameters (Generate only):** `hires` (enabled/disabled, disabled by default), `hr_scale` (1 to 4 in steps of 0.05, default 2), `hr_upscaler` (the server's list; the default is `Latent` if the list has it), `hr_second_pass_steps` (0 to 150, default 0 = same as the main pass), `hr_denoising_strength` (0 to 1, default 0.5; sent as `denoising_strength` in the body), and `hr_cfg` (Forge only, 1 to 30; if not specified, the same value as the main `cfg_scale` is sent). While `hires` is disabled, the other items are disabled.
+- The upscaler choices are the latent modes followed by `/upscalers`, and `None` is not offered (it is plain enlargement, for which `Lanczos` is enough). If neither list can be fetched, the hires items are not shown.
+- When `hires` is disabled, neither `enable_hr` nor the hr values are sent. Specifying hr items while it is disabled returns 422 (the same thinking as mask items on a Run without a mask). hr items on Edit, and `hr_cfg` on A1111, also return 422.
+- Specifying the enlarged dimensions (`hr_resize_x` / `hr_resize_y`) and items for using a different checkpoint or sampler only in the second pass are not built (only the scale factor is).
+- **Second-pass prompt:** add `hr_prompt` and `hr_negative_prompt` (if empty, the same as the main pass; not sent) (added 2026-10-10). The same as the main pass is normally fine, so they stay empty, and loading in section 9 fills them in only when `Hires prompt` / `Hires negative prompt` differ from the main pass.
+- **On Forge, always send `hr_additional_modules: ["Use same choices"]`.** The VAE specified for the first pass (section 2) is used as is.
+- **Limits on dimensions:** the first pass follows the constraints of section 2 (long edge 2048). After enlarging, the long edge is up to 4096 (scale factors that exceed it return 422). The enlarged dimensions are judged and shown as the ones actually produced: as in the WebUI, `int(dimension × scale)` rounded down to a multiple of 8.
+- The sent values remain in `sdwebui_request` as before. Loading in section 9 also puts `Hires upscale`, `Hires steps`, `Hires upscaler`, `Hires CFG Scale`, and `Denoising strength` (for images made with hires) into the form (`Hires resize`, which specifies the enlarged dimensions, and a different checkpoint or prompt go to "Items not loaded").
 
-### 11. 画像からの読み込みを GAKEI と ComfyUI の画像に広げる(2026-11-01 追記)
+### 11. Extending loading from an image to GAKEI and ComfyUI images (added 2026-11-01)
 
-9章のスタジオの「画像から設定を読み込む」を、SD WebUI に限らない入口にする。読み込んだ画像を作ったプロバイダーとモデルをフォームで選び、パラメーターをできるだけ再現する。
+Turn the studio's "Load settings from image" of section 9 into an entry point that is not limited to SD WebUI. Select in the form the provider and model that made the loaded image, and reproduce its parameters as far as possible.
 
-- **入口:** スタジオの「画像から設定を読み込む」(ファイルの選択・ドロップ・貼り付け)。SD WebUI が無効でも出す。9章と同じく画像は保存しない。ビューアの「SD WebUI のフォームに読み込む」は9章のまま。
-- **API:** `POST /api/image-settings/import`(`require_user`。本文は画像のファイルだけ)。応答は読み込み元(`source`: `gakei` / `comfyui` / `a1111`)、`provider`、`model`、`prompt`、`params`、読み込めなかった項目、注意。
-- **判定の順:**
-  1. **GAKEI の画像**(ADR-0014 の `gakei` チャンク): 起点の画像を生んだ Run の provider、model、prompt、params を返す(フォームが「同じ設定で新規作成」と同じく `comfyui_*` などサーバー専有のキーを除き、実際の seed を固定する)。入力画像は埋め込んでいないので戻さない。Run を持たない(アップロード・スケッチの)チャンクなら次へ進む。ComfyUI の Run で、ワークフローの ID がこの環境に無ければ 2. で照合する。
-  2. **ComfyUI の画像**(PNG の `prompt` チャンク。API 形式のグラフ): 登録済みワークフロー(ADR-0013)のテンプレートと照合する。束縛(プロンプト、ネガティブ、seed、幅・高さ、枚数)と公開パラメーターのノードがすべて同じ ID・同じ `class_type` で画像のグラフにあるワークフローのうち、ノードの一致が最も多いものを選ぶ(ノードの半分以上が一致しなければ選ばない)。束縛と公開パラメーターの入力の値をフォームの値にする。束縛していない入力で、値がテンプレートと違うもの(チェックポイント名など)は「読み込めなかった項目」に並べる。合うワークフローが無ければエラーにする。
-  3. **A1111 形式**(9章): 9章と同じ対応付け。SD WebUI に接続していなければエラーにする。
-- **フォームへの反映:** プロバイダーとモデルを画像のものにし、プロンプトとパラメーターを置き換える(入力画像は変えない。操作は入力画像の枚数から決まる)。GAKEI と ComfyUI の画像で、そのモデル(ワークフロー)が今の環境で選べないときはエラーにし、フォームを変えない(A1111 形式は9章のとおりモデルを変えずに読み込む)。今の定義に無い値は「読み込めなかった項目」に出す。
-- ADR-0018 4章の「フォームには読み込まない」と、ADR-0014 の「ComfyUI の `prompt` チャンクをワークフローとして取り込まない」は変えない。ここでは登録済みのワークフローに照らして値を読むだけで、ワークフローを作らない。
-- 作らないもの: ComfyUI の `workflow` チャンク(UI 形式)からの読み込み、ワークフローの自動登録、ストックの画像からの読み込み(ビューアは9章のまま)、A1111 形式以外の他のツール(NovelAI など)。
+- **Entry point:** "Load settings from image" in the studio (choosing a file, dropping, or pasting). It is shown even when SD WebUI is disabled. As in section 9, the image is not saved. "Load into SD WebUI form" in the viewer stays as in section 9.
+- **API:** `POST /api/image-settings/import` (`require_user`; the body is only an image file). The response has the source (`source`: `gakei` / `comfyui` / `a1111`), `provider`, `model`, `prompt`, `params`, the items that could not be loaded, and notes.
+- **Order of detection:**
+  1. **GAKEI images** (the `gakei` chunk of ADR-0014): return the provider, model, prompt, and params of the Run that produced the image at the root (as with "Re-run with same settings", the form removes server-only keys such as `comfyui_*` and fixes the actual seed). Input images are not embedded, so they are not restored. If the chunk has no Run (an upload or a sketch), go on to the next. For a ComfyUI Run whose workflow ID does not exist in this environment, match it with 2.
+  2. **ComfyUI images** (the PNG `prompt` chunk; a graph in API format): match against the templates of registered workflows (ADR-0013). Among the workflows for which all nodes of the bindings (prompt, negative, seed, width and height, count) and of the exposed parameters are in the image's graph with the same ID and the same `class_type`, choose the one with the most matching nodes (none is chosen unless at least half of the nodes match). The input values of the bindings and exposed parameters become the form values. Unbound inputs whose value differs from the template (such as the checkpoint name) are listed under "Items not loaded". If no workflow matches, return an error.
+  3. **A1111 format** (section 9): the same mapping as section 9. If SD WebUI is not connected, return an error.
+- **Applying to the form:** set the provider and model to those of the image, and replace the prompt and the parameters (input images do not change; the operation follows from the number of input images). For GAKEI and ComfyUI images, if that model (workflow) cannot be selected in the current environment, return an error and leave the form unchanged (the A1111 format is loaded without changing the model, as in section 9). Values that are not in the current definition appear under "Items not loaded".
+- "It is not loaded into the form" in ADR-0018 section 4 and "ComfyUI's `prompt` chunk is not imported as a workflow" in ADR-0014 do not change. Here, values are only read by checking against registered workflows, and no workflow is created.
+- Not included: loading from ComfyUI's `workflow` chunk (UI format), registering workflows automatically, loading from images in the stock (the viewer stays as in section 9), and other tools with formats other than A1111 (such as NovelAI).
 
-### 作らないもの
+### Not included
 
-- InvokeAI、Fooocus、SwarmUI など、A1111 互換でない API
-- 7章で対応を決めた拡張機能(今は Dynamic Prompts)以外の拡張機能の項目、`script_name`
-- refiner、アップスケール(`extra-single-image`)。hires fix は10章で対応する(2026-10-10 改訂)
-- チェックポイント・LoRA・VAE のダウンロードや管理、WebUI の設定(`/options`)の変更(LoRA を一覧から選んでプロンプトに入れる補助は8章で作る)
-- 実行中の Run のキャンセル(`/interrupt`)
-- 複数の WebUI サーバー
-- 入力画像が2枚以上の Edit
+- APIs that are not A1111-compatible, such as InvokeAI, Fooocus, and SwarmUI
+- Items of extensions other than those whose support is decided in section 7 (currently Dynamic Prompts), and `script_name`
+- refiner and upscaling (`extra-single-image`). hires fix is supported in section 10 (amended 2026-10-10)
+- Downloading or managing checkpoints, LoRAs, and VAEs, and changing the WebUI's settings (`/options`) (help for choosing LoRAs from a list and putting them in the prompt is built in section 8)
+- Canceling a running Run (`/interrupt`)
+- Several WebUI servers
+- Edit with two or more input images
 
 ## Options Considered
 
-### VAE の扱い
+### Handling the VAE
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: パラメーターで毎回指定し、既定は「チェックポイントに内蔵のもの」(採用) | チェックポイントを切り替えても崩れない。Run に何の VAE で描いたかが残る。VAE を内蔵しないチェックポイントでは、利用者が選ぶ必要がある |
-| B: WebUI の設定のままにする | 項目が減るが、SDXL と SD1.5 を行き来すると画像が崩れる(Forge で確認) |
+| A: Specify it every time with a parameter, "Built into the checkpoint" by default (chosen) | Switching checkpoints does not break images. The Run records which VAE it was drawn with. For checkpoints without a built-in VAE, the user has to choose one |
+| B: Leave it to the WebUI's setting | One item fewer, but going back and forth between SDXL and SD1.5 breaks images (confirmed on Forge) |
 
-### パラメーターの持ち方
+### Defining the parameters
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: GAKEI が固定で定義する(採用) | A1111 互換の API は項目がほぼ共通で、登録の手間なく使える。拡張機能の項目は出せない |
-| B: `/sdapi/v1/txt2img` の OpenAPI から自動でフォームを作る | 実装ごとの差を吸収できそうに見えるが、項目が百を超え、意味の分からない項目がフォームに並ぶ。検証も難しい |
-| C: ComfyUI のように、送る本文の雛形を登録する | 拡張機能も使えるが、登録の画面と手間が要り、「チェックポイントを選んで描く」手軽さを失う |
+| A: GAKEI defines a fixed set (chosen) | The A1111-compatible API has nearly the same items everywhere, so it works without the effort of registration. Items of extensions cannot be offered |
+| B: Build the form automatically from the OpenAPI of `/sdapi/v1/txt2img` | Seems able to absorb differences between implementations, but there are over a hundred items, and items with unclear meaning would line up in the form. Validation is hard too |
+| C: Register a template of the body to send, as with ComfyUI | Extensions can be used too, but it needs a registration page and effort, and loses the ease of "choose a checkpoint and draw" |
 
-### チェックポイントの扱い
+### Handling checkpoints
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: 一覧をモデルとして見せ、`override_settings` で1回だけ切り替える(採用) | GAKEI から選べて、Run にどのチェックポイントで描いたかが残る。WebUI の画面の選択も元に戻る。切り替えの時間は掛かる |
-| B: WebUI で今読み込まれているものだけを使う | 単純で速いが、Run の記録にチェックポイントを残すには毎回問い合わせが要り、GAKEI から変えられない |
+| A: Present the list as models and switch for one execution with `override_settings` (chosen) | Can be chosen from GAKEI, and the Run records which checkpoint it was drawn with. The selection on the WebUI's screen is restored too. Switching takes time |
+| B: Use only what is currently loaded in the WebUI | Simple and fast, but recording the checkpoint in the Run needs a query every time, and it cannot be changed from GAKEI |
 
-### 進捗の受け取り方
+### Receiving progress
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: `force_task_id` を付け、実行の要求と並行して `/internal/progress` を問い合わせる。使えなければ `/sdapi/v1/progress`(採用) | 自分の実行だけの進み具合と途中経過の画像を出せる。`/internal/*` は内部の API なので、変わったときのために切り替え先を持つ |
-| A': `/sdapi/v1/progress` だけを問い合わせる | 公開の API だけで済むが、WebUI を直接使っている人の実行と重なると、進み具合が混ざる |
-| B: 進捗を出さない | 単純だが、数十秒〜数分の間、何も表示できない |
+| A: Add `force_task_id` and query `/internal/progress` in parallel with the execution request; if it is not available, `/sdapi/v1/progress` (chosen) | Can show the progress and partial images of its own execution only. `/internal/*` is an internal API, so there is a fallback in case it changes |
+| A': Query only `/sdapi/v1/progress` | Needs only the public API, but the progress gets mixed up when it overlaps with an execution by someone using the WebUI directly |
+| B: Show no progress | Simple, but nothing can be shown for tens of seconds to several minutes |
 
-### Basic 認証
+### Basic authentication
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: 対応し、資格情報を `secrets.json` に置く(採用) | LAN の別の PC の WebUI を、`--api-auth` で守ったまま使える |
-| B: 対応しない | 小さいが、LAN に出す WebUI を認証なしで開くよう利用者に求めることになる |
+| A: Support it and keep the credentials in `secrets.json` (chosen) | A WebUI on another PC on the LAN can be used while protected with `--api-auth` |
+| B: Do not support it | Small, but asks users to open a WebUI to the LAN without authentication |
 
 ## Trade-off Analysis
 
-ADR-0013 で ComfyUI を加えたときと同じく、ADR-0001 の「迷ったら作らない」との境目にある。それでも加えるのは、A1111 互換の API が ComfyUI と並んでローカルの画像生成で広く使われていて、利用者の多くが GAKEI の履歴と系列の中で使いたいものだからである。
+As when ComfyUI was added in ADR-0013, this is at the edge of "when in doubt, don't build it" in ADR-0001. It is added nonetheless because the A1111-compatible API is as widely used as ComfyUI for local image generation, and is something many users want to use within GAKEI's history and lineage.
 
-複数プロバイダーの土台(登録簿、capabilities の形、プロバイダーごとのレーン、設定の仕組み)は ADR-0013 で出来ているので、追加の大部分は API の呼び出しとパラメーターの定義に収まる。拡張機能、hires fix、キャンセルを作らないことで、WebUI 固有の処理を小さく保つ。
+The foundation for several providers (the registry, the shape of capabilities, a lane per provider, the settings mechanism) already exists from ADR-0013, so most of the addition fits within API calls and parameter definitions. Leaving out extensions, hires fix, and cancellation keeps the WebUI-specific processing small.
 
 ## Consequences
 
-- ローカル版で、OpenAI、ComfyUI、SD WebUI を同じ画面で使い分けられ、プロバイダーをまたいだ系列が残る。
-- ADR-0001 の非ゴール「他プロバイダー対応」から、A1111 互換の API を外す。その他は Phase 3 のまま。
-- ADR-0013 の「作らないもの」の「ComfyUI 以外のプロバイダー」に、この ADR で A1111 互換の API を外したことを書き足す。
-- ComfyUI の接続設定の仕組み(`comfyui_connection.py`、登録簿の切り替え)を、プロバイダーごとに使える形に一般化する。
-- 自動テストは偽の WebUI(HTTP)だけを使い、実物に接続しない。実物での確認は手動で行う。
+- In the local version, OpenAI, ComfyUI, and SD WebUI can be used side by side in the same UI, and lineage across providers is kept.
+- The A1111-compatible API is removed from the non-goal "support for other providers" of ADR-0001. Others stay in Phase 3.
+- Add a note to "providers other than ComfyUI" under "Not included" in ADR-0013 that this ADR took the A1111-compatible API out of it.
+- Generalize the mechanism of the ComfyUI connection settings (`comfyui_connection.py`, switching of the registry) so that it can be used per provider.
+- Automated tests use only a fake WebUI (HTTP) and do not connect to a real one. Checks on a real one are done by hand.
 
 ## Action Items
 
-1. [ ] ADR-0001 の非ゴールと、ADR-0013 の「作らないもの」を改訂する
-2. [x] 実物の Forge で、2026-10-10 時点の API を確かめる(txt2img、inpaint、`/internal/progress`、チェックポイントと VAE の切り替えと復元、一覧に無いチェックポイント、`--api-auth`)
-3. [ ] 接続設定の仕組みを、ComfyUI と共通にできる形に切り出す
-4. [x] SD WebUI のクライアントとプロバイダーを作る(偽の WebUI でのテストを含む。Generate と Edit(img2img・inpaint))
-5. [ ] 管理者設定のページと、フォームの細部を作る
-6. [ ] `docs/sdwebui.md` を書く
-7. [ ] Dynamic Prompts に対応する(7章。txt2img と img2img の両方。img2img は img2img 用の script-info で組み立てる)
-8. [ ] 実物の Forge で、t2i、img2img、inpaint、チェックポイントの切り替え、Basic 認証を手動で確認する
-9. [x] LoRA の選択(8章)を作る(`GET /api/sdwebui/loras`、「一覧を読み直す」での `refresh-loras`、プロンプト欄の「LoRA」。偽の WebUI でのテストを含む)
-10. [x] 画像の生成情報をフォームに読み込む(9章)を作る(`POST /api/sdwebui/import-params`、スタジオの「画像から設定を読み込む」、ビューアの「SD WebUI のフォームに読み込む」。偽の WebUI でのテストと、画像を保存しないことのテストを含む。実物の WebUI の画像での確認は別に行う)
-11. [x] 高解像度補助(10章)を作る(Generate の `hires` と `hr_*`、アップスケーラーの一覧、Forge の `hr_additional_modules` と `hr_cfg`、拡大後の長辺 4096 の上限、9章の読み込みの対応付け。偽の WebUI でのテストを含む。実物の Forge での確認は別に行う)
-12. [x] 画像からの読み込みを GAKEI と ComfyUI の画像に広げる(11章。`POST /api/image-settings/import`、スタジオの「画像から設定を読み込む」)
+1. [ ] Amend the non-goals of ADR-0001 and "Not included" in ADR-0013
+2. [x] Check the API as of 2026-10-10 on a real Forge (txt2img, inpaint, `/internal/progress`, switching and restoring checkpoints and VAEs, a checkpoint not in the list, `--api-auth`)
+3. [ ] Extract the mechanism of the connection settings into a form shared with ComfyUI
+4. [x] Build the SD WebUI client and provider (including tests with a fake WebUI; Generate and Edit (img2img and inpaint))
+5. [ ] Build the page in the admin settings and the details of the form
+6. [ ] Write `docs/sdwebui.md`
+7. [ ] Support Dynamic Prompts (section 7; both txt2img and img2img. For img2img, assemble from the script-info for img2img)
+8. [ ] Check t2i, img2img, inpaint, switching checkpoints, and Basic authentication by hand on a real Forge
+9. [x] Build choosing LoRAs (section 8) (`GET /api/sdwebui/loras`, `refresh-loras` on "Reload lists", and "LoRA" in the prompt field; including tests with a fake WebUI)
+10. [x] Build loading an image's generation info into the form (section 9) (`POST /api/sdwebui/import-params`, "Load settings from image" in the studio, "Load into SD WebUI form" in the viewer; including tests with a fake WebUI and a test that the image is not saved. Checking with images from a real WebUI is done separately)
+11. [x] Build high-resolution assistance (section 10) (`hires` and `hr_*` for Generate, the list of upscalers, `hr_additional_modules` and `hr_cfg` on Forge, the limit of 4096 on the enlarged long edge, and the mapping for loading in section 9; including tests with a fake WebUI. Checking on a real Forge is done separately)
+12. [x] Extend loading from an image to GAKEI and ComfyUI images (section 11; `POST /api/image-settings/import`, "Load settings from image" in the studio)

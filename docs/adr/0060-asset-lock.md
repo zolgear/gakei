@@ -1,90 +1,90 @@
-# ADR-0060: ロック(納品・共有・提出した画像を消せないようにする)
+# ADR-0060: Locks (preventing delivered, shared, or submitted images from being deleted)
 
 **Status:** Proposed
 **Date:** 2026-11-01
 
-2026-11-01 にユーザーが次のように決めた。
+On 2026-11-01 the user decided the following.
 
-- 「納品済み」のような状態は持たない。
-- 代わりに、納品・共有・提出したものにロックを付け、削除を防げるようにする。
-- ロックした画像の祖先(元になった画像と Run)も消せないようにする。
+- There is no state such as "delivered".
+- Instead, things that were delivered, shared, or submitted can be locked to prevent deletion.
+- The ancestors of a locked image (the images and Runs it came from) cannot be deleted either.
 
 ## Context
 
-預かった素材から作った画像(ADR-0059)や、取引先に渡した画像は、渡した後も「何を渡したか」と「どう作ったか」を示せなければならない。今は、本人なら Run も画像もいつでも消せる(論理削除。ADR-0003、ADR-0008)。消しても行は残るが、画面からは見えなくなり、系列のグラフからも外れる。整理のつもりで消した中に、渡した画像やその元が混ざると、後から示すのに手間がかかる。
+For images made from entrusted materials (ADR-0059) and images handed to a client, it must be possible to show what was handed over and how it was made, even after the handover. Today the owner can delete Runs and images at any time (soft delete. ADR-0003, ADR-0008). The rows remain after deletion, but they are no longer visible on screen and drop out of the lineage graph. If an image that was handed over, or one of its sources, is among the things deleted while tidying up, showing it later takes extra work.
 
-「納品済み」の状態を持つと、承認や確認の流れ(ADR-0001 の非ゴール)に近づき、状態の意味も組織ごとに違う。必要なのは状態ではなく、「これは消さない」という印である。
+Having a "delivered" state would move toward a flow of approval and confirmation (a non-goal in ADR-0001), and what the state means differs between organizations. What is needed is not a state but a mark that says "do not delete this".
 
 ## Decision
 
-### 1. ロックの対象と効果
+### 1. What is locked, and the effect
 
-- **ロックは Asset に付ける。** 個人モードでも認証モードでも使える。
-- **ロックした Asset は消せない。** Asset の削除と、その Asset を出力した Run の削除を拒否する(409。理由を出す)。
-- **ロックした Asset の祖先も消せない。** 主たる親に限らず、系列をたどって現れる入力の Asset と、それを作った Run(ADR-0003)。どう作ったかを示すため。祖先の削除のボタンは押せない状態にし、理由をツールチップで示す(4章)。
-- ロックは削除だけを止める。グループの出し入れ、タイトル・タグの編集、お気に入りは、これまでどおりできる。
+- **A lock is placed on an Asset.** It works in both personal mode and authentication mode.
+- **A locked Asset cannot be deleted.** Deleting the Asset, and deleting the Run that output it, are refused (409, with the reason).
+- **The ancestors of a locked Asset cannot be deleted either.** This is not limited to the primary parent: it covers all input Assets found by following the lineage, and the Runs that made them (ADR-0003). This is so that how the image was made can be shown. The delete button of an ancestor is disabled, and a tooltip gives the reason (section 4).
+- A lock only stops deletion. Adding to and removing from groups, editing titles and tags, and favorites work as before.
 
-### 2. 付け方と外し方
+### 2. Locking and unlocking
 
-- **付けられる人:** その Asset が見える人(ADR-0025、IP の派生物は ADR-0059 6章)。
-- **付けるときの項目:** 種類(`delivered` 納品 / `shared` 共有 / `submitted` 提出 / `other` その他)と、メモ(任意。渡した先や受付番号など。形式は縛らない)。
-- **外せる人:** 付けた人と管理者。IP の派生物は、その IP の担当者も外せる。
-- ロックは `asset_lock`(asset_id、kind、note、locked_by_user_id、locked_at、unlocked_by_user_id、unlocked_at)に持つ。外すときは行を消さず、外した人と時刻を書く(状態の遷移。ADR-0003 の追記のみの規則と同じ扱い)。1つの Asset に、外していないロックは1つまで。付け直すと新しい行。
-- 付けたことと外したことは、証跡(ADR-0059 7章の `audit_event`。`asset.lock`、`asset.unlock`)にも残す。
+- **Who can lock:** anyone who can see the Asset (ADR-0025; for IP derivatives, ADR-0059, section 6).
+- **What is entered when locking:** the kind (`delivered` / `shared` / `submitted` / `other`) and a note (optional: who it was handed to, a reference number, and so on. The format is free).
+- **Who can unlock:** the person who locked it and administrators. For an IP derivative, the managers of that IP can also unlock it.
+- Locks are kept in `asset_lock` (asset_id, kind, note, locked_by_user_id, locked_at, unlocked_by_user_id, unlocked_at). Unlocking does not delete the row; it writes who unlocked it and when (a state transition, treated the same as under the append-only rule of ADR-0003). An Asset can have at most one lock that has not been removed. Locking again creates a new row.
+- Locking and unlocking are also kept in the audit log (`audit_event` in ADR-0059, section 7: `asset.lock`, `asset.unlock`).
 
-### 3. ほかの処理での扱い
+### 3. Handling in other processing
 
-| 処理 | 扱い |
+| Processing | Handling |
 |---|---|
-| `reconcile_storage`(ADR-0046) | 原本の無いロックした Asset とその祖先は、消さずに報告だけする |
-| Mod の拒否による「画像を残さない」(ADR-0051 4章) | ロックより優先する(安全のための処理なので)。ロックは残り、画像が無いことを示す |
-| IP 素材の原本の破棄(ADR-0059 9章) | 素材はロックの対象にしない。祖先として守られていても、契約に基づく破棄はできる(行と来歴は残る) |
-| 系列の書き出し(ADR-0037)、共有リンク(ADR-0029) | ロックの有無と種類を含めない(組織の内部の情報のため) |
+| `reconcile_storage` (ADR-0046) | Locked Assets with no original, and their ancestors, are only reported and not deleted |
+| "Not keeping the image" after a denial by a Mod (ADR-0051, section 4) | Takes precedence over the lock (it is a safety measure). The lock remains, and the display shows that there is no image |
+| Destroying the originals of IP materials (ADR-0059, section 9) | Materials cannot be locked. Even if a material is protected as an ancestor, it can be destroyed under the contract (the row and the provenance remain) |
+| Lineage export (ADR-0037), share links (ADR-0029) | Whether an image is locked, and the kind of lock, are not included (they are internal information of the organization) |
 
-### 4. 画面
+### 4. Screens
 
-- 付け外しはビューアで行う。上の操作の並びに錠前のボタン(お気に入りの右)を置き、押すと種類とメモの小さなダイアログを開く。ロック中は錠前を塗り、同じボタンで中身(種類、メモ、日時、付けた人)を見て、外せる人には「ロックを外す」を出す。
-- ロックした画像は、履歴のカードとストックのタイルで、お気に入りの下に鍵の印を出す。
-- ロックした画像と祖先の削除のボタンは、押せない状態にし、理由をツールチップで示す(ビューア、履歴のカード、ストックのタイル)。
-- 履歴の絞り込みに「ロック」を足す(ADR-0054 の絞り込みの並び)。
-- 狭い幅でも付け外しができること(ADR-0009)。
+- Locking and unlocking are done in the viewer. A padlock button is placed in the row of actions at the top (to the right of the favorite button). Pressing it opens a small dialog for the kind and the note. While the image is locked the padlock is filled in, and the same button shows the contents (kind, note, date and time, who locked it), with "Unlock" for people who can unlock it.
+- A locked image shows a lock mark below the favorite mark on history cards and stock tiles.
+- The delete buttons of locked images and their ancestors are disabled, with the reason in a tooltip (viewer, history cards, stock tiles).
+- "Locked" is added to the history filters (in the row of filters from ADR-0054).
+- Locking and unlocking must also work at narrow widths (ADR-0009).
 
 ## Options Considered
 
-### Option A: 「納品済み」の状態を持つ
-**Pros:** 一覧で状態が分かる。
-**Cons:** 状態の意味が組織ごとに違い、確認や承認の流れに広がりやすい(ADR-0001 の非ゴール)。
+### Option A: Have a "delivered" state
+**Pros:** The state can be seen in lists.
+**Cons:** The meaning of the state differs between organizations, and it tends to grow into a flow of confirmation and approval (a non-goal in ADR-0001).
 
-### Option B: ロック(採用)
-**Pros:** 意味が「消さない」の1つで明確。種類とメモで、何のためのロックかを残せる。
-**Cons:** 祖先まで守るので、消せない理由が利用者に分かるよう画面で示す必要がある。
+### Option B: Locks (adopted)
+**Pros:** The meaning is clear, because there is only one: "do not delete". The kind and the note record what the lock is for.
+**Cons:** Ancestors are protected too, so the screen has to show users why something cannot be deleted.
 
-### Option C: 削除をなくす(全部消せない)
-**Pros:** 記録が確実に残る。
-**Cons:** 試行錯誤の画像を整理できない。ストックと履歴が使いにくくなる。
+### Option C: Remove deletion (nothing can be deleted)
+**Pros:** Records are certain to remain.
+**Cons:** Images from trial and error cannot be tidied up. The stock and the history become hard to use.
 
-### 祖先を守るか
+### Whether to protect ancestors
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| ロックした画像だけ守る | 単純だが、元の画像や素材を消すと、どう作ったかを画面で示せなくなる |
-| 祖先も守る(採用) | 系列が欠けない。消せない理由の表示が要る |
+| Protect only the locked image | Simple, but if a source image or material is deleted, how the image was made can no longer be shown on screen |
+| Protect ancestors too (adopted) | The lineage has no gaps. The reason something cannot be deleted has to be shown |
 
 ## Trade-off Analysis
 
-決め手はユーザーの判断で、状態ではなく印にする。守る範囲を祖先まで広げるのは、渡した画像について「どう作ったか」を後から示せることが、この印の目的だから。削除は論理削除なので行は消えないが、画面から外れると示すのに手間がかかる。
+The deciding factor is the user's decision: a mark, not a state. Protection extends to the ancestors because the purpose of this mark is to be able to show later how an image that was handed over was made. Deletion is a soft delete, so the rows do not disappear, but once they are off the screen, showing them takes extra work.
 
 ## Consequences
 
-- `asset_lock` の表が加わる(マイグレーション)。
-- Asset と Run の削除の API が、ロックとその祖先を確かめるようになる。
-- `reconcile_storage` が、ロックした Asset とその祖先を消さなくなる。
-- 履歴の絞り込みに「ロック」が加わる。
+- The table `asset_lock` is added (migration).
+- The APIs for deleting Assets and Runs check for locks, and for whether the target is an ancestor of a locked Asset.
+- `reconcile_storage` no longer deletes locked Assets and their ancestors.
+- "Locked" is added to the history filters.
 
 ## Action Items
 
-1. [x] `asset_lock` とマイグレーション
-2. [x] 付け外しの API と、削除の API での拒否(祖先を含む)
-3. [x] `reconcile_storage` の対象から外す
-4. [x] ビューアの付け外し、履歴・ストックの鍵の印と削除の制限、履歴の絞り込み
-5. [x] 証跡(`audit_event`)への記録(ADR-0059 と同じ PR か、後に入るほうで足す)
+1. [x] `asset_lock` and the migration
+2. [x] The API for locking and unlocking, and the refusal in the delete APIs (including ancestors)
+3. [x] Exclusion from `reconcile_storage`
+4. [x] Locking and unlocking in the viewer, the lock mark and delete restriction in the history and the stock, and the history filter
+5. [x] Recording in the audit log (`audit_event`) (in the same PR as ADR-0059, or added by whichever goes in later)

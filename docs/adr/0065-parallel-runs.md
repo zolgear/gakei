@@ -74,7 +74,7 @@ At most two outputs are ingested at once (decoding the image and making its deri
 | A: One lane that runs in parallel while watching the limits (chosen) | The queue and the status transitions stay as they are. Limits and fairness are decided in one place |
 | B: A fixed number of OpenAI lanes | Simple, but goes over the per-minute limit with short generations and leaves it unused with long ones. Cannot respect limits per model |
 | C: No limits; adjust only by 429s | Nothing to configure, but keeps hitting the limit, and failed requests count against it |
-| D: A separate worker process and a token bucket in the DB (the main plan of ADR-0005) | Can scale out, but has too many parts for the current size |
+| D: A separate worker process and a token bucket in the DB (the main track plan in ADR-0005) | Can scale out, but has too many parts for the current size |
 
 ## Trade-off Analysis
 

@@ -1,51 +1,51 @@
-# ADR-0039: プロンプトをタグで編集する(画像のタグのコピーと、タグ編集モード)
+# ADR-0039: Edit prompts as tags (copying an image's tags, and a tag editing mode)
 
 **Status:** Proposed
 **Date:** 2026-10-10
 
 ## Context
 
-SD WebUI(ADR-0038)のプロンプトは、`1girl, smile, cherry blossoms` のような Danbooru 系のタグをカンマで並べて書くことが多い。GAKEI は WD Tagger(ADR-0024 3章)で画像に同じ語彙のタグを付けられるので、既存の画像のタグを、そのまま次の生成のプロンプトに使える。
+Prompts for SD WebUI (ADR-0038) are often written as Danbooru-style tags separated by commas, such as `1girl, smile, cherry blossoms`. GAKEI can attach tags from the same vocabulary to images with WD Tagger (ADR-0024 section 3), so the tags of an existing image can be used directly in the prompt of the next generation.
 
-タグで書くか文章で書くかは、プロバイダーではなく、その先のモデルの学習のしかたで決まる。Danbooru 系のタグで学習したチェックポイント(SDXL のアニメ系など)はタグが向き、Flux や Qwen-Image、OpenAI の画像モデルは文章が向く。同じ ComfyUI でも、ワークフローのモデル次第でどちらにもなる。モデルの名前やファイルからこれを確実に判定する方法は無い。
+Whether to write in tags or in prose is decided not by the provider but by how the model behind it was trained. Checkpoints trained on Danbooru-style tags (such as SDXL anime models) suit tags, while Flux, Qwen-Image, and OpenAI's image models suit prose. Even with the same ComfyUI, it can be either, depending on the model in the workflow. There is no way to determine this reliably from the model's name or files.
 
-一方、スマートフォンでカンマ区切りの長い文字列を編集するのは難しい。タグを1つ消すにも、カーソルを合わせて文字を消す必要がある。
+Meanwhile, editing a long comma-separated string on a smartphone is hard. Even removing a single tag means placing the cursor and deleting characters.
 
-使える材料:
+What is available:
 
-- `asset_tag`(ADR-0024)。WD Tagger のタグは英語で、`_` を空白に置き換えてある。`score` を持つ。ただし訳したタグも `score` を引き継ぐので、`score` だけでは WD Tagger のタグと区別できない。
-- WD Tagger の語彙 `selected_tags.csv`(約 1 万 1 千行、約 300KB。`name`、`category`、`count`)。WD Tagger を有効にした環境では `DATA_DIR/models/wd/` に既にある。括弧を含むタグが約 1600 ある(例: `xxx (cosplay)`)。SD のプロンプトでは括弧が強調の記法なので、`\(` と書く必要がある。
+- `asset_tag` (ADR-0024). WD Tagger's tags are in English, with `_` replaced by a space. They have a `score`. However, translated tags inherit the `score` too, so `score` alone cannot distinguish WD Tagger's tags.
+- WD Tagger's vocabulary, `selected_tags.csv` (about 11,000 rows, about 300KB. `name`, `category`, `count`). Where WD Tagger has been enabled, it is already in `DATA_DIR/models/wd/`. About 1600 tags contain parentheses (for example, `xxx (cosplay)`). In SD prompts, parentheses are the notation for emphasis, so they have to be written as `\(`.
 
 ## Decision
 
-### 1. 画像のタグをプロンプトにする
+### 1. Turn an image's tags into a prompt
 
-- 画像(ビューアと Asset の詳細)に「タグをプロンプトに使う」を置く。どのプロバイダーの画像でも、アップロード画像でもよい。
-  - **コピー:** カンマ区切りの文字列をクリップボードに入れる。
-  - **フォームに送る:** 生成のフォームのプロンプトにタグを入れる(今の入力を置き換えるか、後ろに足すかを選ぶ)。プロバイダーとモデルは今の選択のまま変えない。
-- 入れるタグ: 人が消したもの(`removed`)を除き、**WD Tagger の語彙にあるもの**(訳や VLM の日本語のタグは入らない)を、`score` の高い順に、続けて人が付けた語彙にあるタグを並べる。語彙が無い環境(WD Tagger を使っていない)では、英数字だけのタグを入れる。
-- 括弧は `\(`、`\)` にエスケープする(SD WebUI と ComfyUI では括弧が強調の記法のため)。フォームに送るときは、OpenAI のフォームではエスケープしない。
+- Put "Use tags as prompt" on images (the viewer and the Asset details). The image can be from any provider, or an uploaded image.
+  - **Copy:** Puts a comma-separated string on the clipboard.
+  - **Send to the form:** Puts the tags into the prompt of the generation form (the user chooses whether to replace the current input or append to it). The provider and model stay as currently selected.
+- Tags included: excluding those removed by a person (`removed`), the tags **in WD Tagger's vocabulary** (translations and Japanese tags from a VLM are not included), in descending order of `score`, followed by tags added by a person that are in the vocabulary. Where there is no vocabulary (WD Tagger is not used), only alphanumeric tags are included.
+- Parentheses are escaped as `\(` and `\)` (because parentheses are the notation for emphasis in SD WebUI and ComfyUI). When sending to the form, they are not escaped for the OpenAI form.
 
-### 2. タグ編集モード(すべてのプロバイダー。モデルごとに覚える)
+### 2. Tag editing mode (all providers. Remembered per model)
 
-- プロンプト欄(とネガティブプロンプト欄があればそれも)に「テキスト / タグ」の切り替えを置く。プロバイダーでは限らない。
-- **モードはモデルごとに覚える。** ブラウザに `(プロバイダー, モデル)` ごとのモードを保存し、そのモデルを選ぶとそのモードで開く。初めてのモデルはテキストモード。GAKEI はモデルの種類を判定しない(Context)。管理者がモデルごとの既定を決める設定も、今は作らない(使ってみて要るなら足す)。
-- **タグモード:** プロンプトをトップレベルのカンマで区切り、1つずつチップで出す。
-  - チップの × で、ワンタップで消す。
-  - 入力欄に文字を打つと候補を出し、タップで足す。候補は WD Tagger の語彙(`count` の多い順)と、GAKEI のタグのうち英数字のもの。足すときに括弧をエスケープし、`_` は空白にする。
-  - 括弧・角括弧・波括弧の中のカンマでは区切らない。`(tag:1.2)`、`<lora:…>`、`{a|b}`(Dynamic Prompts)、`BREAK` は、それぞれ1つのチップとして、中身を変えずに扱う(重みの調整や並べ替えは、タグモードでは作らない。テキストモードで直す)。
-  - 2つのモードは同じ文字列を編集する。タグモードで編集しても、区切りを `, ` に揃える以外は文字列を書き換えない。
-- 候補の API は `GET /api/tags/suggestions?q=`(プロバイダーに依らない)(前方一致を優先し、最大 20 件)。語彙はサーバーが起動後に一度だけ読み込む。語彙のファイルが無ければ GAKEI のタグだけを使う。候補のためだけに WD Tagger のモデルをダウンロードすることはしない。
-- 狭い幅(768px 未満)で使いやすいことを優先する。チップは指で押せる大きさにし、候補は入力欄のすぐ下に出す(ADR-0009)。
+- Put a "Text / Tags" switch on the prompt field (and on the negative prompt field if there is one). It is not limited by provider.
+- **The mode is remembered per model.** The mode for each `(provider, model)` is saved in the browser, and choosing that model opens it in that mode. A model used for the first time opens in text mode. GAKEI does not determine the type of model (Context). A setting for administrators to choose a default per model is not built for now either (it can be added if use shows a need).
+- **Tag mode:** Splits the prompt at top-level commas and shows each part as a chip.
+  - The × on a chip removes it with one tap.
+  - Typing in the input field shows suggestions, and tapping one adds it. Suggestions are WD Tagger's vocabulary (highest `count` first) and the alphanumeric ones among GAKEI's tags. When a tag is added, parentheses are escaped and `_` becomes a space.
+  - Commas inside parentheses, square brackets, or curly braces do not split. `(tag:1.2)`, `<lora:…>`, `{a|b}` (Dynamic Prompts), and `BREAK` are each treated as one chip, with the content unchanged (adjusting weights and reordering are not built in tag mode. Edit them in text mode).
+  - The two modes edit the same string. Editing in tag mode does not rewrite the string, except to normalize separators to `, `.
+- The suggestion API is `GET /api/tags/suggestions?q=` (independent of the provider) (prefix matches first, up to 20). The server reads the vocabulary only once after startup. If there is no vocabulary file, only GAKEI's tags are used. The WD Tagger model is not downloaded just for suggestions.
+- Being easy to use at narrow widths (under 768px) comes first. Chips are large enough to press with a finger, and suggestions appear right below the input field (ADR-0009).
 
-### 作らないもの
+### Not built
 
-- タグの重みのスライダー、ドラッグでの並べ替え
-- モデルがタグ向きか文章向きかの自動判定、管理者によるモデルごとの既定
-- 語彙の翻訳(日本語で打って英語のタグを出す)。2026-10-10 に ADR-0041(タグ辞書)で対象にした
-- WD Tagger 以外の語彙(e621 など)の取り込み。2026-10-10 に ADR-0041 で、利用者が登録する辞書として対象にした
+- A slider for tag weights, or reordering by drag
+- Automatically determining whether a model suits tags or prose, or a default per model set by administrators
+- Translation of the vocabulary (typing in Japanese to get English tags). Taken up in ADR-0041 (tag dictionaries) on 2026-10-10
+- Importing vocabularies other than WD Tagger's (e621 and others). Taken up in ADR-0041 on 2026-10-10, as dictionaries registered by users
 
 ## Consequences
 
-- ADR-0024 のタグが、検索だけでなく次の生成の材料にもなる。
-- 来歴は変わらない。送ったプロンプトは、これまでどおり Run に記録される(ADR-0003)。
+- The tags of ADR-0024 become material for the next generation, not only for search.
+- Provenance does not change. The prompt that was sent is recorded in the run as before (ADR-0003).

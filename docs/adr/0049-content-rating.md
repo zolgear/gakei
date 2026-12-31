@@ -1,184 +1,184 @@
-# ADR-0049: 画像のレーティング(WD Tagger による判定と、一覧でのマスク)
+# ADR-0049: Content rating of images (rating with WD Tagger, and masking in lists)
 
 **Status:** Proposed
 **Date:** 2026-10-14
 
-2026-10-14 に、ユーザーが次のように指示した。
+On 2026-10-14 the user gave the following instructions.
 
-- タガーの情報を使って、画像のレーティングを判定する。
-- 段階は グリーン、R、X、XX、XXX の5つ。Asset に判定を表示し、詳しいパラメーターは展開すれば確かめられるようにする。
-- R 以上は、履歴とアセットの上でぼかしてマスクし、マスクの上にレーティングを出す。
-- マスクするレーティングはユーザー設定で選べるようにする。
+- Use the tagger's information to rate images.
+- There are five levels: Green, R, X, XX, and XXX. Show the rating on Assets, and let the detailed parameters be checked by expanding it.
+- Blur and mask images rated R or above in the history and on assets, and show the rating on top of the mask.
+- Let users choose which ratings to mask in the user settings.
 
-同日、ユーザーが次の4点を決めた。
+On the same day the user decided the following four points.
 
-- 段階は性表現の強さで分ける(暴力・流血は対象にしない)。WD の rating を基準にし、一般タグで段階を引き上げる。
-- 判定は人が変えられる。人が選んだ段階は再判定で上書きしない。
-- まだ判定していない画像はマスクしない。設定で「未判定もマスクする」を選べる。
-- マスクする段階の設定はサーバーに、ユーザーごとに保存する。
+- The levels are divided by the strength of sexual expression (violence and gore are not covered). WD's rating is the base, and general tags raise the level.
+- People can change a rating. A level chosen by a person is not overwritten when the image is rated again.
+- Images that have not been rated yet are not masked. "Also mask unrated images" can be chosen in the settings.
+- The setting for which levels to mask is saved on the server, per user.
 
-同日、ユーザーがこの ADR を承認した。
+The user approved this ADR on the same day.
 
-2026-10-15 に、ユーザーが次のように指示し、5章を改めた(マップのマスクと、マスクに戻す操作)。
+On 2026-10-15 the user gave the following instructions, and section 5 was amended (masking on the map, and the action to mask again).
 
-- マスクの設定が有効なら、マップもマスクする。マップでは1枚ずつではなく、マップ全体でマスクを外すか掛けるかを切り替える(目のアイコンなど)。
-- 履歴でも、マスクを外したあとに、マスクに戻すアイコンを置く。
-- 情報欄のレーティングの節を、タグの下へ移す(4章)。
+- If the mask setting is enabled, mask the map too. On the map, masking is switched on or off for the whole map, not image by image (with an eye icon or similar).
+- In the history too, after a mask has been removed, place an icon that masks the image again.
+- Move the rating section in the information panel below the tags (section 4).
 
-同日、ユーザーがこの改訂を承認した。
+The user approved this amendment on the same day.
 
 ## Context
 
-- WD Tagger v3(ADR-0024 3章)は、一般タグとキャラクタータグのほかに rating の4つのラベル(`general`、`sensitive`、`questionable`、`explicit`)の確率を出す。今は rating を捨て、一般タグもしきい値(既定 0.35)未満は捨てている。
-- 判定に必要な値は、タグの推定と同じ1回の推論で得られる。追加のモデルや外部 API は要らない。
-- ADR-0003 の `asset_mark.rating` は採用の評価(星)であり、これとは別物。名前が衝突しないように、この ADR では `content_rating` と呼ぶ。
-- 表示の設定は、今はすべてブラウザ(localStorage)にある。サーバーにユーザーごとの設定を置く場所はまだない。個人モード(`AUTH_MODE=none`)では `app_user` の行が無い(ADR-0019)。
-- サムネイルは各画面がそれぞれ `<img src={assetUrl(id, 'thumb')}>` で描いていて、共通の部品が無い。
+- WD Tagger v3 (ADR-0024, section 3) outputs probabilities for the four rating labels (`general`, `sensitive`, `questionable`, `explicit`) besides general tags and character tags. Today the rating is discarded, and general tags below the threshold (0.35 by default) are discarded too.
+- The values needed for rating come from the same single inference used to suggest tags. No additional model or external API is needed.
+- `asset_mark.rating` in ADR-0003 is an evaluation for adoption (stars) and is a different thing. To avoid a name collision, this ADR calls the rating `content_rating`.
+- All display settings are currently in the browser (localStorage). There is no place yet on the server for per-user settings. In personal mode (`AUTH_MODE=none`) there is no `app_user` row (ADR-0019).
+- Each screen draws thumbnails itself with `<img src={assetUrl(id, 'thumb')}>`, and there is no shared component.
 
 ## Decision
 
-### 1. 段階と判定の規則
+### 1. Levels and rating rules
 
-段階は5つで、識別子は `g`、`r`、`x`、`xx`、`xxx`。表示は「グリーン」「R」「X」「XX」「XXX」とする。
+There are five levels, with the identifiers `g`, `r`, `x`, `xx`, and `xxx`. They are displayed as "Green", "R", "X", "XX", and "XXX".
 
-**基準の段階:** rating の4つの確率を、弱い順に `general`→`g`、`sensitive`→`r`、`questionable`→`x`、`explicit`→`xx` と並べる。累積の確率が 0.5 以上になる最も強い段階を選ぶ(中央値)。最大の確率の段階を選ぶ方法よりも、確率が割れたときに強い側に倒れやすい。
+**Base level:** the four rating probabilities are ordered from weakest to strongest: `general`→`g`, `sensitive`→`r`, `questionable`→`x`, `explicit`→`xx`. The strongest level whose cumulative probability is 0.5 or more is chosen (the median). Compared with choosing the level with the highest probability, this leans more toward the stronger side when the probabilities are split.
 
-例: general 0.45、sensitive 0.40、questionable 0.10、explicit 0.05 → sensitive 以上の累積は 0.55 → `r`。
+Example: general 0.45, sensitive 0.40, questionable 0.10, explicit 0.05 → the cumulative probability of sensitive and above is 0.55 → `r`.
 
-**一般タグによる引き上げ:** 次のタグの確率が、それぞれのしきい値以上なら、段階を少なくともその段階まで上げる。下げることはない。判定に使う確率は、タグのしきい値(ADR-0024)で捨てる前の値を使う。
+**Raising by general tags:** if the probability of one of the following tags is at or above its threshold, the level is raised to at least that level. It is never lowered. The probabilities used for rating are the values before anything is discarded by the tag threshold (ADR-0024).
 
-| 引き上げ先 | タグ(WD の表記) | しきい値 |
+| Raised to | Tags (WD spelling) | Threshold |
 |---|---|---|
-| `r` | swimsuit、bikini、underwear、panties、bra、lingerie、cleavage | 0.6 |
-| `x` | nipples、topless、bottomless、nude、completely_nude | 0.5 |
-| `xx` | pussy、penis、testicles、anus、clitoris、erection | 0.5 |
-| `xxx` | sex、vaginal、anal、oral、fellatio、cunnilingus、paizuri、handjob、footjob、masturbation、group_sex、rape、cum、ejaculation、cum_in_pussy、sex_toy、dildo、vibrator | 0.5。ただし、それまでの段階が `xx` 以上のときだけ |
+| `r` | swimsuit, bikini, underwear, panties, bra, lingerie, cleavage | 0.6 |
+| `x` | nipples, topless, bottomless, nude, completely_nude | 0.5 |
+| `xx` | pussy, penis, testicles, anus, clitoris, erection | 0.5 |
+| `xxx` | sex, vaginal, anal, oral, fellatio, cunnilingus, paizuri, handjob, footjob, masturbation, group_sex, rape, cum, ejaculation, cum_in_pussy, sex_toy, dildo, vibrator | 0.5, but only when the level so far is `xx` or above |
 
-- `xxx` は、`xx`(性器や露骨な表現)に加えて、性行為を示すタグがあるときにする。性行為のタグだけでは `xxx` にしない(誤検出で一気に最上段になるのを避ける)。
-- 規則(表と累積のしきい値)はコード(`domain/content_rating.py`)に置き、版 `RULES_VERSION` を持たせる。表を変えたら版を上げる。設定画面では変えられない(調整の手段を増やさない。迷ったら作らない)。
-- 版を上げても、判定済みの画像は自動では判定し直さない。管理者設定の一括判定(4章)の対象を「古い版の判定」にも広げられるようにする。
+- `xxx` is used when, in addition to `xx` (genitals or explicit expression), there is a tag that indicates a sexual act. A sexual act tag alone does not make it `xxx` (to avoid jumping straight to the top level on a false detection).
+- The rules (the table and the cumulative threshold) are kept in the code (`domain/content_rating.py`) and have a version, `RULES_VERSION`. Changing the table raises the version. They cannot be changed on the settings screen (do not add more ways to tune. When in doubt, don't build it).
+- Raising the version does not automatically rate already rated images again. The bulk rating in the admin settings (section 4) can be widened to cover "ratings from an old version" as well.
 
-### 2. 保存
+### 2. Storage
 
-新しい表 `asset_content_rating` を作る。証跡ではないので更新してよい(ADR-0024 のタイトル・タグと同じ扱い)。
+A new table, `asset_content_rating`, is created. It is not provenance, so it may be updated (treated the same as titles and tags in ADR-0024).
 
-| 列 | 内容 |
+| Column | Content |
 |---|---|
-| `asset_id` | 主キー。Asset への外部キー |
-| `level` | 表示に使う段階。人が選んでいれば人の段階、なければ自動の段階。未判定なら NULL |
+| `asset_id` | Primary key. Foreign key to the Asset |
+| `level` | The level used for display. The person's level if a person has chosen one, otherwise the automatic level. NULL if not rated |
 | `source` | `auto` / `user` |
-| `auto_level` | 自動判定の段階(人が上書きしても残す) |
-| `status` | `queued` / `running` / `succeeded` / `failed`(NULL は未実行)。待ち行列を兼ねる |
-| `error` | 失敗の理由 |
-| `model` | 判定に使った WD のモデル |
-| `rules_version` | 判定の規則の版 |
-| `scores` | rating の4つの確率(JSON) |
-| `signals` | 引き上げの表に載っているタグのうち、確率が 0.2 以上のものと、その確率(JSON)。しきい値を超えて段階を上げたものに印を付ける |
-| `judged_at`、`updated_at` | 時刻 |
+| `auto_level` | The automatically rated level (kept even if a person overrides it) |
+| `status` | `queued` / `running` / `succeeded` / `failed` (NULL means not run). Also serves as the queue |
+| `error` | The reason for a failure |
+| `model` | The WD model used for rating |
+| `rules_version` | The version of the rating rules |
+| `scores` | The four rating probabilities (JSON) |
+| `signals` | Tags in the raising table with a probability of 0.2 or more, and their probabilities (JSON). Those that exceeded their threshold and raised the level are marked |
+| `judged_at`, `updated_at` | Times |
 
-- 人が段階を選ぶと `source = user`、`level` を人の段階にする。「自動に戻す」で `source = auto`、`level = auto_level` に戻す。
-- 再判定は `auto_level` 以下の列だけを書き換え、`source = user` なら `level` を変えない。
+- When a person chooses a level, `source = user` and `level` is set to the person's level. "Revert to automatic" sets it back to `source = auto`, `level = auto_level`.
+- Rating again rewrites only the columns from `auto_level` down, and does not change `level` if `source = user`.
 
-### 3. 判定の実行
+### 3. Running the rating
 
-- 判定は WD Tagger のモデルで行い、外部には何も送らない。
-- 管理者設定「自動タイトル・タグ」に「レーティングを判定する」(`content_rating_enabled`、既定オフ)を足す。WD のモデルをダウンロード済みであることが条件。ONNX のタグ付け(`onnx_enabled`)とは独立にオンにできる(タグは要らずレーティングだけ欲しい場合)。使うモデルは `onnx_model` と同じ。
-- 自動タイトル・タグの推定で ONNX が走るときは、同じ推論の結果からレーティングも書く(推論を2回しない)。
-- それ以外のときは `asset_content_rating.status = 'queued'` の行を、今の annotator の worker が拾い、WD だけで判定する。ADR-0024 4章の推定と同じく、Run ではない。
-- **取り込み時:** レーティングがオンなら、生成の出力・アップロード・スケッチの取り込みのたびに判定を待ち行列に入れる(タイトル・タグの `auto_on_ingest` とは別に、常に)。マスクが役に立つのは、判定が取り込みの直後に済んでいるときだけだから。マスク(マスク画像)は対象外。
-- **一括判定:** 管理者設定から、未判定(と、古い版の自動判定)の画像をまとめて待ち行列に入れる。実行前に件数を示す。
-- **1枚ずつの再判定:** Asset の詳細から実行する。
-- 失敗したら `failed` と理由を残し、自動では再試行しない(ADR-0024 4章と同じ)。
+- Rating is done with the WD Tagger model, and nothing is sent outside.
+- "Rate images" (`content_rating_enabled`, off by default) is added to "Auto titles and tags" in the admin settings. A WD model must have been downloaded. It can be turned on independently of ONNX tagging (`onnx_enabled`), for cases where only the rating is wanted and not tags. It uses the same model as `onnx_model`.
+- When ONNX runs to suggest titles and tags, the rating is also written from the result of the same inference (the inference is not run twice).
+- Otherwise, the existing annotator worker picks up rows with `asset_content_rating.status = 'queued'` and rates them with WD only. Like the suggestions in ADR-0024, section 4, this is not a Run.
+- **On import:** if rating is on, rating is queued on every import of a generation output, an upload, or a sketch (always, separately from `auto_on_ingest` for titles and tags). This is because masking is useful only when rating is done right after import. Masks (mask images) are excluded.
+- **Bulk rating:** from the admin settings, unrated images (and automatic ratings from an old version) are queued together. The number is shown before it runs.
+- **Rating a single image again:** run from the Asset's details.
+- On failure, `failed` and the reason are kept, and it is not retried automatically (the same as ADR-0024, section 4).
 
-### 4. 画面: 判定の表示
+### 4. Screens: showing the rating
 
-- **ビューアの情報欄:** 「レーティング」の節を、タグの節の下に置く(2026-10-15 にタイトルの下から移した)。
-  - 段階のバッジ(グリーンも出す)と、自動か人か。
-  - 段階を選ぶ操作と「自動に戻す」。
-  - 展開すると次を出す: rating の4つの確率、引き上げのタグと確率(段階を上げたものに印)、モデル、規則の版、判定の時刻、自動の段階(人が上書きしているとき)。
-  - 再判定のボタンと、待ち・失敗の状態。
-- **カード(履歴、ストック、検索の結果など):** 判定済みなら小さなバッジで段階を出す。グリーンは目立たない色にする。
-- 未判定の画像にはバッジを出さない。レーティングがオフ(管理者設定)なら、情報欄の節も出さない(ADR-0024 と同じく、使えない機能は隠す)。
+- **Information panel in the viewer:** the "Rating" section is placed below the tags section (moved from below the title on 2026-10-15).
+  - A badge for the level (shown for Green too), and whether it is automatic or set by a person.
+  - Controls to choose a level, and "Revert to automatic".
+  - Expanding it shows: the four rating probabilities, the raising tags and their probabilities (with a mark on those that raised the level), the model, the version of the rules, the time of the rating, and the automatic level (when a person has overridden it).
+  - A button to rate again, and the waiting and failed states.
+- **Cards (history, stock, search results, and so on):** if the image has been rated, a small badge shows the level. Green uses an unobtrusive color.
+- Unrated images show no badge. If rating is off (admin settings), the section in the information panel is not shown either (as in ADR-0024, features that cannot be used are hidden).
 
-### 5. 画面: マスク
+### 5. Screens: masking
 
-- **対象:** ユーザー設定で選んだ段階の画像。既定は `r`、`x`、`xx`、`xxx`(R 以上)。「未判定もマスクする」は既定オフ。
-- **見た目:** サムネイルを CSS でぼかし(`filter: blur()` と、ぼかしの縁のはみ出しを切る `overflow: hidden`)、中央に段階のバッジを重ねる。
-- **一時的に見る:** マスクをクリック(タップ)すると、その画像だけマスクを外す。ページを読み直すと戻る(サーバーにもブラウザにも覚えない)。ビューアの大きな画像も同じで、マスクの上に「表示する」のボタンを置く。
-- **マスクに戻す(2026-10-15):** マスクを外した画像(設定ではマスクする段階のもの)には、隅に目を閉じたアイコンだけを出し(文言と段階は出さない。同日のユーザーの指示)、押すとその画像をマスクに戻す。隅のバッジの位置に置き換えて出すので、ほかの印やボタンとは重ならない。ビューアと比較の大きな画像にも、右下に同じアイコンのボタンを置く。
-- **出す場所:** 共通の部品(`AssetThumb`)を作り、次の場所で使う。
-  - 履歴のカードと行、作業場の結果
-  - ストックのタイルと画像の選択(ピッカー)
-  - ビューアの大きな画像、出力のサムネイル、似た画像
-  - 検索の結果、重複の候補、系列のノード、比較
-  - アシスタントの画像カード(ADR-0048)
-  - マップ(ADR-0033、0047。2026-10-15 に追加。下の「マップ」を参照)
-- **マップ(2026-10-15):**
-  - マップの元データ(`GET /api/embeddings/graph` のノード)に `content_rating` を加える。
-  - マップは canvas に画像を描くので、マスクする画像はぼかした画像を描く(サムネイルを小さく縮めてから引き伸ばして作り、ブラウザのメモリにだけ置く)。マップの上のサムネイルには段階を重ねない(同日のユーザーの指示)。
-  - 1枚ずつは外さない。ノードのクリックは今までどおり選択(プレビュー)で、マスクを外す操作にしない。
-  - ツールバーに目のアイコンのボタンを置き、マップ全体でマスクを外す・掛けるを切り替える。マスクする画像がマップに無ければ出さない。切り替えはメモリにだけ置き、ページを読み直すとマスクに戻る(1枚ずつの「一時的に見る」と同じ)。マップ全体で外しても、履歴などの1枚ずつの状態は変えない。
-  - プレビューの大きな画像も、マップでマスクしているあいだはぼかし、段階を出す。
-- **出さない場所:**
-  - 共有リンクの公開ページ(ADR-0029): 共有するのは持ち主が選んだ画像で、見る人はログインしていない。
-- **これは表示のマスクで、アクセスの制限ではない。** ぼかす前の画像もブラウザには届いている。サーバー側でぼかした派生画像を作ることはしない(派生の版、ADR-0036 を増やさない)。docs に書く。
-- MCP とアシスタントが AI に渡す画像はマスクしない(表示ではないため)。代わりに、Asset の情報に `content_rating` を加える。
+- **What is masked:** images at the levels chosen in the user settings. The default is `r`, `x`, `xx`, `xxx` (R and above). "Also mask unrated images" is off by default.
+- **Appearance:** the thumbnail is blurred with CSS (`filter: blur()`, and `overflow: hidden` to cut off the blurred edges that spill over), and a badge with the level is placed over the center.
+- **Showing temporarily:** clicking (tapping) a mask removes it from that image only. It comes back when the page is reloaded (neither the server nor the browser remembers it). The same applies to the large image in the viewer, where a "Show" button is placed on the mask.
+- **Masking again (2026-10-15):** an image whose mask has been removed (one at a level that the settings mask) shows only a closed-eye icon in the corner (without text or the level; the user's instruction on the same day). Pressing it masks that image again. It is shown in place of the corner badge, so it does not overlap other marks or buttons. The large images in the viewer and in Compare also have a button with the same icon at the bottom right.
+- **Where it applies:** a shared component (`AssetThumb`) is made and used in the following places.
+  - History cards and rows, and results in the Studio
+  - Stock tiles and image selection (the picker)
+  - The large image, output thumbnails, and similar images in the viewer
+  - Search results, duplicate candidates, lineage nodes, Compare
+  - The assistant's image cards (ADR-0048)
+  - The map (ADR-0033, 0047. Added 2026-10-15. See "Map" below)
+- **Map (2026-10-15):**
+  - `content_rating` is added to the map's source data (the nodes of `GET /api/embeddings/graph`).
+  - The map draws images on a canvas, so for a masked image it draws a blurred image (made by shrinking the thumbnail and stretching it back, and kept only in the browser's memory). The level is not placed over thumbnails on the map (the user's instruction on the same day).
+  - Masks are not removed image by image. Clicking a node still selects it (preview) and is not an action to remove the mask.
+  - A button with an eye icon is placed in the toolbar and switches masking off or on for the whole map. If the map has no images to mask, it is not shown. The switch is kept only in memory, and reloading the page masks the images again (the same as "showing temporarily" for a single image). Removing the mask on the whole map does not change the state of single images in the history and elsewhere.
+  - While the map is masked, the large preview image is also blurred and shows the level.
+- **Where it does not apply:**
+  - The public pages of share links (ADR-0029): what is shared is an image the owner has chosen, and the person looking at it is not signed in.
+- **This is a mask for display, not an access restriction.** The image before blurring also reaches the browser. Blurred derived images are not made on the server (so as not to add to the versions of derived images, ADR-0036). The docs say so.
+- Images that MCP and the assistant pass to an AI are not masked (because this is not display). Instead, `content_rating` is added to the Asset information.
 
-### 6. ユーザーごとの設定(サーバー)
+### 6. Per-user settings (on the server)
 
-新しい表 `user_preference` を作る。
+A new table, `user_preference`, is created.
 
-| 列 | 内容 |
+| Column | Content |
 |---|---|
-| `owner` | 認証モードでは `app_user.id` の文字列、個人モードでは `local` |
-| `key` | 設定の名前(例 `content_rating.mask_levels`) |
+| `owner` | The `app_user.id` as a string in authentication mode, `local` in personal mode |
+| `key` | The name of the setting (for example `content_rating.mask_levels`) |
 | `value` | JSON |
-| `updated_at` | 時刻 |
+| `updated_at` | Time |
 
-- 主キーは (`owner`, `key`)。個人モードでは `app_user` の行が無いので、外部キーにせず文字列で持つ。
-- API は `GET /api/users/me/preferences` と `PATCH /api/users/me/preferences`。知らないキーと形の合わない値は 422。
-- 今回のキーは `content_rating.mask_levels`(段階の配列、既定 `["r","x","xx","xxx"]`)と `content_rating.mask_unrated`(真偽、既定 false)の2つ。
-- ユーザー設定の「表示」に「レーティングのマスク」の節を置く。ほかの表示の設定と同じく、保存ボタンを置かずに変えたらすぐ保存する。表示のページの「ブラウザに保存した設定を消す」の対象には含めない(サーバーの設定なので)。
-- 既にある表示の設定(localStorage)は移さない。
+- The primary key is (`owner`, `key`). Personal mode has no `app_user` row, so `owner` is held as a string and not as a foreign key.
+- The API is `GET /api/users/me/preferences` and `PATCH /api/users/me/preferences`. Unknown keys and values of the wrong shape return 422.
+- There are two keys this time: `content_rating.mask_levels` (an array of levels, default `["r","x","xx","xxx"]`) and `content_rating.mask_unrated` (boolean, default false).
+- A "Rating mask" section is placed under "Display" in the user settings. Like the other display settings, it has no save button and is saved as soon as it is changed. It is not covered by the display page's action that clears the settings stored in the browser (because it is a server setting).
+- Existing display settings (localStorage) are not moved.
 
 ### 7. API
 
-- `AssetSummary`、`RunOutputRef`、および `AssetSummary` を継ぐ一覧の応答に `content_rating`(段階、未判定は null)を加える。一覧は1回の問い合わせでまとめて引く(`bulk_titles` と同じ形)。
-- `AssetDetail` に `content_rating_detail`(2章の列と状態)を加える。
-- `PUT /api/assets/{id}/content-rating` で人が段階を選ぶ(`{"level": "x"}`。`null` で自動に戻す)。`POST /api/assets/{id}/content-rating/judge` で再判定。
-- `POST /api/settings/annotation/content-rating/backfill`(管理者)で一括判定。件数を返す。
-- 見せる範囲は今の Asset と同じ(ADR-0025。本人のものだけ)。
-- MCP の `get_asset`・`search_assets` とアシスタントのツールの結果に `content_rating` を加える。MCP からの書き込みは提供しない。
+- `content_rating` (the level, null if not rated) is added to `AssetSummary`, `RunOutputRef`, and the list responses that inherit from `AssetSummary`. Lists fetch it for all items in one query (the same shape as `bulk_titles`).
+- `content_rating_detail` (the columns of section 2 and the state) is added to `AssetDetail`.
+- `PUT /api/assets/{id}/content-rating` lets a person choose a level (`{"level": "x"}`. `null` reverts to automatic). `POST /api/assets/{id}/content-rating/judge` rates the image again.
+- `POST /api/settings/annotation/content-rating/backfill` (administrators) runs the bulk rating. It returns the number of images.
+- The visibility is the same as for Assets now (ADR-0025: only one's own).
+- `content_rating` is added to the results of `get_asset` and `search_assets` in MCP and to those of the assistant's tools. Writing through MCP is not provided.
 
 ## Options Considered
 
-- **WD の4段階をそのまま使う:** 実装は最も簡単だが、ユーザーの指示は5段階。explicit の中で性行為の有無を分けたいので、一般タグを併用する。
-- **最大の確率で基準の段階を決める:** 確率が割れたとき(general 0.45、sensitive 0.40 など)に弱い側に倒れる。マスクの用途では強い側に倒れる方がよいので、累積(中央値)にした。
-- **サーバーでぼかした派生画像を作る:** 元の画像をブラウザに渡さずに済むが、派生の種類と版が増え、マスクの設定を変えるたびに URL が変わる。アクセス制限が目的ではないので採らない。
-- **設定を localStorage に置く:** 既存の表示の設定と揃うが、端末ごとに設定し直すことになる。ユーザーの選択でサーバーにした。
-- **規則を設定画面で変えられるようにする:** 調整の手段は増えるが、画面と検証が重くなる。まずはコードの版で管理する。
+- **Use WD's four levels as they are:** the simplest to implement, but the user's instruction is five levels. General tags are used as well, in order to separate images with and without sexual acts within explicit.
+- **Decide the base level by the highest probability:** leans to the weaker side when the probabilities are split (general 0.45, sensitive 0.40, and so on). For masking it is better to lean to the stronger side, so the cumulative value (the median) was chosen.
+- **Make blurred derived images on the server:** the original image would not have to be passed to the browser, but there would be more kinds and versions of derived images, and URLs would change every time the mask setting changed. Restricting access is not the purpose, so this is not adopted.
+- **Keep the setting in localStorage:** consistent with the existing display settings, but it would have to be set again on every device. The user chose the server.
+- **Let the rules be changed on the settings screen:** gives more ways to tune, but makes the screen and validation heavier. For now they are managed by the version in the code.
 
 ## Trade-off Analysis
 
-- 判定は WD Tagger の精度に依存する。WD はイラスト向けで写真には向かない(ADR-0024)。人が直せることで補う。
-- マスクは表示のためのもので、ブラウザの開発者ツールや直接の URL では元の画像が見える。
-- 取り込みのたびに判定するので、レーティングをオンにすると CPU の負荷が増える(WD の推論1回分。Raspberry Pi 5 の vit で数秒)。
-- 判定が済むまでの数秒は未判定として扱われ、既定ではマスクされない。履歴は SSE と再取得で判定後の段階に更新する。
+- The rating depends on the accuracy of WD Tagger. WD is made for illustrations and is not suited to photos (ADR-0024). This is compensated for by letting people correct it.
+- The mask is for display, and the original image can be seen with the browser's developer tools or a direct URL.
+- Images are rated on every import, so turning rating on increases the CPU load (one WD inference. A few seconds with vit on a Raspberry Pi 5).
+- For the few seconds until rating is done, the image is treated as unrated and is not masked by default. The history updates to the rated level through SSE and refetching.
 
 ## Consequences
 
-- 新しい表が2つ(`asset_content_rating`、`user_preference`)。マイグレーション 0034。
-- サムネイルを描く場所が共通の部品に寄る。
-- `user_preference` は、これからのユーザーごとの設定にも使える。
+- Two new tables (`asset_content_rating`, `user_preference`). Migration 0034.
+- The places that draw thumbnails move to a shared component.
+- `user_preference` can also be used for future per-user settings.
 
 ## Action Items
 
-1. [ ] `domain/content_rating.py`(規則、判定、保存、一括の待ち行列)と、マイグレーション 0034。
-2. [ ] `WdTagger` から rating と引き上げのタグの確率を返し、annotator の worker で判定を書く(推定に相乗りする場合と、判定だけの場合)。
-3. [ ] 管理者設定(`content_rating_enabled`、一括判定、件数)。
-4. [ ] `user_preference` と `/api/users/me/preferences`。
-5. [ ] API(一覧の `content_rating`、詳細、人の選択、再判定)、MCP とアシスタントのツール。
-6. [ ] フロント: `AssetThumb`(マスクとバッジ)を5章の場所に入れる、ビューアの「レーティング」の節、ユーザー設定の「表示」の節、管理者設定。
-7. [ ] docs(`docs/content-rating.md`)、ADR-0024 3章に注記、README。
-8. [ ] (2026-10-15)マップ: ノードの `content_rating`、ぼかしたタイル、ツールバーの切り替え、プレビュー。
-9. [ ] (2026-10-15)マスクに戻すアイコン(`AssetThumb`)と、ビューア・比較の「マスクする」。
+1. [ ] `domain/content_rating.py` (rules, rating, storage, the bulk queue) and migration 0034.
+2. [ ] Return the probabilities of the rating and the raising tags from `WdTagger`, and write ratings in the annotator worker (both when sharing the inference for suggestions and when only rating).
+3. [ ] Admin settings (`content_rating_enabled`, bulk rating, number of images).
+4. [ ] `user_preference` and `/api/users/me/preferences`.
+5. [ ] API (`content_rating` in lists, details, a person's choice, rating again), MCP, and the assistant's tools.
+6. [ ] Frontend: put `AssetThumb` (mask and badge) in the places listed in section 5, the "Rating" section in the viewer, the "Display" section in the user settings, and the admin settings.
+7. [ ] docs (`docs/content-rating.md`), a note in ADR-0024, section 3, README.
+8. [ ] (2026-10-15) Map: `content_rating` on nodes, blurred tiles, the switch in the toolbar, the preview.
+9. [ ] (2026-10-15) The icon to mask again (`AssetThumb`), and "Mask again" in the viewer and Compare.

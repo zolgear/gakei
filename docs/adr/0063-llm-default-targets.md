@@ -1,74 +1,74 @@
-# ADR-0063: LLM・VLM の既定の送り先を、外部とローカルの2組で1か所に決める
+# ADR-0063: Set the default LLM and VLM targets in one place, as an external and a local pair
 
 **Status:** Proposed
 **Date:** 2026-11-06
 
-2026-11-06 に、ユーザーが #238 の進め方を決めた。LLM・VLM の既定の送り先(接続先とモデル名)は、外部とローカル(ユーザーの言葉では内部)の2組を1か所で決める。対象の画像を作ったモデルがローカルならローカルの既定を使い、外部なら外部の既定を使う。画面の言葉は、ADR-0051 3章の接続先の区分(外部 / ローカル)にそろえる。組み込みの既定のモデルは `gpt-6-luna` にする。
+On 2026-11-06, the user decided how to proceed with #238. The default targets for LLMs and VLMs (connection and model name) are set in one place, as two sets: external and local (the user's word was "internal"). If the model that made the target image is local, the local default is used; if it is external, the external default is used. The words on screen follow the connection types in ADR-0051 section 3 (external / local). The built-in default model becomes `gpt-6-luna`.
 
 ## Context
 
-- LLM・VLM のモデル名を、機能ごとに入れている(自動タイトル・タグ、生成のアシスタント、領域の検出、グループの名前の提案、SVG を書くモデル)。新しいモデルが出るたびに、管理者は同じ名前を何か所にも入れ直している。
-- 組み込みの既定のモデル名(`gpt-5.6-luna`)が、5か所のコードに直接書いてある。gpt-6 系が出て、古くなった。
-- 自動タイトル・タグだけは、「既定」と「ComfyUI の画像」の2つの組を持つ(ADR-0024 8章)。手元で作った画像を手元の VLM に送るための仕組みだが、見分け方はプロバイダーが `comfyui` かどうかで、接続先の区分(ADR-0051 3章の `locality`)とは別になっている。
-- 画像の生成の区分(外部 / ローカル)は、ADR-0051 3章で決まっている(`ip_usage.run_locality`。プロバイダーの接続の値、ComfyUI はワークフローの値を優先)。
+- LLM and VLM model names are entered per feature (automatic titles and tags, the generation assistant, region detection, group name suggestions, and the SVG author model). Every time a new model comes out, the administrator re-enters the same name in several places.
+- The built-in default model name (`gpt-5.6-luna`) is hard-coded in 5 places in the code. It became outdated when the gpt-6 family came out.
+- Only automatic titles and tags have two pairs, "Default" and "ComfyUI images" (ADR-0024 section 8). This was built so that images made locally can be sent to a local VLM, but it tells them apart by whether the provider is `comfyui`, which is separate from the connection type (`locality` in ADR-0051 section 3).
+- The type of an image generation (external / local) is already defined in ADR-0051 section 3 (`ip_usage.run_locality`: the value of the provider's connection; for ComfyUI, the value of the workflow takes precedence).
 
 ## Decision
 
-### 1. 既定の送り先(2組)
+### 1. Default targets (two sets)
 
-- 管理者設定の「LLM の接続先」の画面に、「既定の送り先」を置く。
-  - **外部の既定:** 接続先とモデル名。何も保存していなければ、組み込みの接続先(OpenAI の設定)と `gpt-6-luna`。
-  - **ローカルの既定:** 接続先とモデル名。保存していなければ外部の既定を使う(今の「ComfyUI の画像」の組が null なら既定と同じ、と同じ扱い)。
-- 保存先は `app_setting` の `llm_defaults.external` / `llm_defaults.local`(`{connection_id, model}`)。API は `PUT /api/settings/llm-connections/defaults`(管理者)で、一覧の応答 `GET /api/settings/llm-connections` の `defaults` に今の値を返す。既定の送り先が使う接続先(外部は保存していなければ組み込みの接続先)は、`register_usage` で「使っている」と答える(削除できない)。
-- 組み込みの既定のモデル名は `llm_connections.BUILTIN_DEFAULT_MODEL` の1か所だけに置く。
+- Place "Default targets" on the "LLM connections" screen in the admin settings.
+  - **External default:** connection and model name. If nothing is saved, the built-in connection (OpenAI settings) and `gpt-6-luna`.
+  - **Local default:** connection and model name. If nothing is saved, the external default is used (the same treatment as today's "ComfyUI images" pair, where null means the same as the default).
+- They are stored in `app_setting` as `llm_defaults.external` / `llm_defaults.local` (`{connection_id, model}`). The API is `PUT /api/settings/llm-connections/defaults` (administrators), and `defaults` in the list response `GET /api/settings/llm-connections` returns the current values. The connections that the default targets use (for external, the built-in connection if nothing is saved) are reported as "in use" through `register_usage` (they cannot be deleted).
+- The built-in default model name is kept in one place only, `llm_connections.BUILTIN_DEFAULT_MODEL`.
 
-### 2. 画像の区分
+### 2. The type of an image
 
-- 画像の区分は、その Asset を作った Run の区分(`ip_usage.run_locality`)。
-- Run の無い Asset(アップロード、スケッチ、合成)は外部として扱う。
-- 自動タイトル・タグの待ち行列は、1時間の上限に達した組の行を飛ばす(ADR-0024 8章)。そのため区分を SQL の条件でも表す(`llm_defaults.local_run_condition`。プロバイダーの接続先の値と、それを上書きする ComfyUI のワークフローの値から作る)。
+- The type of an image is the type of the Run that made the Asset (`ip_usage.run_locality`).
+- Assets without a Run (uploads, sketches, composites) are treated as external.
+- The queue of automatic titles and tags skips the rows of a pair that has reached its hourly limit (ADR-0024 section 8). For this, the type is also expressed as an SQL condition (`llm_defaults.local_run_condition`, built from the value of the provider's connection and the ComfyUI workflow value that overrides it).
 
-### 3. 各機能
+### 3. Each feature
 
-各機能の送り先は「既定の送り先」を既定にし、機能ごとに別の接続先とモデル名を選ぶこともできる(上書き)。上書きは、その機能のすべての画像に使う。
+The target of each feature defaults to the "Default target", and each feature can also choose a different connection and model name (an override). An override applies to all images of that feature.
 
-| 機能 | 既定の送り先の選び方 |
+| Feature | How the default target is chosen |
 |---|---|
-| 自動タイトル・タグ(LLM・VLM) | 対象の画像の区分。今の「既定」「ComfyUI の画像」の組は「外部の画像」「ローカルの画像」の上書きにする(用途ごと。null は既定の送り先) |
-| 領域の検出 | 対象の画像の区分 |
-| グループの名前の提案 | 名前を付ける集まりにローカルの画像が1枚でもあればローカル、無ければ外部 |
-| 生成のアシスタント | 外部(画像に結び付かない) |
-| SVG を書くモデル | 外部の既定の接続先が組み込みの接続先ならそのモデル名、そうでなければ `BUILTIN_DEFAULT_MODEL`。OpenAI の画像の API が書き手を呼ぶため |
+| Automatic titles and tags (LLM and VLM) | The type of the target image. Today's "Default" and "ComfyUI images" pairs become overrides for "External images" and "Local images" (per purpose; null means the default target) |
+| Region detection | The type of the target image |
+| Group name suggestions | Local if the cluster to be named contains even one local image, otherwise external |
+| Generation assistant | External (not tied to an image) |
+| SVG author model | If the connection of the external default is the built-in connection, its model name; otherwise `BUILTIN_DEFAULT_MODEL`. This is because the OpenAI image API calls the author model |
 
-### 4. 移行
+### 4. Migration
 
-- 機能ごとに保存してあるモデル名と接続先は、上書きとして残す(画面で「既定の送り先」に戻せる)。アシスタント・領域の検出・グループの名前の提案で、モデル名だけ(または接続先だけ)を保存していたら、もう片方は以前の既定(組み込みの接続先、組み込みの既定のモデル)で埋める。上書きは、接続先とモデル名をそろえて保存する(どちらかに null を送ると上書きを消す)。
-- 機能ごとに一度も保存していない項目は、既定の送り先に従う。今まで `gpt-5.6-luna` を使っていたところは、`gpt-6-luna` に変わる。
-- 自動タイトル・タグの組(`annotation.profiles`)は、読むときに移す。「既定」(`default`)は「外部の画像」(`external`)、「ComfyUI の画像」(`comfyui`)は「ローカルの画像」(`local`)の上書きになる。「ComfyUI の画像」の null(既定と同じ)は、送り先が変わらないよう「既定」の組で埋める。次に保存したとき新しい形で書く。
-- 見分け方がプロバイダーから区分に変わる。ComfyUI の接続先は既定では外部(ADR-0051 3章)なので、ComfyUI の接続先を「ローカル」にしない限り、ComfyUI の画像は「外部の画像」のマスを使う。区分は ADR-0051 の判定にも効く値なので、移行で勝手に変えない(利用者向けの説明は `docs/auto-tags.md`)。ローカルの接続先にした OpenAI 互換の画像のプロバイダーの画像も、ローカルの側に入る。
+- Model names and connections already saved per feature stay as overrides (they can be set back to "Default target" on the screen). For the assistant, region detection, and group name suggestions, if only the model name (or only the connection) was saved, the other half is filled in with the former default (the built-in connection, the built-in default model). An override is saved with the connection and model name together (sending null for either one deletes the override).
+- Items never saved for a feature follow the default targets. Where `gpt-5.6-luna` was used until now, it changes to `gpt-6-luna`.
+- The pairs of automatic titles and tags (`annotation.profiles`) are converted when they are read. "Default" (`default`) becomes the override for "External images" (`external`), and "ComfyUI images" (`comfyui`) becomes the override for "Local images" (`local`). A null for "ComfyUI images" (same as the default) is filled in with the "Default" pair so that the target does not change. The new form is written the next time the settings are saved.
+- Images are now told apart by type instead of by provider. A ComfyUI connection is external by default (ADR-0051 section 3), so unless the ComfyUI connection is set to "Local", ComfyUI images use the "External images" cells. The type also affects decisions made under ADR-0051, so the migration does not change it on its own (the explanation for users is in `docs/auto-tags.md`). Images from an OpenAI-compatible image provider whose connection is set to local also go to the local side.
 
-### 5. 対象外
+### 5. Out of scope
 
-- 画像のモデル(`gpt-image-*`)は `openai_spec` の一覧から選ぶので対象外。
-- 画像の埋め込み(ADR-0033)は、テキストのモデルと別の種類のモデルなので対象外。
-- 料金の単価(`openai_pricing.SVG_AUTHOR_PRICES`)は今のまま。LLM の料金を出すのは SVG の書き手だけなので、登録と結び付けない。
+- Image models (`gpt-image-*`) are chosen from the list in `openai_spec`, so they are out of scope.
+- Image embeddings (ADR-0033) use a different kind of model from text models, so they are out of scope.
+- Unit prices (`openai_pricing.SVG_AUTHOR_PRICES`) stay as they are. The SVG author model is the only place where an LLM cost is shown, so prices are not tied to this registration.
 
 ## Options Considered
 
-- **接続先ごとに既定のモデルを持たせる:** 機能は接続先だけ選ぶ。外部とローカルを使い分けるには、結局機能ごとに接続先を2つ選ぶことになり、入れ直す場所が減らない。
-- **全体で1つの既定のモデル:** ローカルの接続先(Ollama など)に gpt の名前を送ってしまう。
-- **接続先ごとにモデルの一覧を登録して選ぶ:** 画面の変更が一番大きく、モデル名を1か所で変える目的には要らない。
+- **Give each connection a default model:** a feature chooses only a connection. To use external and local separately, each feature would still have to choose two connections, so the number of places to re-enter does not go down.
+- **One default model for everything:** it would send a gpt name to a local connection (such as Ollama).
+- **Register a list of models per connection and choose from it:** this needs the largest screen changes, and is not needed for the goal of changing the model name in one place.
 
 ## Consequences
 
-- 新しいモデルに変えるときは、既定の送り先の1か所を変えればよい。
-- ローカルの既定を決めておけば、ローカルで作った画像はどの機能でもローカルの接続先に送る。
-- 自動タイトル・タグの組の見分け方が、プロバイダーから区分に変わる。
+- To switch to a new model, only the default targets need to be changed, in one place.
+- Once a local default is set, images made locally are sent to the local connection in every feature.
+- The pairs of automatic titles and tags are told apart by type instead of by provider.
 
 ## Action Items
 
-- [x] 既定の送り先と `BUILTIN_DEFAULT_MODEL`(`app/domain/llm_defaults.py`)、API
-- [x] 各機能の上書きを任意にし、画像の区分で既定の送り先を選ぶ
-- [x] 自動タイトル・タグの待ち行列の、組ごとの止め方を区分に合わせる
-- [x] 画面(「LLM の接続先」の既定の送り先、各機能の接続先の「既定の送り先」)
-- [x] ADR-0024 8章、ADR-0032、ADR-0048、ADR-0053、ADR-0056、ADR-0062 に注記
+- [x] Default targets and `BUILTIN_DEFAULT_MODEL` (`app/domain/llm_defaults.py`), API
+- [x] Make the override in each feature optional, and choose the default target by the type of the image
+- [x] Match the per-pair pausing in the queue of automatic titles and tags to the type
+- [x] Screens (the default targets in "LLM connections", and "Default target" in the connection choice of each feature)
+- [x] Notes in ADR-0024 section 8, ADR-0032, ADR-0048, ADR-0053, ADR-0056, and ADR-0062

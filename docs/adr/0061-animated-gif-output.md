@@ -1,66 +1,66 @@
-# ADR-0061: アニメーション GIF の出力(GPT Image 2.6)
+# ADR-0061: Animated GIF output (GPT Image 2.6)
 
 **Status:** Proposed
 **Date:** 2026-11-05
 
-2026-11-05 に、ユーザーが GPT Image 2.6 への対応を決めた(#233。段1 モデルと `complexity`、段3 GIF、段2 markup、段4 SVG の順)。この ADR は段3(アニメーション GIF の出力)を決める。
+On 2026-11-05, the user decided to support GPT Image 2.6 (#233, in this order: stage 1, the models and `complexity`; stage 3, GIF; stage 2, markup; stage 4, SVG). This ADR decides stage 3, animated GIF output.
 
 ## Context
 
-- GPT Image 2.6(Sunburst / Flare)は、Generate と Edit で `output_format: "gif"` を受け、アニメーション GIF を返す(ガイドは Generate だけと書いているが、2026-11-05 の実機で Edit も 512x512 の4コマの GIF を返した。入力画像の内容を動かせる)。
-- 2026-11-05 に、実機(`quality=low`)で次のことを確かめた。
-  - コマの数は `frame_count` で、2〜16(既定 9)。17 を送ると 400 になる。公式のガイドは 2〜64 と書いているが、API は 16 までしか受けない。
-  - 1コマの表示時間は `frame_duration_ms` で、20〜2000(既定 200)。返る GIF は無限にループする。
-  - `size` は1コマの大きさを表す。API は全コマを1枚のシートに並べて描き、そのシートが通常のサイズの制約(総ピクセル 655,360〜8,294,400、長辺 3840 以下)に収まらなければ 400 を返す。
-    - 例: 1024x1024 の2コマ、256x256 の9コマは断られた。512x512 の4コマは通った。
-    - `auto` にすると、API がコマの大きさを選ぶ(4コマで 512x512)。
-    - シートへの並べ方は公開されていない。
-  - 料金は、通常の画像と同じく出力のトークンで決まる(512x512 の4コマ、low で 555 トークン)。式は公開されていない。
-  - ストリーミングと途中経過画像は使えない。
-- 今の GAKEI は、原本の形式を PNG / JPEG / WebP に限っている(取り込み、プロバイダーの拡張子の対応、派生の作り方)。派生は WebP で、ビューアは初めにプレビューの派生を出し、拡大したときだけ原本に切り替える(ADR-0004)。
+- GPT Image 2.6 (Sunburst / Flare) accepts `output_format: "gif"` for Generate and Edit and returns an animated GIF. (The guide mentions Generate only, but in a real API test on 2026-11-05, Edit also returned a 512x512 GIF with 4 frames. It can animate the content of the input image.)
+- The following was confirmed with the real API (`quality=low`) on 2026-11-05.
+  - The number of frames is `frame_count`, from 2 to 16 (default 9). Sending 17 returns 400. The official guide says 2 to 64, but the API accepts only up to 16.
+  - The display time of one frame is `frame_duration_ms`, from 20 to 2000 (default 200). The returned GIF loops forever.
+  - `size` is the size of one frame. The API draws all frames side by side on a single sheet, and returns 400 if that sheet does not fit the normal size constraints (655,360 to 8,294,400 total pixels, long edge of 3840 or less).
+    - Examples: 2 frames of 1024x1024 and 9 frames of 256x256 were rejected. 4 frames of 512x512 were accepted.
+    - With `auto`, the API chooses the frame size (512x512 for 4 frames).
+    - How the frames are laid out on the sheet is not published.
+  - As with normal images, the cost is determined by output tokens (555 tokens for 4 frames of 512x512 at low). The formula is not published.
+  - Streaming and partial images are not available.
+- GAKEI currently limits originals to PNG / JPEG / WebP (in ingestion, in the providers' mapping of file extensions, and in how derived images are made). Derived images are WebP. The viewer first shows the preview derived image and switches to the original only when zoomed in (ADR-0004).
 
 ## Decision
 
-1. **フォーム:** 2.6 の Generate と Edit で、ファイル形式に GIF を出す。GIF のときだけ「コマ数」(2〜16)と「1コマの時間」(ミリ秒、20〜2000)を出す。途中経過の表示と圧縮率は、GIF では使えない。
-2. **大きさの検証:** GIF のときは、サイズ欄を1コマの大きさとして検証する。
-   - 制約は capabilities の `gif_frame_size` に持つ: 16 の倍数、縦横比 1:3〜3:1、長辺 1920 以下、総ピクセル 65,536〜2,073,600。シートは少なくとも2×2のコマを並べるので、通常の上限の半分の長辺・4分の1の総ピクセルを上限にした。
-   - 並べ方が公開されていないため、シートに収まるかは確かめない。API の 400 の文をそのまま失敗の理由として見せる。
-   - フォームでは、GIF にしたときにサイズを `auto` にするよう説明で勧める。
-3. **保存:** 生成の結果(`kind = generated`)に限って GIF を原本として受け入れ、変換せずに保存する(ADR-0004 3章のとおり、原本は不変)。アップロードでは受けない。
-4. **派生:** サムネイル・カード・プレビューは、1コマ目から作る WebP のまま(作り方は変えないので、ADR-0036 の版は上げない)。一覧が軽いままになる。
-5. **表示:** ビューアは、GIF のときだけ最初から原本を出す(ブラウザの `<img>` が再生する)。一覧のタイルは派生の静止画のまま。
-6. **入力にしない:** GIF の Asset は、Run の入力(Edit の入力、参照画像)に使えない。Run の作成で 422 にする。1コマ目だけを送ると、利用者が思った画像と違うものが送られるため。使いたいときは、ビューアで静止画として保存し直す方法を後で考える。
-7. **系列の埋め込み(ADR-0014):** GIF のダウンロードには系列の情報を埋め込まない(原本をそのまま返す)。
-8. **参考価格:** GIF は見積もらない(式が公開されていないため)。実行後の料金は、これまでどおり応答の `usage` から求める。
+1. **Form:** offer GIF as a file format for Generate and Edit on 2.6. Only when GIF is selected, show "Frames" (2 to 16) and "Frame duration" (milliseconds, 20 to 2000). Partial images and the compression level are not available with GIF.
+2. **Size validation:** for GIF, validate the size field as the size of one frame.
+   - The constraints are in `gif_frame_size` in capabilities: multiples of 16, aspect ratio 1:3 to 3:1, long edge of 1920 or less, and 65,536 to 2,073,600 total pixels. The sheet holds at least 2×2 frames, so the upper limits are half the normal long edge and a quarter of the normal total pixels.
+   - Because the layout is not published, GAKEI does not check whether the frames fit on the sheet. It shows the text of the API's 400 as is, as the reason for the failure.
+   - The form's description recommends setting the size to `auto` when GIF is selected.
+3. **Storage:** accept GIF as an original only for generated results (`kind = generated`), and store it without conversion (originals are immutable, as in ADR-0004 section 3). GIF uploads are not accepted.
+4. **Derived images:** thumbnails, cards, and previews stay WebP, made from the first frame. (How they are made does not change, so the version of ADR-0036 is not bumped.) Lists stay light.
+5. **Display:** only for GIF, the viewer shows the original from the start (the browser's `<img>` plays it). List tiles keep showing the still derived image.
+6. **Not usable as input:** a GIF Asset cannot be an input to a Run (an Edit input or a reference image). Creating such a Run returns 422. Sending only the first frame would send something other than the image the user had in mind. A way to save it again as a still image from the viewer, for when it is needed as input, will be considered later.
+7. **Embedded lineage (ADR-0014):** GIF downloads do not carry embedded lineage (the original is returned as is).
+8. **Estimated cost:** GIF is not estimated, because the formula is not published. The cost after execution is still computed from `usage` in the response.
 
 ## Options Considered
 
-### サイズ欄の意味
+### Meaning of the size field
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: 1コマの大きさとして検証し、シートは API に任せる(採用) | API の `size` の意味と同じ。並べ方を推測しないので、API が変わっても壊れない |
-| B: シートの並べ方を推測して、GAKEI で総ピクセルを確かめる | 送る前に断れるが、並べ方は公開されておらず(2コマで 4×2 を試すなど)、外れると正しい指定まで断る |
-| C: GIF ではサイズを `auto` に固定する | 単純だが、コマの大きさを選べなくなる |
+| A: Validate it as the size of one frame and leave the sheet to the API (chosen) | Same meaning as `size` in the API. The layout is not guessed, so an API change does not break it |
+| B: Guess the sheet layout and check the total pixels in GAKEI | Can reject before sending, but the layout is not published (for example, trying 4×2 for 2 frames), and a wrong guess rejects valid settings too |
+| C: Fix the size to `auto` for GIF | Simple, but the frame size can no longer be chosen |
 
-### 入力に使うとき
+### Using a GIF as input
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: 入力にしない(採用) | 送る画像と見えている画像が食い違わない |
-| B: 1コマ目を PNG にして送る | 便利だが、利用者の知らない変換が証跡(`run_input`)の外で起きる |
+| A: Not usable as input (chosen) | The image that is sent never differs from the image that is seen |
+| B: Convert the first frame to PNG and send it | Convenient, but a conversion the user does not know about happens outside the record (`run_input`) |
 
 ## Trade-off Analysis
 
-GIF の原本をそのまま再生すると、ビューアは派生より重い原本を読む。ただし、コマが小さく(最大 1920px)、コマ数も 16 までなので、4K の PNG の原本より大きくなることは少ない。一覧は派生の静止画のままなので、一覧の重さは変わらない。
+Because the GIF original is played as is, the viewer loads an original that is heavier than the derived image. However, frames are small (1920px at most) and there are at most 16 of them, so a GIF is rarely larger than a 4K PNG original. Lists keep using the still derived images, so they do not get heavier.
 
 ## Consequences
 
-- 2.6 の Generate と Edit で GIF を作り、履歴とビューアで再生できる。
-- GIF は Edit の入力にできない。編集を重ねたいときは、PNG で作り直す。
-- 原本の形式が4つになる。原本の形式で分けている処理(拡張子、ダウンロード、Mod の書き出し)は GIF も扱う。
+- GIFs can be made with Generate and Edit on 2.6 and played in the history and the viewer.
+- GIFs cannot be Edit inputs. To keep editing, make the image again as PNG.
+- There are now four original formats. Code that branches on the original format (extensions, downloads, export by Mods) also handles GIF.
 
 ## Action Items
 
-1. [ ] GIF を静止画(1コマ目、または選んだコマ)として保存し直す操作を考える(入力にしたいとき)
-2. [ ] GIF の出力のトークン数を、コマ数と大きさごとに実測し、参考価格の式を探す
+1. [ ] Consider an operation that saves a GIF again as a still image (the first frame or a chosen frame), for when it is wanted as input
+2. [ ] Measure the output tokens of GIF output by frame count and size, and look for a formula for the estimated cost

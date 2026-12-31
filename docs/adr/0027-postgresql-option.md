@@ -1,144 +1,144 @@
-# ADR-0027: メタデータの DB に PostgreSQL も選べるようにする
+# ADR-0027: Make PostgreSQL selectable as the metadata DB
 
 **Status:** Proposed
 **Date:** 2026-09-29
 
-2026-09-29 にユーザーが次の3点を決めた。
+On 2026-09-29 the user decided these three points.
 
-- 今回は DB を選べるようにするだけにする。ジョブの実行は今と同じく api プロセスの中で行い、コンテナは1つのまま。worker の分離と複数台の構成は別の Issue にする。
-- 今の SQLite のデータを PostgreSQL に移すツールを用意する。
-- Docker Compose のファイルは1つのまま、PostgreSQL を同梱する構成に変える。コメントアウトで SQLite に戻せるようにする(当初は別ファイルを足す案だったが、同日ユーザーが1ファイルにすると決めた)。
+- This time, only make the DB selectable. Jobs are still executed inside the api process as now, and there is still one container. Separating the worker and running on several machines go in a separate Issue.
+- Provide a tool that moves current SQLite data to PostgreSQL.
+- Keep a single Docker Compose file and change it to a setup that bundles PostgreSQL. Commenting parts out must bring back SQLite (the original plan was to add a separate file, but on the same day the user decided on one file).
 
-文字列の列の扱い(2章)を足したうえで、同日、この ADR の内容がユーザーに承認された。
+After the handling of string columns (section 2) was added, the user approved the content of this ADR on the same day.
 
 ## Context
 
-ローカルMVP(ADR-0008)は、メタデータを `DATA_DIR/gakei.db`(SQLite、WAL)に保存する。個人の PC ではこれで十分だが、複数人でサーバーに置く運用(Docker、ADR-0016。OIDC 認証、ADR-0019)では、次の点で PostgreSQL が欲しくなる。
+The local MVP (ADR-0008) saves metadata in `DATA_DIR/gakei.db` (SQLite, WAL). This is enough for an individual's PC. But when it runs on a server for several people (Docker, ADR-0016; OIDC authentication, ADR-0019), PostgreSQL becomes desirable for these reasons.
 
-- 管理者が使い慣れた道具(`pg_dump`、マネージドサービスの自動バックアップ)でバックアップを取れる。
-- 同時に書き込む人が増えても、ロックの待ちが DB 全体に掛からない。
-- 本線の設計(ADR-0002)は PostgreSQL 前提で、先にアプリが両方で動くことを確かめておける。
+- Admins can take backups with tools they know (`pg_dump`, automatic backups in managed services).
+- As the number of people writing at the same time grows, lock waits do not affect the whole DB.
+- The design of the main track (ADR-0002) assumes PostgreSQL, and we can confirm ahead of time that the app works on both.
 
-コードは当初から両対応を意識して書いてある(`Uuid` 型、tz 付き日時の `UtcDateTime`、マイグレーションの `batch_alter_table`)。SQLite に依存しているのは、接続の作り方(`db.py`、`main.py`、`backfill_embedded_meta`)と、検索で使う `json_extract`(`domain/search.py`)くらいである。
+The code has been written with both in mind from the start (the `Uuid` type, `UtcDateTime` for tz-aware datetimes, `batch_alter_table` in migrations). The only dependencies on SQLite are roughly how connections are made (`db.py`, `main.py`, `backfill_embedded_meta`) and `json_extract` used in search (`domain/search.py`).
 
-Issue [#4](https://github.com/zolgear/gakei/issues/4)。
+Issue [#4](https://github.com/zolgear/gakei/issues/4).
 
 ## Decision
 
-### 1. 接続先の指定
+### 1. Specifying the connection
 
-- 環境変数 `DATABASE_URL` を足す。未指定なら、これまでどおり `DATA_DIR/gakei.db`(SQLite)を使う。個人の PC(`run.sh` / `run.bat`)の既定は変えない。
-- PostgreSQL は `postgresql://user:pass@host:5432/gakei` の形で指定する。ドライバは psycopg 3(`psycopg[binary]`)で、`postgresql://` と `postgres://` は内部で `postgresql+psycopg://` に読み替える。
-- PostgreSQL のバージョンは 15 以上を対象にする(CI は 17 で回す)。
-- `DATABASE_URL` を使う場合でも `DATA_DIR` は要る。画像(`assets/`、`derived/`)、アバター、`secrets.json`、ONNX のモデルは、これまでどおり `DATA_DIR` に置く。
-- 接続文字列はログや画面に出さない。出す場合はパスワードを伏せる(`render_as_string(hide_password=True)`)。
-- 起動時に PostgreSQL に接続できなければ、分かる文言(日本語と英語)を出して起動を中止する。
-- 2026-10-06 追記(Issue #84): 起動時に、DB の今のリビジョン(`alembic_version`)がこの版のマイグレーションに含まれるかを確かめる。含まれなければ(より新しい版の GAKEI で移行した DB を古い版で開いた。イメージのタグを戻したときなど)、`upgrade head` を実行せず DB にも触れずに、分かる文言(日本語と英語。DB のリビジョンとこの版の番号を出し、新しい版で起動するか更新前のバックアップから戻すよう案内する)で起動を中止する。SQLite と PostgreSQL の両方が対象。検査は `run_migrations` の中に置き、`backfill_embedded_meta` も同じく止まる。`migrate_to_postgres` は移行元が新しい版の DB なら中止し、`regenerate_derivatives` も中止する(新しい版の派生を `--prune` で消さないため)。`migrate_storage` は DB の `blob_key` を読んでコピーするだけなので止めない。
-- 設定画面からは変えない(`.env` と環境変数だけ)。DB を変えるとデータの置き場所が変わるため。
+- Add the environment variable `DATABASE_URL`. If it is not set, `DATA_DIR/gakei.db` (SQLite) is used as before. The default on personal PCs (`run.sh` / `run.bat`) does not change.
+- PostgreSQL is specified in the form `postgresql://user:pass@host:5432/gakei`. The driver is psycopg 3 (`psycopg[binary]`), and `postgresql://` and `postgres://` are converted internally to `postgresql+psycopg://`.
+- PostgreSQL 15 or later is supported (CI runs on 17).
+- `DATA_DIR` is needed even when `DATABASE_URL` is used. Images (`assets/`, `derived/`), avatars, `secrets.json`, and the ONNX models stay in `DATA_DIR` as before.
+- The connection string is not shown in logs or on the screen. If it must be shown, the password is masked (`render_as_string(hide_password=True)`).
+- If PostgreSQL cannot be reached at startup, startup is aborted with a clear message (Japanese and English).
+- Added 2026-10-06 (Issue #84): at startup, check whether the DB's current revision (`alembic_version`) is among the migrations of this version. If it is not (a DB migrated by a newer version of GAKEI was opened with an older one, for example after moving the image tag back), abort startup without running `upgrade head` and without touching the DB, with a clear message (Japanese and English. It shows the DB's revision and this version's number, and advises starting with the newer version or restoring from a backup made before the update). This applies to both SQLite and PostgreSQL. The check is inside `run_migrations`, and `backfill_embedded_meta` stops in the same way. `migrate_to_postgres` aborts if the source is a DB from a newer version, and `regenerate_derivatives` aborts too (so that `--prune` does not delete derived images from a newer version). `migrate_storage` only reads `blob_key` from the DB and copies, so it is not stopped.
+- It cannot be changed from the settings screen (only `.env` and environment variables), because changing the DB changes where the data is.
 
-### 2. 型と書き方
+### 2. Types and how to write them
 
-- JSON の列は、PostgreSQL では `JSONB` にする。モデルでは `JSON().with_variant(JSONB(), "postgresql")` の型を1つ定義して全列で使い、マイグレーション `0020` で PostgreSQL の既存の列を `JSONB` に変える(SQLite では何もしない)。`json` 型は等値比較ができず、`DISTINCT` や重複の確認で失敗するため。
-- 文字列の列は、次のように分ける。PostgreSQL は `VARCHAR(n)` を超える値を拒むが、SQLite は長さを無視して通す。これまで SQLite で実質「長さ制限なし」で動いてきたため、利用者や外部から来る値で PostgreSQL だけが失敗することを避ける。
-  - **利用者や外部から来る文字列**(タイトル、タグ、名前、プロンプト、エラー文言、メールアドレス、ワークフロー名など)は `TEXT` にする。モデルでは長さのない `String` / `Text` にし、PostgreSQL の既存の列はマイグレーション `0020` で `TEXT` に変える(SQLite では何もしない)。長さの上限が要るものは、API の入力検証(Pydantic の `max_length`)で弾く。
-  - **コードが決める値**(`status`、`kind`、`role`、`origin`、sha256 など)は `VARCHAR(n)` のままにする。長さが決まっているので、超えたらバグとして気づけるほうがよい。
-  - PostgreSQL の `TEXT` と `VARCHAR(n)` は格納も性能も同じで、違いは長さの検査だけである。索引と一意制約もそのまま張れる。
-- 検索の `json_extract` は、SQLAlchemy の `Asset.embedded_meta["prompt"].as_string()` に書き換える。SQLite では `json_extract`、PostgreSQL では `->>` になり、1つの書き方で両方に通る。
-- マイグレーション 0001〜0019 は書き換えない。PostgreSQL でもそのまま通ることをテストで確かめる。
-- 次の違いは、実装のときに全体を見直して揃える。
-  - **失敗後のトランザクション:** PostgreSQL では、一意制約違反などの後はロールバックするまで同じトランザクションを使えない。例外を捕まえて続ける箇所は、`begin_nested()`(SAVEPOINT)で囲む。
-  - **並び順:** `NULL` の位置(SQLite は昇順で先頭、PostgreSQL は末尾)と文字列の照合順が違う。画面に出る並びが変わる箇所は、`nulls_last()` などで明示するか、同順位の場合の並べ方を id などで決める。
-  - **大文字小文字:** 部分一致は今の `lower(...) LIKE ... ESCAPE '\'` のままにする(両方で同じ結果になる)。
-- **NUL 文字(2026-10-01 追記):** PostgreSQL は NUL(`\u0000`)を含む文字列を `TEXT` / `JSONB` に保存できず、問い合わせの引数にあっても失敗する(SQLite は通す)。両方の DB で同じ振る舞いにするため、入口で次のように揃える(共通の関数は `domain/text_safety.py`)。
-  - **利用者のリクエスト**(REST の本文・パス・クエリ・フォーム、MCP のツール引数)は、どこかの文字列(入れ子の値と dict のキーを含む)に NUL があれば 422(MCP はツールのエラー)で拒む。黙って消すと、利用者が送ったものと違う値が保存される(ComfyUI のテンプレートは書き換えない。ADR-0013)。REST はアプリ全体の依存(`api/request_text.py`)で全ルートに掛け、個々のスキーマには書かない。
-  - **外部から来るテキスト**(アップロードした画像の埋め込みメタ情報、プロバイダーの応答とエラー、自動タイトル・タグの推定結果とエラー、IdP のクレーム)は、NUL を取り除き、UTF-8 にできない文字(対になっていないサロゲート)を置き換えてから保存する。拒むと Run の記録や取り込みが失敗するため。
+- JSON columns are `JSONB` on PostgreSQL. The models define one type, `JSON().with_variant(JSONB(), "postgresql")`, and use it for every column, and migration `0020` changes existing PostgreSQL columns to `JSONB` (it does nothing on SQLite). This is because the `json` type cannot be compared for equality and fails in `DISTINCT` and duplicate checks.
+- String columns are divided as follows. PostgreSQL rejects values longer than `VARCHAR(n)`, while SQLite ignores the length and lets them through. Until now, SQLite has in effect run with "no length limit", so we want to avoid failures only on PostgreSQL for values that come from users or outside.
+  - **Strings that come from users or outside** (titles, tags, names, prompts, error messages, email addresses, workflow names, and so on) are `TEXT`. In the models they are `String` / `Text` without a length, and migration `0020` changes existing PostgreSQL columns to `TEXT` (it does nothing on SQLite). Where a length limit is needed, API input validation (`max_length` in Pydantic) rejects the value.
+  - **Values determined by the code** (`status`, `kind`, `role`, `origin`, sha256, and so on) stay `VARCHAR(n)`. Their length is fixed, so it is better to notice an excess as a bug.
+  - In PostgreSQL, `TEXT` and `VARCHAR(n)` are the same in storage and performance; the only difference is the length check. Indexes and unique constraints can be placed on them as they are.
+- `json_extract` in search is rewritten as SQLAlchemy's `Asset.embedded_meta["prompt"].as_string()`. It becomes `json_extract` on SQLite and `->>` on PostgreSQL, so one form works on both.
+- Migrations 0001 to 0019 are not rewritten. Tests check that they pass on PostgreSQL as they are.
+- The following differences are reviewed across the whole code and made consistent during implementation.
+  - **Transactions after a failure:** on PostgreSQL, after a unique constraint violation or similar, the same transaction cannot be used until it is rolled back. Places that catch an exception and continue are wrapped in `begin_nested()` (SAVEPOINT).
+  - **Sort order:** the position of `NULL` (first in ascending order on SQLite, last on PostgreSQL) and string collation differ. Where the order shown on the screen would change, state it explicitly with `nulls_last()` or similar, or define how ties are ordered, by id for example.
+  - **Case:** partial matching stays as the current `lower(...) LIKE ... ESCAPE '\'` (it gives the same result on both).
+- **NUL characters (added 2026-10-01):** PostgreSQL cannot store strings containing NUL (`\u0000`) in `TEXT` / `JSONB`, and fails even when one is in a query parameter (SQLite lets it through). To make both DBs behave the same, it is handled at the entrance as follows (the shared functions are in `domain/text_safety.py`).
+  - **User requests** (REST body, path, query, and form; MCP tool arguments) are rejected with a 422 (a tool error in MCP) if any string contains NUL, including nested values and dict keys. Removing it silently would save a value different from what the user sent (ComfyUI templates are not rewritten. ADR-0013). For REST, an app-wide dependency (`api/request_text.py`) applies this to every route, and it is not written in individual schemas.
+  - **Text that comes from outside** (metadata embedded in uploaded images, provider responses and errors, results and errors of automatic titles and tags, IdP claims) is saved after removing NUL and replacing characters that cannot be made into UTF-8 (unpaired surrogates). Rejecting it would make recording a Run or an import fail.
 
-### 3. ジョブの実行
+### 3. Job execution
 
-今回は変えない。runner は api プロセスの中で動き、`status = 'queued'` の行を選んでから、`WHERE status = 'queued'` を付けて `running` に更新し、取れなければ諦める。この取り方は PostgreSQL でも正しい。`SELECT ... FOR UPDATE SKIP LOCKED` と `LISTEN/NOTIFY`(ADR-0005)は、worker を分けるときに入れる。
+This does not change this time. The runner works inside the api process. It selects a row with `status = 'queued'`, updates it to `running` with `WHERE status = 'queued'`, and gives up if it could not take it. This way of taking a job is correct on PostgreSQL too. `SELECT ... FOR UPDATE SKIP LOCKED` and `LISTEN/NOTIFY` (ADR-0005) come in when the worker is separated.
 
-そのため、PostgreSQL を使う場合でも、GAKEI のプロセス(コンテナ)は1つだけにする。同じ DB に2つの GAKEI をつなぐと、SSE の通知が届かず、起動時の「実行中のまま止まった Run を戻す」処理が他方の Run を壊す。この制約は `docs/` に書く。
+So even with PostgreSQL, there must be only one GAKEI process (container). If two GAKEIs connect to the same DB, SSE notifications do not arrive, and the startup step that "recovers Runs left in the running state" damages the other's Runs. This constraint is written in `docs/`.
 
-### 4. SQLite から PostgreSQL への移行ツール
+### 4. Migration tool from SQLite to PostgreSQL
 
 ```bash
 uv run python -m app.tools.migrate_to_postgres --to postgresql://user:pass@host/gakei [--dry-run]
 ```
 
-- 読み込み元は、`DATA_DIR/gakei.db`(`--from` で変えられる)。GAKEI を止めてから使う。
-- 移行先は空の DB に限る(GAKEI のテーブルが1つでもあれば中止する)。移行先には Alembic で最新のスキーマを作ってから、全テーブルを外部キーの順にコピーし、最後に行数を突き合わせる。途中で失敗したら全体をロールバックする。
-- 読み込み元のスキーマが最新でなければ中止する(先に今の版の GAKEI を1回起動すれば最新になる)。
-- 画像のファイル(`DATA_DIR`)は移さない。移行後も同じ `DATA_DIR` を使う。
-- `--dry-run` は、両方に接続して、テーブルごとの行数を表示するだけにする。
-- 元の SQLite ファイルは消さない。戻したい場合は `DATABASE_URL` を外せば元の状態で動く(移行後に PostgreSQL 側で増えたデータは戻らない)。
-- PostgreSQL から SQLite へ戻すツールは作らない。
+- The source is `DATA_DIR/gakei.db` (it can be changed with `--from`). Use it with GAKEI stopped.
+- The target must be an empty DB (it aborts if there is even one GAKEI table). It creates the latest schema in the target with Alembic, copies all tables in foreign key order, and finally compares row counts. If it fails partway, everything is rolled back.
+- It aborts if the source schema is not the latest (starting the current version of GAKEI once first brings it up to date).
+- Image files (`DATA_DIR`) are not moved. The same `DATA_DIR` is used after the migration.
+- `--dry-run` only connects to both and shows the number of rows per table.
+- The original SQLite file is not deleted. To go back, remove `DATABASE_URL` and it works in its original state (data added on the PostgreSQL side after the migration does not come back).
+- No tool for going back from PostgreSQL to SQLite is made.
 
 ### 5. Docker Compose
 
-- `compose.yaml` を、`postgres:17` のサービス(名前付きボリューム `gakei-pg`、ヘルスチェック付き)を同梱する構成に変える。GAKEI には `DATABASE_URL` を設定し、PostgreSQL が起動してから立ち上がるようにする(`depends_on` の `condition: service_healthy`)。
-- SQLite で使いたい場合は、PostgreSQL のサービス、`depends_on`、`DATABASE_URL` の行をコメントアウトする。どこを外せばよいかをファイルの中のコメントに書く。
-- DB のパスワードは `.env` の `POSTGRES_PASSWORD` で指定する。未指定なら起動しない(Compose の `${POSTGRES_PASSWORD:?...}`)。
-- PostgreSQL のポートはホストに公開しない。
-- **これまで Compose で使ってきた人への影響:** 更新後にそのまま `docker compose up` すると、空の PostgreSQL につながり、今までのデータが見えなくなる(SQLite のファイルはボリューム `gakei-data` に残っていて消えない)。移行ツール(4章)で移すか、コメントアウトで SQLite のまま使う。リポジトリの Compose をそのまま使っている利用者はほぼいないと見込み、この案内はリリースノートに書くだけにする(同日のユーザーの判断)。
-- GHCR のイメージを使う README の `docker run` の例は、SQLite のまま変えない。外部の PostgreSQL につなぐ場合は `DATABASE_URL` を渡すだけでよい。
-- 2026-10-03 追記(ADR-0033): 画像の埋め込みの検索に pgvector を使うため、同梱のイメージを `pgvector/pgvector:pg17` に替える。同じメジャーバージョンなので、既存のボリュームはそのまま使える。外部の PostgreSQL で拡張 `vector` を使えない場合も、GAKEI は動く(埋め込みの検索は numpy の全件比較になる)。
+- Change `compose.yaml` to a setup that bundles a `postgres:17` service (with the named volume `gakei-pg` and a health check). Set `DATABASE_URL` for GAKEI, and make it start after PostgreSQL is up (`condition: service_healthy` in `depends_on`).
+- To use SQLite, comment out the PostgreSQL service, `depends_on`, and the `DATABASE_URL` line. Comments in the file say which parts to remove.
+- The DB password is set with `POSTGRES_PASSWORD` in `.env`. If it is not set, it does not start (`${POSTGRES_PASSWORD:?...}` in Compose).
+- The PostgreSQL port is not published to the host.
+- **Effect on people who have been using Compose:** running `docker compose up` as is after updating connects to an empty PostgreSQL, and existing data is no longer visible (the SQLite file remains in the volume `gakei-data` and is not deleted). Move it with the migration tool (section 4), or comment out the parts to keep using SQLite. We expect that almost no users run the repository's Compose file as is, so this notice goes only in the release notes (the user's decision on the same day).
+- The README's `docker run` example that uses the GHCR image stays on SQLite. To connect to an external PostgreSQL, just pass `DATABASE_URL`.
+- Added 2026-10-03 (ADR-0033): to use pgvector for searching image embeddings, the bundled image is replaced with `pgvector/pgvector:pg17`. It is the same major version, so existing volumes can be used as they are. GAKEI also works with an external PostgreSQL where the `vector` extension is not available (embedding search then compares everything with numpy).
 
-### 6. テストと CI
+### 6. Tests and CI
 
-- テストは、環境変数 `GAKEI_TEST_DATABASE_URL`(PostgreSQL のサーバーへの接続)があれば、テストごとに一時的な DB を作って PostgreSQL で走る。無ければこれまでどおり SQLite。既定の `uv run pytest` は変わらない。
-- CI に PostgreSQL のジョブを足す(Ubuntu、`services` で `postgres:17`、PR でも走らせる)。バックエンドのテストを全部 PostgreSQL で回す。
-  - 2026-10-03 追記(ADR-0033): `services` のイメージを `pgvector/pgvector:pg17` に替える。拡張が無い場合に numpy に切り替わることも、テストで確かめる。
-- マイグレーションのテストは、両方の DB で `upgrade head` と `downgrade` を通す。
+- If the environment variable `GAKEI_TEST_DATABASE_URL` (a connection to a PostgreSQL server) is set, tests run on PostgreSQL, creating a temporary DB for each test. Otherwise they run on SQLite as before. The default `uv run pytest` does not change.
+- Add a PostgreSQL job to CI (Ubuntu, `postgres:17` in `services`, also run on PRs). It runs all backend tests on PostgreSQL.
+  - Added 2026-10-03 (ADR-0033): replace the image in `services` with `pgvector/pgvector:pg17`. Tests also check that it switches to numpy when the extension is not available.
+- Migration tests run `upgrade head` and `downgrade` on both DBs.
 
-### 7. バックアップ
+### 7. Backups
 
-- SQLite: これまでどおり `DATA_DIR` をまるごと取る。
-- PostgreSQL: DB は `pg_dump` などで取り、画像のために `DATA_DIR` も取る。DB と `DATA_DIR` は対で戻す必要がある。`docs/` に例を書く。
+- SQLite: back up the whole `DATA_DIR`, as before.
+- PostgreSQL: back up the DB with `pg_dump` or similar, and also `DATA_DIR` for the images. The DB and `DATA_DIR` must be restored as a pair. Examples go in `docs/`.
 
 ## Options Considered
 
-### 範囲
+### Scope
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: DB だけ選べるようにする(採用) | 変更が接続・型・移行ツール・CI に収まる。今の1コンテナの構成のまま使える |
-| B: worker の分離(`SKIP LOCKED`、`LISTEN/NOTIFY`)まで | 複数台にできるが、SSE の配信と runner の作りを変える必要があり、規模が大きい。別の Issue にする |
+| A: Only make the DB selectable (adopted) | Changes stay within connections, types, the migration tool, and CI. The current one-container setup can be used as is |
+| B: Also separate the worker (`SKIP LOCKED`, `LISTEN/NOTIFY`) | Allows several machines, but SSE delivery and the design of the runner must change, which is a large piece of work. It goes in a separate Issue |
 
-### ドライバ
+### Driver
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: psycopg 3(採用) | 同期の SQLAlchemy(`db.py` の方針)でそのまま使える。Linux(arm64 を含む)、Windows、macOS 向けのビルド済みパッケージがある |
-| B: psycopg2 | 保守中心で、新規には勧められていない |
-| C: asyncpg | 非同期専用で、今の同期セッションに合わない |
+| A: psycopg 3 (adopted) | Works as is with synchronous SQLAlchemy (the policy in `db.py`). Prebuilt packages exist for Linux (including arm64), Windows, and macOS |
+| B: psycopg2 | Mainly in maintenance, and not recommended for new use |
+| C: asyncpg | Async only, so it does not fit the current synchronous sessions |
 
-### 移行ツール
+### Migration tool
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: GAKEI のモデルを使って行をコピーするツール(採用) | 型の変換(UUID、日時、JSON)を SQLAlchemy に任せられる。スキーマは Alembic で作るので、手で作った DB と同じになる |
-| B: 外部ツール(pgloader など)の手順だけ書く | 型の対応を利用者が調べる必要がある。Alembic の版の記録も別に要る |
-| C: 用意しない | サーバーで SQLite のまま使ってきた人が移れない。Compose の既定を PostgreSQL にするので、特に要る |
+| A: A tool that copies rows using GAKEI's models (adopted) | Type conversion (UUID, datetime, JSON) can be left to SQLAlchemy. Alembic creates the schema, so the result is the same as a DB created by hand |
+| B: Only document the steps for an external tool (such as pgloader) | Users have to work out the type mapping. The Alembic version record is needed separately too |
+| C: Provide nothing | People who have been using SQLite on a server cannot move. This is needed all the more because the Compose default becomes PostgreSQL |
 
 ## Trade-off Analysis
 
-PostgreSQL を使う人はサーバーに置く人に限られ、個人の PC の既定(SQLite、設定不要)は崩したくない。そのため `DATABASE_URL` が無ければ何も変わらない形にし、違いは接続の作り方と、両方で通る書き方に閉じ込める。worker を分けないので、PostgreSQL にしても同時に動かせる GAKEI は1つのままだが、バックアップと同時書き込みの利点はこれだけで得られる。
+Only people who run GAKEI on a server use PostgreSQL, and we do not want to disturb the default on personal PCs (SQLite, no configuration). So nothing changes when `DATABASE_URL` is absent, and the differences are confined to how connections are made and to forms that work on both. The worker is not separated, so even with PostgreSQL only one GAKEI can run at a time, but this alone brings the benefits for backups and concurrent writes.
 
 ## Consequences
 
-- 依存に `psycopg[binary]` が加わる(個人の PC で使わなくても入る)。
-- テストを両方の DB で回すので、CI の時間が延びる(PostgreSQL のジョブは Ubuntu の1つだけ)。
-- 以後のマイグレーションは、両方の DB で通すことが CI で確かめられる。SQLite だけで通る書き方は入らなくなる。
-- Compose の既定の DB が SQLite から PostgreSQL に変わる。既存の利用者には移行かコメントアウトが要る(5章。リリースノートで案内する)。
-- ADR-0008 の対比表の DB の行、ADR-0016 の「サービスは1つ」「DB は SQLite なので」の記述に、この ADR への注記を足す。
-- ADR-0002 の「PostgreSQL」は、本線に先立ってセルフホスト版でも選べるようになる。本線の JSONB、`SKIP LOCKED`、`LISTEN/NOTIFY` のうち、今回入るのは JSONB だけ。
+- `psycopg[binary]` is added to the dependencies (it is installed on personal PCs even if not used).
+- Tests run on both DBs, so CI takes longer (there is only one PostgreSQL job, on Ubuntu).
+- From now on, CI confirms that migrations pass on both DBs. Forms that pass only on SQLite no longer get in.
+- The default DB in Compose changes from SQLite to PostgreSQL. Existing users need to migrate or comment parts out (section 5. Announced in the release notes).
+- Add notes pointing to this ADR to the DB row in the comparison table of ADR-0008, and to the statements "one service" and "the DB is SQLite" in ADR-0016.
+- The "PostgreSQL" of ADR-0002 becomes selectable in the self-hosted version ahead of the main track. Of the main track's JSONB, `SKIP LOCKED`, and `LISTEN/NOTIFY`, only JSONB comes in this time.
 
 ## Action Items
 
-1. [ ] `DATABASE_URL` と接続の作り方(SQLite の PRAGMA は SQLite のときだけ)、起動時の接続確認
-2. [ ] JSON 型の `JSONB` と、利用者や外部から来る文字列の `TEXT` への切り替え(モデルとマイグレーション 0020)、検索の `json_extract` の書き換え
-3. [ ] `TEXT` にした列の入力検証の漏れ、失敗後のトランザクション、並び順の見直し
-4. [ ] 移行ツール `app.tools.migrate_to_postgres`
-5. [ ] `compose.yaml` への PostgreSQL の同梱(コメントアウトで SQLite)。既存の利用者向けの案内はリリースノートに書く
-6. [ ] テストの DB の切り替え(`GAKEI_TEST_DATABASE_URL`)と CI の PostgreSQL ジョブ
-7. [ ] `docs/configuration.md`、`docs/`(PostgreSQL の使い方、バックアップ、移行)、README、CLAUDE.md、ADR-0008 / 0016 への注記
+1. [ ] `DATABASE_URL` and how connections are made (SQLite PRAGMAs only on SQLite), and the connection check at startup
+2. [ ] Switching JSON types to `JSONB` and strings from users or outside to `TEXT` (models and migration 0020), and rewriting `json_extract` in search
+3. [ ] Review of missing input validation for columns changed to `TEXT`, transactions after a failure, and sort order
+4. [ ] The migration tool `app.tools.migrate_to_postgres`
+5. [ ] Bundling PostgreSQL in `compose.yaml` (SQLite by commenting out). The notice for existing users goes in the release notes
+6. [ ] Switching the test DB (`GAKEI_TEST_DATABASE_URL`) and the PostgreSQL job in CI
+7. [ ] `docs/configuration.md`, `docs/` (using PostgreSQL, backups, migration), README, CLAUDE.md, and notes in ADR-0008 / 0016
