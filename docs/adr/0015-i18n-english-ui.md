@@ -34,6 +34,7 @@
 4. **Run に記録する文言は、記録した時点の言語のまま残す。** `run.error_message` はリクエストの外で書かれるので、サーバーの既定(日本語)になる。フロントは `error_code` が分かるものを自分の言語で表示し、`error_message` は詳細として添える。Run の記録は追記のみ(ADR-0003)なので、後から翻訳し直さない。プロンプト、プロンプトセット、ワークフロー名など、利用者が入力した文字列も翻訳しない。
 5. **ランチャーの案内は、OS のロケールが日本語なら日本語、それ以外は英語にする。**
 6. **文書は README だけ英語版(`README.en.md`)を用意する。** 日本語の `README.md` はそのまま残し、互いにリンクする。ADR、CLAUDE.md、README から参照する補足の文書(`docs/configuration.md`、`docs/localization.md`)、コード中のコメントは日本語のままにする(補足の文書は 2026-09-24 追記)。例外は起動スクリプト `run.sh` と `run.bat` で、コメントは英語で書く。`run.bat` は cmd がコンソールのコードページで読むため ASCII に限る必要があり、対になる `run.sh` も同じ言語で揃えて保守する(2026-09-27 追記。利用者に見せる案内文は Decision 3 のとおり日英を選ぶ)。
+   - **2026-12-31 改訂:** README は英語を表にする。`README.md` を英語、`README.ja.md` を日本語とし、互いにリンクする(`README.en.md` は無くす)。機能の一覧は README から `docs/features.md`(英語)と `docs/features.ja.md`(日本語)に分ける。
 
 ## Options Considered
 
