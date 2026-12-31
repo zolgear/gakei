@@ -139,7 +139,7 @@ The version you're running is shown in Settings under "About GAKEI". See [Releas
 
 GAKEI is built with AI agents in [Claude Code](https://claude.com/claude-code), and we recommend Claude Code for making changes as well. [CLAUDE.md](CLAUDE.md) at the repository root describes the commands, structure, and working rules; agents read it before starting work. If you make changes by hand, read it first too.
 
-The project is developed in Japanese: code comments, CLAUDE.md, and the design documents under `docs/` are written in Japanese. English covers only the UI, the messages the server returns, the launcher's output, this README, and the feature list.
+New code comments and documents are written in English. Most of the existing ones, including the design documents under `docs/`, are still in Japanese and are being translated gradually. The UI, the messages the server returns, and the launcher's output are available in both languages.
 
 ### Running locally
 
