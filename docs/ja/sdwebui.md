@@ -160,7 +160,7 @@ GPU のある PC で WebUI を動かし、GAKEI は別の PC で動かす使い�
 - WebUI を LAN から受けられるように起動する(例: `--listen`)。**`--api-auth` で Basic 認証を掛ける。** 認証の無い WebUI を LAN に出すと、同じネットワークの誰でも WebUI を使える。
 - GAKEI でループバック以外の URL を保存するときは、画面の確認のチェックを入れる。サーバーのログにも警告が出る。
 - Basic 認証は `http` では平文で流れる。信頼できるネットワークでだけ使う。
-- GAKEI を Docker で動かし、同じホストの WebUI に接続するときは `http://host.docker.internal:7860`(`--add-host=host.docker.internal:host-gateway` が要る。README の Docker の節)。
+- GAKEI を Docker で動かし、同じホストの WebUI に接続するときは `http://host.docker.internal:7860`(`--add-host=host.docker.internal:host-gateway` が要る。[docker.md](docker.md))。
 
 ## 実行中のキャンセル
 

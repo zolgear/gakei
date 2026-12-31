@@ -2,16 +2,17 @@
 # run.bat(ADR-0012)を使う。サービスは gakei と PostgreSQL の2つで、逆プロキシや ComfyUI
 # は同梱しない。
 #
-# ADR-0021: このファイルは clone してソースからビルドする人向け。GHCR に公開している
-# イメージ(ghcr.io/zolgear/gakei)を使う場合は、このファイルではなく README の例を使う。
+# ADR-0021: this file is for people who clone the repository and build from source. To use the
+# image published on GHCR (ghcr.io/zolgear/gakei), use the examples in docs/docker.md instead.
 #
 # ADR-0027: 既定は PostgreSQL を同梱する構成にしている。SQLite のまま使いたい場合は、
 # 下にある「SQLite で使う場合」のコメントに従って、postgres サービス・gakei の
 # depends_on・DATABASE_URL・gakei-pg ボリュームの4箇所をコメントアウトする。
 #
-# 既定では認証がないので、ホストの 127.0.0.1 にしか公開しない。LAN やインターネットに
-# 出す場合は、先に管理者設定の「認証」で認証を有効にする(.env でも設定できる。docs/auth.md)か、
-# 認証付きのリバースプロキシを前段に置いたうえで GAKEI_BIND=0.0.0.0 にする(README 参照)。
+# There is no authentication by default, so the port is published only on the host's 127.0.0.1.
+# To expose it to a LAN or the internet, first enable authentication under "Authentication" in
+# the admin settings (also possible in .env; docs/auth.md) or put an authenticating reverse
+# proxy in front, and then set GAKEI_BIND=0.0.0.0 (docs/docker.md).
 #
 # レプリカは常に1つだけにする。ローカルMVPはジョブの実行を api プロセス内で行うため、
 # DB を SQLite・PostgreSQL のどちらにしても、同じ DB / ボリュームを複数のコンテナで
