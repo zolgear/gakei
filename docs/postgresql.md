@@ -1,6 +1,6 @@
 # Using PostgreSQL (ADR-0027)
 
-English | [日本語](postgresql.ja.md)
+English | [日本語](ja/postgresql.md)
 
 By default GAKEI stores its metadata in `DATA_DIR/gakei.db` (SQLite). That is enough on a personal PC. For a server shared by several people, you can switch to PostgreSQL by setting `DATABASE_URL`.
 

@@ -1,6 +1,6 @@
 # Image embeddings (search by description, similar images, duplicate candidates, map)
 
-English | [日本語](embeddings.ja.md)
+English | [日本語](ja/embeddings.md)
 
 GAKEI can turn images into vectors (embeddings) with a CLIP-style model or EmbeddingGemma 2, and use them for the following (ADR-0033, ADR-0044, ADR-0045).
 

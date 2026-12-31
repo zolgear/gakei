@@ -1,6 +1,6 @@
 # Use GAKEI from AI agents (MCP)
 
-English | [日本語](mcp.ja.md)
+English | [日本語](ja/mcp.md)
 
 GAKEI works as an MCP (Model Context Protocol) server. AI agents such as Claude Code can generate images, search your stock, and sort images into groups. The design is in [ADR-0023](adr/0023-mcp-server.md).
 

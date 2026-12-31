@@ -1,6 +1,6 @@
 # Region instructions
 
-English | [日本語](regions.ja.md)
+English | [日本語](ja/regions.md)
 
 Draw boxes on the first input image (the primary input), give each box a name or say what to do there, and pass them to Edit (ADR-0053). When you generate without input images, you can draw boxes on a blank canvas of the output size instead. For OpenAI, GAKEI turns them into a layout sketch on a blank canvas and sends it through Edit ([Generating without input images](#generating-without-input-images-openai)). For ComfyUI, it inserts them into the workflow ([ComfyUI](#comfyui)). You can give a separate instruction for each place, such as "make the inside of this box a red hat", "add a sign here that says OPEN", or "move this plate to the lower right".
 

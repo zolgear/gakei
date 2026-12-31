@@ -16,7 +16,7 @@ English is the primary language of this repository (ADR-0015, amended 2026-12-31
 - **Code comments and docstrings, including tests:** write new ones in English.
 - **Docs, including ADRs:** write new files in English.
 - **Existing Japanese text is migrated gradually.** When you change a comment, rewrite that comment in English. When you make a small edit to a Japanese document, keep it in Japanese; do not leave a document half translated. Translate a document as a whole, in a commit that only translates. Do not mass-translate unrelated files as part of another change.
-- **User guides in `docs/` come in pairs:** `docs/<name>.md` (English, the source) and `docs/<name>.ja.md` (Japanese). When you change one, change the other in the same PR. `docs/release.md`, `docs/localization.md`, and `docs/adr/` have no pair.
+- **User guides in `docs/` come in pairs:** `docs/<name>.md` (English, the source) and `docs/ja/<name>.md` (Japanese). The README works the same way (`README.md` and `docs/ja/README.md`). When you change one, change the other in the same PR. `docs/release.md`, `docs/localization.md`, and `docs/adr/` are English only: do not add Japanese versions (the ADRs not translated yet stay as they are until they are replaced with English).
 - **UI strings and server messages** are not affected: they stay in Japanese and English, with Japanese as the source (see "Structure").
 
 ## Commands

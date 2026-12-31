@@ -1,6 +1,6 @@
 # Content rating (rating and masking images)
 
-English | [日本語](content-rating.ja.md)
+English | [日本語](ja/content-rating.md)
 
 GAKEI can rate images with WD Tagger and blur images at the levels you choose in the history, the stock, and elsewhere (ADR-0049).
 

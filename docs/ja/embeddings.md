@@ -1,6 +1,6 @@
 # 画像の埋め込み(文章での検索、似た画像、重複の候補、マップ)
 
-[English](embeddings.md) | 日本語
+[English](../embeddings.md) | 日本語
 
 GAKEI は、画像を CLIP 系や EmbeddingGemma 2 のモデルでベクトル(埋め込み)にして、次のことに使えます(ADR-0033、ADR-0044、ADR-0045)。
 
@@ -232,11 +232,11 @@ infinity_emb v2 --model-id openai/clip-vit-base-patch32 --host 127.0.0.1 --port 
 
 - 方式は起動時に決まり、画面には出しません。`GET /api/settings/embeddings`(または `GET /api/capabilities` の `embeddings`)の `index_backend`(`pgvector` か `numpy`)で確かめられます。
 - ベクトル自体は、どちらの方式でも DB(`asset_embedding`、プロンプトは `run_prompt_embedding`)に保存します。バックアップは DB を取れば足ります。モデルのファイル(`DATA_DIR/models/clip/`)はダウンロードし直せます。
-- pgvector の入れ方、Compose のイメージ(`pgvector/pgvector:pg17`)、後から拡張を入れたときの扱いは [postgresql.ja.md](postgresql.ja.md) の「pgvector」にあります。`migrate_to_postgres` は埋め込みも移します。
+- pgvector の入れ方、Compose のイメージ(`pgvector/pgvector:pg17`)、後から拡張を入れたときの扱いは [postgresql.md](postgresql.md) の「pgvector」にあります。`migrate_to_postgres` は埋め込みも移します。
 
 ## MCP
 
-MCP サーバー(ADR-0023)では、`search_assets` の `mode="semantic"` で文章での検索を、`find_similar_assets` で似た画像を使えます。使えるかは `get_capabilities` の `embeddings` で分かります。詳しくは [mcp.ja.md](mcp.ja.md) の「文章での検索と似た画像」にあります。
+MCP サーバー(ADR-0023)では、`search_assets` の `mode="semantic"` で文章での検索を、`find_similar_assets` で似た画像を使えます。使えるかは `get_capabilities` の `embeddings` で分かります。詳しくは [mcp.md](mcp.md) の「文章での検索と似た画像」にあります。
 
 ## うまくいかないとき
 

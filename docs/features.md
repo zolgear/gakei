@@ -1,6 +1,6 @@
 # Features
 
-English | [日本語](features.ja.md)
+English | [日本語](ja/features.md)
 
 What GAKEI can do, by task. For the idea behind it, see the [README](../README.md).
 

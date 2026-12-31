@@ -1,6 +1,6 @@
 # PostgreSQL を使う(ADR-0027)
 
-[English](postgresql.md) | 日本語
+[English](../postgresql.md) | 日本語
 
 GAKEI は既定でメタデータを `DATA_DIR/gakei.db`(SQLite)に保存する。個人の PC ではこれで十分だが、複数人でサーバーに置く場合は、`DATABASE_URL` を指定して PostgreSQL に切り替えられる。
 

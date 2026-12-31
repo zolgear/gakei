@@ -1,8 +1,8 @@
 # Mod とフック
 
-[English](mods.md) | 日本語
+[English](../mods.md) | 日本語
 
-GAKEI が決まった時点(イベント)で、外部のシステム(Webhook)や、サーバーに置いた Python のコード(Python の Mod)を呼ぶ機能。組織で、生成 AI に送る前の検査や記録、生成した画像の類似・侵害の判定、決まったフォルダへの自動の保存などにつなぐために使う。設計は [ADR-0051](adr/0051-mods-and-hooks.md)。
+GAKEI が決まった時点(イベント)で、外部のシステム(Webhook)や、サーバーに置いた Python のコード(Python の Mod)を呼ぶ機能。組織で、生成 AI に送る前の検査や記録、生成した画像の類似・侵害の判定、決まったフォルダへの自動の保存などにつなぐために使う。設計は [ADR-0051](../adr/0051-mods-and-hooks.md)。
 
 既定では、Mod は1つも動かない。管理者が管理者設定の「Mod」(`/settings/mods`)で登録・有効にしたものだけを呼ぶ。
 
@@ -128,7 +128,7 @@ Webhook と Python の Mod は同じ中身を受け取る。すべてのイベ�
 }
 ```
 
-`run_id` は生成の出力のとき、`rating` はレーティングを判定済みのとき([content-rating.ja.md](content-rating.ja.md))。
+`run_id` は生成の出力のとき、`rating` はレーティングを判定済みのとき([content-rating.md](content-rating.md))。
 
 ### `run.finished` の `subject`
 
@@ -229,7 +229,7 @@ uv run python -m app.tools.export_mod_schema mods-schema.json   # - なら標準
 - 画像を残さなかった画像を起点に、系列を書き出すことはできない(409)。ほかの画像を起点にした系列の途中にあれば、ノードとして書き出す(画像は含めない)。
 - **同じ内容の画像にも及ぶ。** sha256 が同じ画像は原本のファイルを共有しているので、同じ内容のほかの画像も同じ状態にし、そのことを記録する(判定の記録の `propagated_from_id` が元の判定を指す)。後から同じ内容を取り込もうとしたときも、保存せずに同じ状態にする。
 - **取り消せない。** 後で同じ Mod が `ok` を返しても、画像は戻らない。判定の誤りで消えた画像は、同じ設定で生成し直すしかない(結果は同じにならない)。
-- 原本の無い画像を消すツール([reconcile-storage.ja.md](reconcile-storage.ja.md))は、画像を残さなかった画像を対象にしない。
+- 原本の無い画像を消すツール([reconcile-storage.md](reconcile-storage.md))は、画像を残さなかった画像を対象にしない。
 
 非同期の `deny` は、判定が返る前に始めた Edit を止めない。外部へ送ること自体を止めたいときは、`ai.before_send` を購読してそこで止める。
 
@@ -365,7 +365,7 @@ Webhook の id は「Mod」のページには出ない。`GET /api/settings/mods
 
 ### フォルダの構成
 
-`MODS_DIR`(既定は `DATA_DIR/mods`。[configuration.ja.md](configuration.ja.md))の下に、Mod ごとのフォルダを置く。
+`MODS_DIR`(既定は `DATA_DIR/mods`。[configuration.md](configuration.md))の下に、Mod ごとのフォルダを置く。
 
 ```
 data/mods/
@@ -435,7 +435,7 @@ Mod が使ってよいのは `gakei_mod` の型と関数だけ。GAKEI の内部
 | `mod_id` | この Mod の id |
 | `settings` | マニフェストの設定の項目の値(既定値 → 画面で保存した値。`secret` も値が入るので、ログに出さない) |
 | `open_image(ref)` | 画像の原本のバイト列を返す(`await`)。`ImageRef` か Asset の id を渡す |
-| `open_image_with_lineage(ref)` | ダウンロードと同じ、系列の情報を埋め込んだ PNG を返す([ADR-0014](adr/0014-embedded-lineage-metadata.md))。系列は、その画像を作った人に見える範囲。PNG でない原本と、まだ保存していない画像(判定を待つ購読、テスト送信)は原本のまま返す |
+| `open_image_with_lineage(ref)` | ダウンロードと同じ、系列の情報を埋め込んだ PNG を返す([ADR-0014](../adr/0014-embedded-lineage-metadata.md))。系列は、その画像を作った人に見える範囲。PNG でない原本と、まだ保存していない画像(判定を待つ購読、テスト送信)は原本のまま返す |
 | `get_run(run_id)` | `run.finished` の `subject` と同じ形の Run の情報(無ければ `None`) |
 | `submit_verdicts(verdicts)` | 判定を後から送る(9章の受付の API と同じ扱い)。対象は、この Mod に届いた Asset と Run だけ。受け取った `ctx` を覚えておき、後で呼んでよい。記録した数を返す |
 | `logger` | この Mod のロガー(`gakei.mods.<id>`) |

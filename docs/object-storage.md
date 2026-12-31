@@ -1,6 +1,6 @@
 # Storing images in Azure Blob Storage / S3-compatible storage (ADR-0028)
 
-English | [日本語](object-storage.ja.md)
+English | [日本語](ja/object-storage.md)
 
 By default GAKEI stores image originals and derived images (thumbnails, cards, previews) under `DATA_DIR` (`assets/`, `derived/`). When you run it on a server, you can switch the storage to **Azure Blob Storage** or **S3-compatible storage** (AWS S3, Cloudflare R2, and others) with the environment variable `STORAGE_BACKEND`. The storage service then takes care of capacity and backups (soft delete, versioning, redundancy).
 

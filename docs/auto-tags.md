@@ -1,6 +1,6 @@
 # Titles and tags (automatic suggestions)
 
-English | [日本語](auto-tags.ja.md)
+English | [日本語](ja/auto-tags.md)
 
 In GAKEI, you can give images titles and tags and use them to find images in the stock and in search. You can add and edit them in the information panel of the image viewer, or have them suggested automatically (ADR-0024).
 

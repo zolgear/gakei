@@ -1,6 +1,6 @@
 # Tag dictionary (tag completion and Japanese translations)
 
-English | [日本語](tag-dictionary.ja.md)
+English | [日本語](ja/tag-dictionary.md)
 
 When an administrator registers tag dictionary files, GAKEI takes tag suggestions for prompts (ADR-0039) from the dictionary and can show Japanese translations next to tags (ADR-0041). You can also type in Japanese and get English tags. Dictionaries are shared across the whole instance, and only administrators can register, enable, disable, or delete them.
 

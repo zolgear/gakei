@@ -1,6 +1,6 @@
 # Lineage export and import
 
-English | [日本語](lineage-export.ja.md)
+English | [日本語](ja/lineage-export.md)
 
 You can pack an image's lineage (which images were made from which) into a ZIP, with the original images and the run records, and import it into another GAKEI. Use it to hand work to another user of the same instance, or to move it to GAKEI on another PC. You can also give it to a client who does not use GAKEI, as a record of how the delivered images were made (for delivery, section 4). The UI calls a run "Generated". The design is in [ADR-0037](adr/0037-lineage-export-import.md).
 

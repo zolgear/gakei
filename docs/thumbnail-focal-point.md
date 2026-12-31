@@ -1,6 +1,6 @@
 # Thumbnail focal point (face position)
 
-English | [日本語](thumbnail-focal-point.ja.md)
+English | [日本語](ja/thumbnail-focal-point.md)
 
 Thumbnails in the stock, the history, lineage nodes, input images, search, the map, and elsewhere are cropped to fit a frame, such as a square. GAKEI records a **focal point** (the approximate position of a face) for each image and shifts the crop toward it. Faces are then more likely to stay in the frame, even in tall or wide images (ADR-0043).
 

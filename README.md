@@ -1,6 +1,6 @@
 # GAKEI
 
-English | [日本語](README.ja.md)
+English | [日本語](docs/ja/README.md)
 
 **A self-hosted studio for AI images that records how each one was made, and shows you.**
 

@@ -1,6 +1,6 @@
 # Generation assistant
 
-English | [日本語](assistant.ja.md)
+English | [日本語](ja/assistant.md)
 
 Open the assistant window with the button at the bottom of the icon rail on the right, or with Alt+A (Option+A on a Mac), and ask for what you need in a chat (ADR-0048). The window opens on top of any screen, and you can move and resize it. Press the button again to close it.
 

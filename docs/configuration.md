@@ -1,6 +1,6 @@
 # Environment variables
 
-English | [日本語](configuration.ja.md)
+English | [日本語](ja/configuration.md)
 
 GAKEI reads its settings from environment variables or from `.env` at the repository root. Usually you don't need to set anything. You can register the API key from the Settings screen after startup.
 

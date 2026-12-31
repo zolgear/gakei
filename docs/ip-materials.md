@@ -1,6 +1,6 @@
 # IP materials
 
-English | [日本語](ip-materials.ja.md)
+English | [日本語](ja/ip-materials.md)
 
 This feature is for copyrighted materials entrusted to you by your own company or by others (IP materials). Only the teams and people you permit can use them, and only for the purposes you permit. Their use is recorded, and you can use the records for reports to the rights holder. The design is in ADR-0058 (teams), ADR-0059 (IP materials), and ADR-0060 (locks).
 

@@ -1,6 +1,6 @@
 # Connect to Stable Diffusion WebUI
 
-English | [日本語](sdwebui.ja.md)
+English | [日本語](ja/sdwebui.md)
 
 GAKEI can generate images by calling the HTTP API (`/sdapi/v1/*`, "the A1111-compatible API" below) of the Stable Diffusion WebUI family (AUTOMATIC1111, Forge, and so on). The results appear in the same history, lineage, and viewer as images from OpenAI or ComfyUI. The design is in [ADR-0038](adr/0038-sd-webui-provider.md).
 

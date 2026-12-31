@@ -1,6 +1,6 @@
 # 画像と履歴を初期化する(画像を手で消した後に DB を合わせる。ADR-0046)
 
-[English](reconcile-storage.md) | 日本語
+[English](../reconcile-storage.md) | 日本語
 
 GAKEI の削除は論理削除だけで、画面から消しても原本のファイルと DB の行は残る(ADR-0003)。設定(OpenAI の接続先、認証、埋め込みのモデル、プロンプトセットなど)を残したまま、画像と履歴だけを初期化したいときは、画像の原本を手で消す(退避する)。その後に、DB を保存先に合わせるツールを実行する。
 
@@ -56,7 +56,7 @@ uv run python -m app.tools.reconcile_storage [--apply] [--yes] [--include-runs-w
 ## 安全のための決まり
 
 - **SQLite** のときは、消す前に DB を自動でバックアップする(DB と同じフォルダに `gakei.db.bak-<日時>`)。戻すときは、GAKEI を止めて、このファイルを `gakei.db` に置き換える(同じフォルダの `gakei.db-wal` と `gakei.db-shm` があれば消す)。
-- **PostgreSQL** のときは自動ではバックアップしない。確認の前に注意を出すので、`pg_dump` などで先に取っておく([postgresql.ja.md](postgresql.ja.md))。
+- **PostgreSQL** のときは自動ではバックアップしない。確認の前に注意を出すので、`pg_dump` などで先に取っておく([postgresql.md](postgresql.md))。
 - DB の変更は1つのトランザクションで行う。途中で失敗すれば、DB は元のまま。
 - 派生画像は、DB の変更を確定した後で消す。消せずに残っても害は無い(件数を示す)。オブジェクトストレージでは、削除の権限(S3 の `s3:DeleteObject`、Azure の BLOB の削除)が要る。
 - 保存先を読めない(接続できない)ときは、何も変えずに中止する。

@@ -1,6 +1,6 @@
 # Arranging input images
 
-English | [日本語](composite-input.ja.md)
+English | [日本語](ja/composite-input.md)
 
 Place several images on one canvas, then move, scale, rotate, distort by the corners, and flip them to make a single input image (ADR-0050). Instead of just passing character art or props as reference images, you mock up their approximate position, size, and combination first, then let an edit blend and finish them.
 

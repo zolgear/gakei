@@ -1,6 +1,6 @@
 # Setting up authentication (OIDC)
 
-English | [日本語](auth.ja.md)
+English | [日本語](ja/auth.md)
 
 By default GAKEI has no authentication and can be opened only from the same PC (`HOST=127.0.0.1`). When several people use it, you can require sign-in through an OIDC (OpenID Connect) issuer (ADR-0019). Any issuer that supports OpenID Connect Discovery works. This guide covers **Google**, which you can try right away, and **Keycloak**, for organizations that manage their own users.
 

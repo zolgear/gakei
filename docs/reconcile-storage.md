@@ -1,6 +1,6 @@
 # Resetting images and history (bringing the database in line after deleting images by hand. ADR-0046)
 
-English | [日本語](reconcile-storage.ja.md)
+English | [日本語](ja/reconcile-storage.md)
 
 GAKEI only deletes logically. Even after you delete an image on the screen, the original file and the database row remain (ADR-0003). To reset only images and history while keeping your settings (the OpenAI connection, authentication, the embedding model, prompt sets, and so on), delete the image originals by hand or move them away. Then run the tool that brings the database in line with the storage.
 

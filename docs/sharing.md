@@ -1,6 +1,6 @@
 # Share links (no sign-in)
 
-English | [日本語](sharing.ja.md)
+English | [日本語](ja/sharing.md)
 
 Share links show a generated image to people who are not signed in, together with its prompt, its parameters, and the images it was edited from (its lineage). Anyone who knows the link (`/s/{token}`) can view it. The design is in [ADR-0029](adr/0029-public-share-links.md).
 

@@ -1,6 +1,6 @@
 # Mods and hooks
 
-English | [日本語](mods.ja.md)
+English | [日本語](ja/mods.md)
 
 Mods let GAKEI call an external system (a webhook) or Python code on the server (a Python Mod) at set points, called events. Organizations use them to inspect or log what goes to a generative AI, to check generated images for similarity or infringement, or to save images to a folder automatically. The design is in [ADR-0051](adr/0051-mods-and-hooks.md).
 
