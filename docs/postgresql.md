@@ -1,70 +1,72 @@
-# PostgreSQL を使う(ADR-0027)
+# Using PostgreSQL (ADR-0027)
 
-GAKEI は既定でメタデータを `DATA_DIR/gakei.db`(SQLite)に保存する。個人の PC ではこれで十分だが、複数人でサーバーに置く場合は、`DATABASE_URL` を指定して PostgreSQL に切り替えられる。
+English | [日本語](postgresql.ja.md)
 
-対象は **PostgreSQL 15 以上**(CI では 17 で確認している)。`DATABASE_URL` を指定しても、画像やアバターなどのファイルは引き続き `DATA_DIR` に置く(移らない)。
+By default GAKEI stores its metadata in `DATA_DIR/gakei.db` (SQLite). That is enough on a personal PC. For a server shared by several people, you can switch to PostgreSQL by setting `DATABASE_URL`.
 
-今回の対応はメタデータの DB を選べるようにするだけで、ジョブの実行は変わらない。**GAKEI のプロセス(コンテナ)は PostgreSQL を使う場合も1つだけ**にする。同じ DB に2つの GAKEI をつなぐと、進捗の配信(SSE)が届かなくなったり、起動時の「実行中のまま止まった Run を戻す」処理が他方の Run を壊したりする。
+GAKEI supports **PostgreSQL 15 and later** (CI tests with 17). Even with `DATABASE_URL` set, files such as images and avatars stay in `DATA_DIR` (they do not move).
 
-## Compose で使う
+This only lets you choose the metadata database. How jobs run does not change. **Run only one GAKEI process (container), with PostgreSQL too.** If you connect two GAKEI instances to the same database, progress updates (SSE) may not arrive, and the startup step that recovers runs stuck in the running state can break the other instance's runs.
 
-リポジトリの `compose.yaml` は PostgreSQL を同梱している。`.env` に `POSTGRES_PASSWORD` を指定するだけでよい(未指定だと起動しない)。パスワードは `DATABASE_URL` に埋め込まれるので、英数字だけにする(`@` `/` `:` `#` などの記号が入ると接続できない)。
+## Using it with Compose
+
+The repository's `compose.yaml` includes PostgreSQL. All you need is to set `POSTGRES_PASSWORD` in `.env` (without it, Compose refuses to start). The password is embedded in `DATABASE_URL`, so use only letters and digits (symbols such as `@` `/` `:` `#` break the connection).
 
 ```dotenv
-POSTGRES_PASSWORD=好きなパスワード
+POSTGRES_PASSWORD=<your password>
 ```
 
 ```bash
 docker compose up -d --build
 ```
 
-SQLite のまま使いたい場合は、`compose.yaml` の中の「SQLite で使う場合」のコメントに従って、`postgres` サービス、`gakei` の `depends_on` と `DATABASE_URL`、`gakei-pg` ボリュームをコメントアウトする。
+To keep using SQLite, follow the comments in `compose.yaml` marked "SQLite で使う場合" ("when using SQLite"): comment out the `postgres` service, the `depends_on` and `DATABASE_URL` of `gakei`, and the `gakei-pg` volume.
 
-**既存の Compose 利用者への注意:** 更新後にそのまま `docker compose up` すると、空の PostgreSQL につながり、今までのデータ(履歴・世代情報)が見えなくなる。画像のファイル自体はボリューム `gakei-data` に残っていて消えない。下の「SQLite から PostgreSQL への移行」で移すか、上のコメントアウトで SQLite のまま使う。
+**Note for existing Compose users:** if you simply run `docker compose up` after updating, GAKEI connects to an empty PostgreSQL, and your existing data (history and lineage) is no longer visible. The image files themselves are still in the `gakei-data` volume and are not deleted. Either move the data as described in "Moving from SQLite to PostgreSQL" below, or keep using SQLite by commenting out the parts above.
 
-## pgvector(画像の埋め込みの索引)
+## pgvector (index for image embeddings)
 
-画像の埋め込み(ADR-0033)を使うとき、PostgreSQL で拡張 `vector`([pgvector](https://github.com/pgvector/pgvector))を使えれば、類似度の検索に索引(HNSW)を使う。同梱の Compose は拡張入りのイメージ `pgvector/pgvector:pg17` を使う。
+If you use image embeddings (ADR-0033) and the `vector` extension ([pgvector](https://github.com/pgvector/pgvector)) is available in PostgreSQL, similarity search uses an index (HNSW). The bundled Compose setup uses `pgvector/pgvector:pg17`, an image that includes the extension.
 
-- 以前の `postgres:17` から替えても、メジャーバージョンが同じなので、ボリューム `gakei-pg` のデータはそのまま使える。
-- 拡張は、GAKEI が起動時(マイグレーション)に `CREATE EXTENSION IF NOT EXISTS vector` で作る。拡張が入っていない、作る権限が無いなどで作れなければ、拡張を使わずに動く(ベクトルは DB に保存し、検索は GAKEI のプロセスの中で全件と比べる)。
-- 外部の PostgreSQL で使う場合は、サーバーに pgvector を入れ、GAKEI の DB ユーザーが拡張を作れるようにするか、管理者が先に `CREATE EXTENSION vector;` を実行しておく。後から入れた場合は、次の起動で列を足し、保存済みのベクトルから埋める。
-- どちらの方式で動いているかは、`GET /api/settings/embeddings` の `index_backend`(`pgvector` か `numpy`)で確かめられる。
+- If you switch from the earlier `postgres:17`, the major version is the same, so the data in the `gakei-pg` volume works as it is.
+- GAKEI creates the extension at startup (in a migration) with `CREATE EXTENSION IF NOT EXISTS vector`. If it cannot, because the extension is not installed or the user lacks permission, GAKEI works without it (vectors are stored in the database, and a search compares against all of them inside the GAKEI process).
+- With an external PostgreSQL, install pgvector on the server, and either allow GAKEI's database user to create extensions or have an administrator run `CREATE EXTENSION vector;` first. If you install it later, the next startup adds the column and fills it from the saved vectors.
+- To see which method is in use, check `index_backend` (`pgvector` or `numpy`) in `GET /api/settings/embeddings`.
 
-## 外部の PostgreSQL に接続する
+## Connecting to an external PostgreSQL
 
-`run.sh` / `run.bat`、Docker いずれの場合も、`DATABASE_URL` を指定すればマネージドサービスなど外部の PostgreSQL につなげる。
+With `run.sh` / `run.bat` or with Docker, set `DATABASE_URL` to connect to an external PostgreSQL such as a managed service.
 
 ```dotenv
 DATABASE_URL=postgresql://user:pass@host:5432/gakei
 ```
 
-`postgresql://` と `postgres://` はどちらも使える。ドライバは psycopg 3。接続できない場合は、分かる文言を出して起動を中止する。接続文字列はログや画面には出さない(出す場合もパスワードは伏せる)。
+Both `postgresql://` and `postgres://` work. The driver is psycopg 3. If GAKEI cannot connect, it shows a clear message and refuses to start. The connection string is not written to the log or shown on the screen (where it does appear, the password is masked).
 
-GHCR の公開イメージ(`ghcr.io/zolgear/gakei`)を `docker run` する場合も、`-e DATABASE_URL=...` を渡すだけでよい。
+If you `docker run` the published GHCR image (`ghcr.io/zolgear/gakei`), just pass `-e DATABASE_URL=...`.
 
-PostgreSQL は NUL 文字(`\u0000`)を保存できないため、GAKEI は DB の種類に関わらず、NUL を含むリクエストを 422 で拒み、アップロードした画像の埋め込みメタ情報やプロバイダーの応答などから来る NUL は取り除いて保存する(ADR-0027 2章)。
+PostgreSQL cannot store the NUL character (`\u0000`). So regardless of the database, GAKEI rejects requests that contain NUL with 422, and removes NUL that comes from metadata embedded in uploaded images, provider responses, and so on before saving (ADR-0027, section 2).
 
-## SQLite から PostgreSQL への移行
+## Moving from SQLite to PostgreSQL
 
-既に SQLite で使っている GAKEI のデータを PostgreSQL に移すツールを用意している。
+If you already use GAKEI with SQLite, this tool moves your data to PostgreSQL.
 
 ```bash
 uv run python -m app.tools.migrate_to_postgres --to postgresql://user:pass@host/gakei [--from PATH] [--dry-run]
 ```
 
-- 先に **GAKEI を止める**。動かしたまま移すと、移行中に書き込まれた分が抜ける。
-- 読み込み元は既定で `DATA_DIR/gakei.db`。別の場所にある場合は `--from` で指定する。
-- 読み込み元のスキーマが最新でないと中止する。先に今の版の GAKEI を一度起動すればマイグレーションが最新になる。
-- **移行先は空の DB に限る。** GAKEI のテーブルが1つでもあれば中止する。移行先には Alembic で最新のスキーマを作ってから、全テーブルを外部キーの順にコピーし、最後に行数を突き合わせる。途中で失敗したら全体をロールバックする。
-- `--dry-run` を付けると、書き込みはせず、両方に接続してテーブルごとの行数を表示するだけになる。
-- **画像のファイル(`DATA_DIR`)は移さない。** 移行後も同じ `DATA_DIR` を使い続ける。
-- **元の SQLite ファイルは消さない。** 戻したい場合は `.env` などから `DATABASE_URL` を外せば、元の SQLite の状態(移行時点)に戻る。移行後に PostgreSQL 側だけで増えたデータは戻らない。
-- 逆(PostgreSQL → SQLite)のツールは用意していない。
+- **Stop GAKEI** first. If it is running during the move, anything written in the meantime is missed.
+- The source is `DATA_DIR/gakei.db` by default. If it is somewhere else, specify it with `--from`.
+- The tool stops if the schema of the source is not up to date. Start the current version of GAKEI once first, and its migrations bring the schema up to date.
+- **The destination must be an empty database.** If it has even one GAKEI table, the tool stops. The tool creates the latest schema in the destination with Alembic, copies all tables in foreign key order, and finally compares the row counts. If anything fails partway, everything is rolled back.
+- With `--dry-run`, the tool writes nothing. It connects to both databases and only shows the number of rows in each table.
+- **Image files (`DATA_DIR`) are not moved.** Keep using the same `DATA_DIR` afterward.
+- **The original SQLite file is not deleted.** To go back, remove `DATABASE_URL` from `.env` (or wherever you set it), and GAKEI returns to the original SQLite state (as of the move). Data added only on the PostgreSQL side after the move does not come back with it.
+- There is no tool for the reverse direction (PostgreSQL → SQLite).
 
-### Docker での実行例
+### Example with Docker
 
-Compose でコンテナを起動したまま、一時的な別コンテナでツールを走らせる(GAKEI 本体は先に止める)。
+Leave the Compose containers running and run the tool in a separate temporary container (stop GAKEI itself first).
 
 ```bash
 docker compose stop gakei
@@ -73,25 +75,25 @@ docker compose run --rm gakei python -m app.tools.migrate_to_postgres \
 docker compose up -d gakei
 ```
 
-`$DATABASE_URL` は `.env` の `POSTGRES_PASSWORD` を使って組み立てる(`postgresql://gakei:${POSTGRES_PASSWORD}@postgres:5432/gakei`)。`/data/gakei.db` はボリューム `gakei-data` の中の、これまで使っていた SQLite ファイル。
+Build `$DATABASE_URL` from `POSTGRES_PASSWORD` in `.env` (`postgresql://gakei:${POSTGRES_PASSWORD}@postgres:5432/gakei`). `/data/gakei.db` is the SQLite file you have been using, inside the `gakei-data` volume.
 
-## バックアップ
+## Backups
 
-- **SQLite の場合:** これまでどおり `DATA_DIR` をまるごと取ればよい。
-- **PostgreSQL の場合:** DB は `pg_dump` などで別に取り、画像のために `DATA_DIR` も取る。**DB と `DATA_DIR` は対で戻す必要がある**(片方だけ古いものに戻すと、来歴の記録と実際のファイルが食い違う)。
+- **With SQLite:** back up the whole `DATA_DIR`, as before.
+- **With PostgreSQL:** back up the database separately, with `pg_dump` for example, and also back up `DATA_DIR` for the images. **The database and `DATA_DIR` must be restored as a pair.** If you restore only one of them to an older state, the provenance records no longer match the actual files.
 
-Compose で同梱の PostgreSQL を使っている場合の例:
+Example with the PostgreSQL bundled in Compose:
 
 ```bash
-# DB
+# Database
 docker compose exec postgres pg_dump -U gakei gakei | gzip > gakei-db.sql.gz
 
-# 画像・secrets.json など(DATA_DIR)
+# Images, secrets.json, and so on (DATA_DIR)
 docker run --rm -v gakei-data:/data -v "$PWD":/backup busybox \
   tar czf /backup/gakei-data.tgz -C /data .
 ```
 
-戻すときは、両方を同じタイミングで取ったものに揃える。GAKEI の版を戻す(イメージのタグを戻す)ときも、更新前に取ったものに戻す。新しい版で移行した DB のまま古い版を起動すると、「より新しい版の GAKEI で使われています」と出して、DB を変えずに起動を中止する(Issue #84)。
+When you restore, use a pair of backups taken at the same time. If you go back to an earlier version of GAKEI (an earlier image tag), also restore the backups taken before the update. If you start an older version with a database that a newer version has migrated, GAKEI reports that the database "has been used by a newer version of GAKEI" and refuses to start, without changing the database (Issue #84).
 
 ```bash
 docker compose stop gakei

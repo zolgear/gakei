@@ -1,251 +1,253 @@
-# 画像の埋め込み(文章での検索、似た画像、重複の候補、マップ)
+# Image embeddings (search by description, similar images, duplicate candidates, map)
 
-GAKEI は、画像を CLIP 系や EmbeddingGemma 2 のモデルでベクトル(埋め込み)にして、次のことに使えます(ADR-0033、ADR-0044、ADR-0045)。
+English | [日本語](embeddings.ja.md)
 
-- **文章での検索:** サイドバーの検索パネル(上部の虫めがねか `/` キー)か検索ページで「意味」に切り替え、自然文で画像を探します。結果は近い順です。プロンプトやタグの無い画像も見つかります。パネルの方式はブラウザに覚えます。
-- **画像で探す:** 手元の画像に似た画像を、ストックに取り込まずに探します(下の「画像で探す」)。
-- **指示(プロンプト)で探す:** embeddinggemma-2-q8 では、実行の指示の意味で実行を探せます。検索ページの「意味」で、探す対象を「指示」に切り替えます(下の「指示(プロンプト)で探す」)。
-- **似た画像:** 画像ビューアの情報欄に、似た画像を 12 件まで並べます。続きは「検索ページでもっと見る」で開きます(`/search?similar=<画像の ID>`)。
-- **重複の候補:** ストックの「重複の候補」(`/stock/duplicates`)で、ほぼ同じ画像をグループにまとめて並べます。
-- **マップ:** 上部のメニューの「マップ」(`/map`)で、似た画像を線で結んだネットワークと、似た画像が近くに集まる地図を表示します。立体(3D)で回しながら見られ、マップの中で文章から探せます。
+GAKEI can turn images into vectors (embeddings) with a CLIP-style model or EmbeddingGemma 2, and use them for the following (ADR-0033, ADR-0044, ADR-0045).
 
-今までのキーワード検索(プロンプト、タイトル、タグなど)はそのまま使えます。キーワードと意味の結果を混ぜて並べることはしません。
+- **Search by description:** Switch to "Semantic" in the search panel in the sidebar (the magnifying glass at the top, or the `/` key) or on the search page, and describe the image you want in plain language. Results are listed closest first. This also finds images that have no prompt or tags. The browser remembers the method chosen in the panel.
+- **Search by image:** Find images similar to one you have at hand, without importing it into the stock (see "Search by image" below).
+- **Search by instruction (prompt):** With embeddinggemma-2-q8, you can find runs by the meaning of their instructions. In "Semantic" on the search page, switch what to search to "Prompts" (see "Search by instruction (prompt)" below).
+- **Similar images:** The information pane of the image viewer shows up to 12 similar images. "See more on the search page" opens the rest (`/search?similar=<image ID>`).
+- **Duplicate candidates:** "Duplicates" in the stock (`/stock/duplicates`) lists nearly identical images in groups.
+- **Map:** "Map" in the top menu (`/map`) shows a network that links similar images with lines, and a map that places similar images near each other. You can view it in 3D and rotate it, and search by description inside the map.
 
-ログインを有効にしている場合、検索・似た画像・重複の候補・マップに出るのは、その人に見える画像だけです(ADR-0025)。他人の画像は出ません。
+The existing keyword search (prompts, titles, tags, and so on) works as before. Keyword results and semantic results are never mixed in one list.
 
-## 有効にする
+If sign-in is enabled, search, similar images, duplicate candidates, and the map show only the images that person can see (ADR-0025). Other people's images do not appear.
 
-管理者設定の「埋め込み」(`/settings/embeddings`)で設定します。既定では無効で、無効の間は検索の「意味」、ビューアの「似た画像」、重複の候補、マップを画面に出しません。
+## Enable it
 
-1. 「埋め込みを使う」をオンにし、エンジン(ローカル / リモート)を選びます。
-2. ローカルなら、使うモデルを選んで「ダウンロード」を押します。リモートなら、接続先とモデル名を入れます(下の「リモートの推論サーバー」)。
-3. ページ上部の「保存」を押します。スイッチ、エンジン、モデル、接続先、取り込み時の計算、しきい値は、保存するまで反映されません(ADR-0031)。モデルのダウンロード・削除、一括実行、ベクトルの削除は、押したその場で行います。
-4. 既にある画像は「まとめて計算する」で計算します(下の「計算のタイミング」)。
+Set this up in "Embeddings" in the admin settings (`/settings/embeddings`). It is disabled by default. While it is disabled, "Semantic" in search, "Similar images" in the viewer, duplicate candidates, and the map are hidden.
 
-有効にしても、モデルをダウンロードしていない(リモートなら接続先とモデル名が無い)間は使えません。画面に「有効ですが、まだ使えません」と出ます。
+1. Turn on "Use embeddings" and choose the engine (local or remote).
+2. For local, choose a model and press "Download". For remote, enter the connection and the model name (see "Remote inference server" below).
+3. Press "Save" at the top of the page. The switch, engine, model, connection, compute-on-import setting, and threshold do not take effect until you save (ADR-0031). Downloading or deleting a model, batch computing, and deleting vectors happen as soon as you press the button.
+4. For images you already have, use "Compute all" (see "When vectors are computed" below).
 
-## モデルを選ぶ
+Even when enabled, the feature cannot be used until the model is downloaded (for remote, until the connection and model name are set). The page then shows "Enabled, but not usable yet."
 
-使うモデルはインスタンス全体で1つです。検索、似た画像、重複の候補、マップは、すべてこのモデルのベクトルを使います。
+## Choose a model
 
-| モデル | ダウンロード | 言語 | メモリ目安(画面の値) | ライセンス |
+The whole instance uses one model. Search, similar images, duplicate candidates, and the map all use the vectors of this model.
+
+| Model | Download | Languages | Memory estimate (shown on the page) | License |
 |---|---|---|---|---|
-| clip-vit-b32-u8(既定) | 約 345MB | 英語 | 約 0.7 GB | MIT(OpenAI CLIP) |
-| clip-vit-b32 | 約 607MB | 英語 | 約 0.9 GB | MIT(OpenAI CLIP) |
-| clip-japanese-base | 約 790MB | 日本語・英語 | 約 1.0 GB | Apache-2.0(LY Corporation) |
-| embeddinggemma-2-q8 | 約 514MB | 多言語(日本語・英語を含む) | 約 0.8 GB(文章だけなら 約 0.6 GB) | Apache-2.0(Google) |
+| clip-vit-b32-u8 (default) | About 345MB | English | About 0.7 GB | MIT (OpenAI CLIP) |
+| clip-vit-b32 | About 607MB | English | About 0.9 GB | MIT (OpenAI CLIP) |
+| clip-japanese-base | About 790MB | Japanese, English | About 1.0 GB | Apache-2.0 (LY Corporation) |
+| embeddinggemma-2-q8 | About 514MB | Multilingual (including Japanese and English) | About 0.8 GB (about 0.6 GB for text only) | Apache-2.0 (Google) |
 
-- **日本語で検索するなら clip-japanese-base か embeddinggemma-2-q8 を選びます。** clip-vit-b32-u8 と clip-vit-b32 は英語向けで、日本語の文章ではほとんど当たりません(英語の文章なら当たります)。設定画面と検索画面にもそう出ます。
-- **embeddinggemma-2-q8(EmbeddingGemma 2)は、検索の質がいちばん高い代わりに、計算が重いモデルです**(ADR-0044)。日本語・英語のどちらでも、長いプロンプトを貼り付けた検索でも、CLIP 系より当たります。一方、画像 1 枚の計算に CLIP の数十倍の時間がかかります(下の「速度とメモリ」)。軽さを優先するなら CLIP 系のままにします。
-- clip-vit-b32-u8 は、clip-vit-b32 の画像側を uint8 に量子化したものです(文章側は同じ fp32)。fp32 とのずれは小さく(コサイン類似度の平均 0.985)、速くて軽いので既定にしています。
-- モデルは配布物に含まれていません。設定画面の「ダウンロード」で Hugging Face から取得し、`DATA_DIR/models/clip/<モデル>/` に置きます。リビジョンを固定し、ファイルごとにハッシュを確かめます。WD Tagger(`DATA_DIR/models/wd/`)とは別の場所です。
-- CLIP 系のモデルは、画像を 224×224 に縮めて読みます。細部(小さな文字など)の違いはほとんど見ません。embeddinggemma-2-q8 は、縦横比を保って約 800×800 相当(16px のパッチ 2,520 個まで)に縮めて読むので、細部も見ます。そのため、CLIP 系はサムネイル(長辺 512px)から、embeddinggemma-2-q8 はプレビュー(長辺 2048px)から計算します。
-- embeddinggemma-2-q8 の検索の文章は、1,024 トークン(日本語なら おおよそ 1,000〜2,000 字)で切ります。それより後ろは検索に効きません。CLIP 系は 77 トークンで切ります。
+- **To search in Japanese, choose clip-japanese-base or embeddinggemma-2-q8.** clip-vit-b32-u8 and clip-vit-b32 are for English and rarely match Japanese text (English text does match). The settings page and the search page say so too.
+- **embeddinggemma-2-q8 (EmbeddingGemma 2) gives the best search quality, but is heavy to compute** (ADR-0044). It finds the right images more often than the CLIP-style models in both Japanese and English, and also when you paste a long prompt as the search text. On the other hand, computing one image takes tens of times longer than with CLIP (see "Speed and memory" below). If you prefer something light, stay with a CLIP-style model.
+- clip-vit-b32-u8 is clip-vit-b32 with the image side quantized to uint8 (the text side is the same fp32). The difference from fp32 is small (mean cosine similarity 0.985), and it is fast and light, so it is the default.
+- Models are not included in the distribution. "Download" on the settings page fetches them from Hugging Face into `DATA_DIR/models/clip/<model>/`. The revision is pinned and each file is checked against its hash. This is separate from the WD Tagger location (`DATA_DIR/models/wd/`).
+- CLIP-style models shrink the image to 224×224 before reading it, so they barely see differences in fine detail such as small text. embeddinggemma-2-q8 keeps the aspect ratio and shrinks to the equivalent of about 800×800 (up to 2,520 patches of 16px), so it also sees detail. For this reason, CLIP-style models compute from the thumbnail (512px on the long side) and embeddinggemma-2-q8 computes from the preview (2048px on the long side).
+- With embeddinggemma-2-q8, search text is cut at 1,024 tokens (roughly 1,000 to 2,000 characters in Japanese). Anything after that has no effect on the search. CLIP-style models cut at 77 tokens.
 
-### 速度とメモリ(参考)
+### Speed and memory (for reference)
 
-ローカルの ONNX(onnxruntime、CPU)で、画像 1 枚・文章 1 件を計算したときの時間です。
+Time to compute one image or one text with local ONNX (onnxruntime, CPU).
 
-| モデル | Raspberry Pi 5(推論スレッド 2) | Windows(Ryzen、16 スレッド) | Pi 5 での最大メモリ |
+| Model | Raspberry Pi 5 (2 inference threads) | Windows (Ryzen, 16 threads) | Peak memory on the Pi 5 |
 |---|---|---|---|
-| clip-vit-b32-u8 | 画像 約 75ms、文章 約 130ms | 画像 27ms、文章 31ms | 約 556MiB(実測) |
-| clip-vit-b32 | 画像 約 230ms、文章 約 130ms | — | 約 0.83GiB |
-| clip-japanese-base | 画像 約 710ms、文章 約 110ms | 画像 164ms、文章 19ms | 約 0.92GiB(文章だけなら 約 0.58GiB) |
+| clip-vit-b32-u8 | Image about 75ms, text about 130ms | Image 27ms, text 31ms | About 556MiB (measured) |
+| clip-vit-b32 | Image about 230ms, text about 130ms | - | About 0.83GiB |
+| clip-japanese-base | Image about 710ms, text about 110ms | Image 164ms, text 19ms | About 0.92GiB (about 0.58GiB for text only) |
 
-- 最大メモリは、画像側と文章側の両方を読み込んで計算したときの GAKEI のプロセスの値です。GAKEI 本体と OS の分は別に要ります。画面の「メモリ目安」は、これに余裕を持たせた値です。
-- 文章での検索だけのときは、文章側だけを読み込みます。
-- 量子化した clip-vit-b32-u8 と clip-japanese-base の画像側は、常に 1 枚ずつ計算します(量子化したモデルはまとめる枚数で値が変わり、LY のモデルはまとめても速くならないため)。clip-vit-b32 は 8 枚ずつまとめます。embeddinggemma-2-q8 も、画像と文章を 1 件ずつ計算します。
+- Peak memory is the size of the GAKEI process when both the image side and the text side are loaded and computing. GAKEI itself and the OS need memory on top of that. The memory estimate shown on the page adds some headroom to this value.
+- When you only search by description, only the text side is loaded.
+- The quantized clip-vit-b32-u8 and the image side of clip-japanese-base always compute one image at a time (a quantized model gives different values depending on the batch size, and the LY model gets no faster with batching). clip-vit-b32 computes in batches of 8. embeddinggemma-2-q8 also computes images and texts one at a time.
 
-**embeddinggemma-2-q8:** x86 の CPU(8 コア)、推論スレッド 4 での実測です(ADR-0044)。
+**embeddinggemma-2-q8:** Measured on an x86 CPU (8 cores) with 4 inference threads (ADR-0044).
 
-| 計算 | 時間 | 計算中の最大メモリ |
+| Computation | Time | Peak memory while computing |
 |---|---|---|
-| 画像 1 枚 | 約 3〜6 秒 | 約 0.72GB |
-| 検索の文章(短いもの) | 約 0.23 秒 | — |
-| 検索の文章(512 トークン) | 約 0.64 秒 | 約 0.37GB(文章側だけ) |
-| 検索の文章(1,024 トークン。上限) | 約 1.3 秒 | 約 0.52GB(文章側だけ) |
+| 1 image | About 3 to 6 seconds | About 0.72GB |
+| Search text (short) | About 0.23 seconds | - |
+| Search text (512 tokens) | About 0.64 seconds | About 0.37GB (text side only) |
+| Search text (1,024 tokens, the maximum) | About 1.3 seconds | About 0.52GB (text side only) |
 
-- 画像を計算するときは、画像側と文章側の両方を読み込みます(画像側の出力を文章側に渡して、最後のベクトルを作るため)。文章での検索だけのときは、文章側だけを読み込みます。
-- 重みはファイルから必要な分だけ読む(mmap)ので、読み込んだ直後のメモリは小さく、計算している間に増えます。画面の「メモリ目安」は、計算中の最大に合わせています。
-- 画像の計算と長い文章(1,024 トークン)での検索を交互に行っても、計算中の最大は約 0.75GB です。
-- 画像 1 枚の時間は、モデルだけを測ると約 3.2 秒、GAKEI のエンジンを通して preview から計算すると約 5.6 秒でした。見積もりは長いほうで立てます。
-- 2〜4 vCPU の環境で 1,000 枚をまとめて計算すると、2〜3 時間かかる見込みです。取り込みのたびの計算も、1 枚に数秒かかります。
+- Computing an image loads both the image side and the text side, because the output of the image side is passed to the text side to make the final vector. When you only search by description, only the text side is loaded.
+- Weights are read from the file only as needed (mmap), so memory use is small right after loading and grows while computing. The memory estimate shown on the page matches the peak while computing.
+- Even when image computations alternate with searches on long text (1,024 tokens), the peak while computing is about 0.75GB.
+- One image took about 3.2 seconds when measuring the model alone, and about 5.6 seconds when computing from the preview through GAKEI's engine. Use the longer figure for estimates.
+- Computing 1,000 images in one batch on 2 to 4 vCPUs is expected to take 2 to 3 hours. Computing on each import also takes several seconds per image.
 
-### モデルを切り替えたとき
+### When you switch models
 
-- 前のモデルのベクトルは消しません。戻したときは計算し直さずに使えます。
-- 新しいモデルのベクトルは、まだありません。「まとめて計算する」で計算します(画面でも促します)。
-- モデルが違うベクトルどうしは比べません。同じ OpenAI CLIP でも、ローカルとリモートは別のモデルとして扱います。
-- 「保存済みのベクトル」に、モデルごとの件数が出ます(使っているモデルに「使用中」)。要らないモデルのベクトルは、ここで削除できます。
-- モデルのファイルを削除しても、そのモデルのベクトルは残ります。
+- The previous model's vectors are not deleted. If you switch back, you can use them without recomputing.
+- The new model has no vectors yet. Compute them with "Compute all" (the page also prompts you to).
+- Vectors from different models are never compared. The same OpenAI CLIP counts as a different model when run locally and remotely.
+- "Stored vectors" shows the count for each model (the active one is marked "In use"). You can delete the vectors of models you no longer need there.
+- Deleting a model's files keeps that model's vectors.
 
-## 計算のタイミング
+## When vectors are computed
 
-ADR-0024 の自動タイトル・タグと同じ形です。
+This works the same way as the automatic titles and tags in ADR-0024.
 
-- **取り込み時に自動:** 「取り込み時に計算する」がオン(有効にしたときの既定)なら、生成・アップロード・スケッチのたびに計算します。マスクは対象外です。
-- **元に戻したとき:** 削除した画像を「元に戻す」と、「取り込み時に計算する」がオンなら、ベクトルが無いもの(失敗したものを含む)だけ計算します。計算済みのものは計算し直しません。
-- **一括実行:** 「まとめて計算する」で、使うモデルのベクトルが無い画像(失敗したものを含む。削除済みとマスクは除く)を待ち行列に入れます。実行前に件数を確かめます。保存していない変更がある間は押せません。
-- **1 枚ずつ:** 画像ビューアの「似た画像」の欄で、ベクトルが無い・失敗した画像は「計算する」「計算し直す」を押せます。
+- **Automatically on import:** If "Compute on import" is on (the default once you enable embeddings), vectors are computed for every generation, upload, and sketch. Masks are excluded.
+- **When a deletion is undone:** If you delete an image and then press "Undo", a vector is computed only if the image has none (including ones that failed), and only if "Compute on import" is on. Vectors that already exist are not recomputed.
+- **In a batch:** "Compute all" queues the images that have no vector for the active model (including ones that failed; deleted images and masks are excluded). You confirm the count before it runs. You cannot press it while there are unsaved changes.
+- **One at a time:** In the "Similar images" section of the image viewer, press "Compute" for an image that has no vector, or "Compute again" for one that failed.
 
-計算は GAKEI のプロセスの中の worker が順に行います。送るのは thumb(512px)で、原本は使いません。設定画面に「未計算の画像」「待ち行列」「失敗」の件数が出ます。
+A worker inside the GAKEI process computes them in order. It uses the thumb (512px), not the original. The settings page shows the counts for "Images without vectors", "Queue", and "Failed".
 
-### CPU とメモリ
+### CPU and memory
 
-- 推論のスレッド数は CPU コア数の半分です。一括実行の間も、画面の操作や API の応答が止まらないようにしています。普段は取り込みのたびに 1 枚ずつなので、負荷は小さいです。
-- **WD Tagger(自動タグ)と埋め込みのモデルは、同時にメモリに載せません。** 片方が計算している間、もう片方は待ちます。両方の一括実行を同時に走らせると、交互に読み込み直すので遅くなります。文章での検索は、利用者を待たせないよう先に通します。
-- 読み込む前に空きメモリ(Linux の MemAvailable。コンテナではメモリ上限の残りも)を確かめ、目安より少なければ読み込まずに失敗にします(WD Tagger と同じ。Windows と macOS では確かめません)。
-- 読み込んだモデルは、10 分使わなければメモリから解放します。
+- Inference uses half as many threads as there are CPU cores, so that the UI and the API stay responsive during a batch. Normally only one image is computed per import, so the load is small.
+- **WD Tagger (automatic tags) and the embedding model are never held in memory at the same time.** While one is computing, the other waits. If you run both batches at once, the models are reloaded in turn, which is slower. Searches by description go first so that users are not kept waiting.
+- Before loading, GAKEI checks free memory (MemAvailable on Linux; in a container, also what is left under the memory limit). If it is below the estimate, the model is not loaded and the computation fails (same as WD Tagger; not checked on Windows and macOS).
+- A loaded model is released from memory after 10 minutes without use.
 
-## リモートの推論サーバー
+## Remote inference server
 
-GPU のある別のマシンで推論サーバーを動かし、GAKEI からそこに計算を頼めます。形式は今のところ [Infinity](https://github.com/michaelfeil/infinity) だけです。
+You can run an inference server on another machine with a GPU and have GAKEI send the computation there. The only supported format for now is [Infinity](https://github.com/michaelfeil/infinity).
 
-**送るもの:** 選んだ接続先に、画像(thumb を 512px 以下の JPEG にしたもの。透明な部分は白で塗る)と、検索の文章を送ります。原本は送りません。手元や信頼できるサーバーだけを使います。
+**What is sent:** The connection you choose receives images (the thumb as a JPEG of 512px or less, with transparent areas filled with white) and search text. Originals are not sent. Use only your own server or one you trust.
 
-### Infinity を動かす
+### Run Infinity
 
 ```bash
 pip install "infinity-emb[all]"
 infinity_emb v2 --model-id openai/clip-vit-base-patch32 --host 127.0.0.1 --port 7997
 ```
 
-- 別のマシンから GAKEI でつなぐ場合は、`--host` をそのマシンのアドレスにします。キーを掛けるなら `--api-key` を付け、同じキーを GAKEI の接続先に設定します。
-- **Windows:** infinity-emb 0.0.77 時点では、そのままでは起動しません。`pip install "click<8.2" aiohttp` を別に実行してください。
-- **clip-japanese-base は Infinity では動きません。** 日本語で検索したいなら、ローカルの clip-japanese-base を使います。
-- 参考: RTX 3060 で openai/clip-vit-base-patch32 を動かすと、画像 1 枚 約 37ms(32 枚まとめると 1 枚あたり 約 17ms)、VRAM 約 544MiB でした。
+- To connect from GAKEI on another machine, set `--host` to the address of the machine running Infinity. To require a key, add `--api-key` and set the same key on the connection in GAKEI.
+- **Windows:** As of infinity-emb 0.0.77, it does not start as is. Run `pip install "click<8.2" aiohttp` separately.
+- **clip-japanese-base does not run on Infinity.** To search in Japanese, use clip-japanese-base locally.
+- For reference: openai/clip-vit-base-patch32 on an RTX 3060 took about 37ms for 1 image (about 17ms per image in batches of 32) and about 544MiB of VRAM.
 
-### GAKEI に登録する
+### Register it in GAKEI
 
-1. 管理者設定の「LLM の接続先」(`/settings/llm-connections`)で接続先を追加します。Base URL は Infinity の URL(例: `http://127.0.0.1:7997`。`--url-prefix` を付けて起動したなら、それも含める)、キーは Infinity に掛けたキー(無ければ空)。API 形式は埋め込みでは使いません。
-2. 「埋め込み」でエンジンを「リモート」にし、その接続先を選び、モデル名に Infinity で動かしているモデル(例: `openai/clip-vit-base-patch32`)を入れ、形式は Infinity のまま「保存」を押します。
-3. 「まとめて計算する」で既存の画像を計算します。
+1. Add a connection in "LLM connections" in the admin settings (`/settings/llm-connections`). For the Base URL, enter the Infinity URL (for example `http://127.0.0.1:7997`; if you started it with `--url-prefix`, include the prefix). For the key, enter the key you set on Infinity (leave it empty if there is none). The API style is not used for embeddings.
+2. In "Embeddings", set the engine to "Remote (inference server)", choose that connection, enter the model running on Infinity as the model name (for example `openai/clip-vit-base-patch32`), leave the format as Infinity, and press "Save".
+3. Compute your existing images with "Compute all".
 
-- 「OpenAI の設定」の接続先は選べません(OpenAI の API は画像の埋め込みを受け付けないため)。
-- 埋め込みに選んでいる接続先は、「LLM の接続先」から削除できません(カードに「埋め込み」と出ます)。
-- 接続先の Base URL を変えても、同じ接続先なら同じモデルとみなし、ベクトルをそのまま使います。中身のモデルを変えたときは、「保存済みのベクトル」でそのモデルのベクトルを削除してから計算し直してください。
-- リモートには 1 時間あたりの回数の上限はありません(手元のサーバーを想定しています)。1 回に送る件数(画像 32 枚、文章 32 件)と時間切れ(60 秒)だけがあります。
+- You cannot choose the "OpenAI settings" connection (the OpenAI API does not accept image embeddings).
+- A connection in use for embeddings cannot be deleted from "LLM connections" (its card shows "Embeddings").
+- If you change the Base URL of a connection, it still counts as the same connection and the same model, and its vectors stay in use. If you change the model behind it, delete that model's vectors under "Stored vectors" and compute them again.
+- There is no hourly limit for the remote engine (it is meant for your own server). The only limits are the number of items per request (32 images, 32 texts) and the timeout (60 seconds).
 
-## 画像で探す
+## Search by image
 
-検索ページの「意味」で「画像を選ぶ」を押すか、画像を画面に落とすか、貼り付ける(Ctrl/Cmd+V)と、その画像に似た画像を探せます。サイドバーの検索パネルの「画像で探す」からも始められます。
+Under "Semantic" on the search page, press "Choose an image", drop an image onto the page, or paste one (Ctrl/Cmd+V) to find images similar to it. You can also start from "Search by image" in the search panel in the sidebar.
 
-- 画像はストックに取り込まず、サーバーにも保存しません(画像もベクトルも残りません)。URL にも残らないので、再読み込みすると消えます。
-- 形式と大きさの上限はアップロードと同じです(PNG / JPEG / WebP、50MB 未満)。画素数は約 8950 万までです。
-- 取り込み済みの画像と同じ派生画像(サムネイル。embeddinggemma-2-q8 ではプレビュー)の大きさに縮めてからベクトルにするので、取り込み済みの同じ画像は類似度 1.0 になります。
-- リモートのエンジンでは、長辺 512px に縮めた画像が推論サーバーに送られます。
-- ローカルのエンジンで画像側のモデルがまだ読み込まれていなければ読み込むので、メモリが足りないと失敗します。
-- API は `POST /api/search/similar-image`(multipart の `file`。`limit`、`group_id`、`tag`(繰り返し)、`kind`)です。
+- The image is not imported into the stock and not saved on the server (neither the image nor its vector is kept). It is not kept in the URL either, so it disappears when you reload.
+- The formats and size limit are the same as for uploads (PNG / JPEG / WebP, under 50MB). The limit is about 89.5 million pixels.
+- The image is shrunk to the same size as the derived image used for imported images (the thumbnail, or the preview for embeddinggemma-2-q8) before it becomes a vector, so the same image already in GAKEI gets a similarity of 1.0.
+- With the remote engine, the image is sent to the inference server shrunk to 512px on the long side.
+- With the local engine, the image side of the model is loaded if it is not loaded yet, so the search fails if there is not enough memory.
+- The API is `POST /api/search/similar-image` (multipart `file`, plus `limit`, `group_id`, `tag` (repeatable), and `kind`).
 
-## 指示(プロンプト)で探す
+## Search by instruction (prompt)
 
-使うモデルが embeddinggemma-2-q8 のときは、画像のほかに、生成・編集の実行(Run)の指示(プロンプト)もベクトルにします(ADR-0045)。「背景の人物を消す」「髪を赤に変える」のように、出来上がった画像には残らない指示でも、言い回しや言語が違っても、意味で実行を探せます。CLIP 系やリモートのモデルを選んでいる間は、この機能は動きません(設定画面にも出ません)。
+When the active model is embeddinggemma-2-q8, GAKEI also turns the instructions (prompts) of generation and edit runs into vectors, in addition to images (ADR-0045). You can find a run by the meaning of an instruction that leaves no trace in the finished image, such as "remove the person in the background" or "change the hair to red", even if the wording or the language differs. This feature does not run while a CLIP-style or remote model is selected (it does not appear on the settings page either).
 
-- **対象:** 出力のある、成功した実行(Generate と Edit)。失敗・中止・削除済みの実行と、プロンプトが空の実行は対象外です。アップロード画像に埋め込まれたプロンプトは使いません。
-- **埋め込む文章:** ワイルドカードなどを展開した最終のプロンプトがあればそれ、無ければ入力したプロンプトです。ネガティブプロンプトは使いません。検索の文章と同じく 1,024 トークンで切ります。
-- **長いプロンプトとタイトル:** 上限を超えるプロンプトだけ、その実行の最初の出力の画像のタイトル(自動でも、人が付けたものでも)を先頭に付けてから切ります(`{タイトル}` の次の行にプロンプト)。後ろが切れても、タイトルが全体の意味を補います。上限に収まるプロンプトには付けません。タイトルがまだ無ければ付けずに埋め込み、後からタイトルが付いたり変わったりしたら、上限を超えるプロンプトの実行だけ計算し直します。
-- **計算のタイミング:** 画像と同じです。「取り込み時に計算する」がオンなら実行が成功したときに、「まとめて計算する」ではベクトルが無い実行(失敗したものを含む)を画像といっしょに待ち行列に入れます。画像の待ち行列を先に処理し、空いたときにプロンプトを 1 件ずつ計算します。設定画面の「計算」に、プロンプトの件数(済み・未計算・待ち・失敗)が出ます。
-- **画面から探す:** サイドバーの検索パネル(App バーの虫眼鏡か `/` キーで開きます)と検索ページ(`/search`)のどちらでも、「意味」を選ぶと探す対象「画像 / 指示」の切り替えが出ます(使うモデルが対応するときだけ)。
-  - **検索パネル:** 「指示」にして文章を入れると、指示が近い実行を近い順に、履歴パネルと同じ行で並べます(最大 20 件。行に類似度が出ます)。行を押すと、キーワード検索の実行の行と同じく、その実行を開きます。最後に選んだ対象はブラウザごとに覚えます(検索ページで選んだ対象はパネルには写しません)。「すべての結果を見る」で、同じ文章と対象のまま検索ページへ移ります。
-  - **検索ページ:** 「指示」にして文章を入れると、指示が近い実行を近い順に、履歴と同じカードで並べます。カードの下に類似度が出ます。プロンプトの文字や詳細のアイコンを押すと実行の詳細、画像を押すとその画像を開きます。最初は 24 件で、「さらに表示」で 50 件まで増やせます。切り替えは URL に残るので(`/search?q=<文章>&mode=semantic&target=prompt`)、戻る・進む・再読み込みでも同じ検索になります。
-  - 指示のときは、どちらでも「画像で探す」と英語専用のモデルの注記は出ません。対応しないモデルに変えた後は、同じ URL を開いても、パネルで指示を覚えていても、画像の検索になります。
-- **API から探す:** `GET /api/search/semantic?q=<文章>&target=prompt` で、指示が近い実行を近い順に返します(`runs`。実行の ID、Operation、モデル、最初の出力の画像、プロンプトの先頭 200 文字、類似度と、履歴のカードと同じ形の実行の要約 `run`)。同じ実行の出力を何枚も並べません。既定の `target=image` は今までどおり画像を返します(`assets`)。`target=prompt` では `group_id`・`tag`・`kind` は使えません。使うモデルが対応していなければ 422 です。
-- 見える範囲(ADR-0025)は画像と同じで、ログインを有効にしている場合、他人の実行は出ません。
-- ベクトルは `run_prompt_embedding` に保存します(画像とは別の表。同じモデルなので同じ空間ですが、画像と混ぜて比べることはしません)。保存済みのベクトルを消すと、そのモデルのプロンプトのベクトルもいっしょに消えます。MCP のツールには、まだありません。
+- **What is covered:** Successful runs that have outputs (Generate and Edit). Failed, canceled, and deleted runs, and runs with an empty prompt, are excluded. Prompts embedded in uploaded images are not used.
+- **The text that is embedded:** The final prompt after wildcards and the like are expanded, if there is one. Otherwise, the prompt as entered. The negative prompt is not used. As with search text, it is cut at 1,024 tokens.
+- **Long prompts and titles:** Only for prompts over the limit, the title of the run's first output image (automatic or set by a person) is added at the front before cutting (`{title}`, then the prompt on the next line). Even when the end is cut off, the title helps convey the overall meaning. Prompts within the limit get no title. If there is no title yet, the prompt is embedded without one. When a title is added or changed later, only runs whose prompts exceed the limit are recomputed.
+- **When they are computed:** The same as for images. If "Compute on import" is on, a prompt is computed when its run succeeds. "Compute all" queues runs without vectors (including ones that failed) together with images. The image queue goes first, and prompts are computed one at a time once that queue is empty. "Computing" on the settings page shows the prompt counts (done, without vectors, queued, failed).
+- **Searching from the UI:** In both the search panel in the sidebar (opened with the magnifying glass in the App bar or the `/` key) and the search page (`/search`), choosing "Semantic" shows a switch for what to search, "Images / Prompts" (only when the active model supports it).
+  - **Search panel:** Switch to "Prompts" and enter text to list the runs with the closest instructions, closest first, in the same rows as the history panel (up to 20, with the similarity shown on each row). Click a row to open that run, as with run rows in keyword search. Each browser remembers the last choice (a choice made on the search page does not carry over to the panel). "View all results" takes you to the search page with the same text and target.
+  - **Search page:** Switch to "Prompts" and enter text to list the runs with the closest instructions, closest first, in the same cards as the history. The similarity appears below each card. Click the prompt text or the details icon to open the run details, or click an image to open that image. The page starts with 24 results, and "Show more" extends it up to 50. The choice is kept in the URL (`/search?q=<text>&mode=semantic&target=prompt`), so going back, going forward, and reloading give the same search.
+  - With "Prompts", neither place shows "Search by image" or the note about English-only models. After you change to a model that does not support this, the search falls back to images, even if you open the same URL or the panel remembers "Prompts".
+- **Searching from the API:** `GET /api/search/semantic?q=<text>&target=prompt` returns the runs with the closest instructions, closest first (`runs`: the run ID, operation, model, first output image, the first 200 characters of the prompt, the similarity, and a run summary `run` in the same shape as a history card). It does not list several outputs of the same run. The default `target=image` returns images as before (`assets`). `group_id`, `tag`, and `kind` cannot be used with `target=prompt`. If the active model does not support it, the response is 422.
+- Visibility (ADR-0025) is the same as for images. If sign-in is enabled, other people's runs do not appear.
+- The vectors are stored in `run_prompt_embedding` (a separate table from images; they come from the same model and share the same space, but are never compared together with images). Deleting stored vectors also deletes that model's prompt vectors. There is no MCP tool for this yet.
 
-## 重複の候補
+## Duplicate candidates
 
-ストックの「重複の候補」(`/stock/duplicates`)で、ほぼ同じ画像をグループにまとめて並べます。縮小や JPEG の再圧縮などで、sha256 では別の画像になったものを探すためのものです。
+"Duplicates" in the stock (`/stock/duplicates`) lists nearly identical images in groups. It is meant for finding images that differ by sha256 because they were resized, recompressed as JPEG, and so on.
 
-- **判定:** CLIP の類似度がしきい値以上で、かつ知覚ハッシュ(構図と色を見る、モデルに依らない小さなハッシュ)も近い組を、重複とみなします。CLIP だけでは、強く劣化した重複と、色違いのような別の画像を分けられないためです(ADR-0033 12章)。
-- **しきい値:** モデルごとに持ちます。既定は CLIP 系とリモートが 0.90、embeddinggemma-2-q8 が 0.85(仮の値) です(embeddinggemma-2-q8 は類似度が全体に高く出るため)。管理者設定の「重複の候補」で、使っているモデルの既定を変えられ(0.5〜1.0)、変えた値はモデルごとに残ります(モデルを切り替えると、そのモデルの値になります)。ページの中でも一時的に変えられます。上げるほど、より似た画像だけがまとまります。知覚ハッシュの基準は固定で、画面には出しません。
-- **グループの作り方:** 古い画像から順に代表(「最初」の印)にし、代表と重複と判定した画像を同じグループに入れます。A と B、B と C が似ていても、A と C が似ていなければ、同じグループにはなりません。
-- **文字だけが違う画像**(同じ画面の日本語版と英語版のスクリーンショットなど)も、重複に見えます。消す前に「比べる」で確かめてください。
-- 知覚ハッシュは、埋め込みを計算するときにいっしょに作ります。この機能より前に計算した画像の分は、worker が手の空いたときに少しずつ作ります。まだハッシュが無い画像は、CLIP の類似度だけで判定し、一覧に「簡易」の印を付けます(色違いなどの別の画像が入ることがあります)。
-- 比べるのは新しい順に 5000 枚まで、表示するのは大きい順に 100 グループまでです。
-- **自動では消しません。** 要らない画像は、その場の「削除」で消します。削除は通常の論理削除で、「元に戻す」で戻せます。
+- **How they are judged:** Two images count as duplicates if their CLIP similarity is at or above the threshold and their perceptual hashes (small, model-independent hashes that look at composition and color) are also close. CLIP alone cannot tell a heavily degraded duplicate from a different image such as a color variant (ADR-0033, section 12).
+- **Threshold:** Each model has its own. The default is 0.90 for CLIP-style models and the remote engine, and 0.85 (provisional) for embeddinggemma-2-q8, because its similarities run high overall. Under "Duplicate candidates" in the admin settings, you can change the default for the active model (0.5 to 1.0). The changed value is kept per model (switching models switches to that model's value). You can also change it temporarily on the page. The higher it is, the more alike images must be to be grouped. The perceptual hash criterion is fixed and is not shown in the UI.
+- **How groups are formed:** Starting from the oldest image, each becomes a representative (marked "First"), and images judged to be duplicates of it join its group. If A and B are alike and B and C are alike, but A and C are not, they do not form one group.
+- **Images that differ only in their text** (such as screenshots of the same screen in Japanese and English) also look like duplicates. Check with "Compare" before you delete anything.
+- The perceptual hash is made together with the embedding. For images computed before this feature existed, the worker makes hashes gradually when it is idle. Images without a hash yet are judged by CLIP similarity alone and marked "Approx." in the list (different images such as color variants may be included).
+- Up to 5000 images are compared, newest first, and up to 100 groups are shown, largest first.
+- **Nothing is deleted automatically.** Delete images you do not need with "Delete" on the page. This is the usual soft delete, and "Undo" restores them.
 
-## マップ
+## Map
 
-上部のメニュー(「生成」「履歴」「マップ」)の「マップ」(`/map`)で開きます。埋め込みを計算した画像だけが並びます。
+Open it with "Map" in the top menu ("Studio", "History", "Map") (`/map`). Only images with computed embeddings appear.
 
-マップには **2つのタブ**(何を並べるか)と **2つの見せ方**(どう見せるか)があります。
+The map has **2 tabs** (what is laid out) and **2 appearances** (how it is shown).
 
-- **タブ** —「ネットワーク」(既定)と「地図」。
-- **見せ方** —「立体」(既定)と「平面」。どちらのタブにも効きます。
+- **Tabs:** "Network" (default) and "Map".
+- **Appearance:** "3D" (default) and "Flat". This applies to both tabs.
 
-### 見せ方
+### Appearance
 
-- **立体:** 画像を奥行きのある空間に並べ、回しながら見ます。奥のものほど小さく、背景に溶けて見えます。手前の画像だけサムネイルで、奥は点になります。
-  - 開いた直後に一度だけゆっくり回って止まります。触ると、その場で止まります。
-  - **ドラッグ**で回転(離すと少し流れます)、**ホイール・ピンチ**で拡大縮小、**中ボタンのドラッグ**(右ボタン、Shift+ドラッグ、2本指でも可)で平行移動、**クリック・タップ**で選択します。キーボードは、矢印キーで回転、`+` `-` で拡大縮小、`0` で全体表示です。
-  - 右上のボタン: **表示をリセット**(向きと位置を開いた直後に戻す)、**座標のライン**(原点で交わる X・Y・Z の軸と格子を重ねる。向きの手がかり)、**拡大**、**縮小**、**全体を表示**(今の向きのまま全部を収める)。
-- **平面:** 真上から見た平らな配置です。ドラッグで移動、ホイールとピンチで拡大縮小します。奥行きが無いぶん、画面に収めて見渡すのに向きます。資料に貼る画像を撮るときなどは、こちらが読みやすいことがあります。
+- **3D:** Places the images in a space with depth that you can rotate. Images farther back look smaller and fade into the background. Only the images in front show thumbnails; those behind are dots.
+  - Right after opening, it turns slowly once and stops. If you touch it, it stops there.
+  - **Drag** to rotate (it glides a little after you let go), **scroll or pinch** to zoom, **drag with the middle button** (or the right button, Shift+drag, or two fingers) to pan, and **click or tap** to select. On the keyboard, the arrow keys rotate, `+` `-` zoom, and `0` fits everything in view.
+  - Buttons at the top right: **Reset view** (returns the angle and position to how they were when opened), **Overlay coordinate lines** (overlays X, Y, and Z axes that cross at the origin, with a grid, to help you keep track of the angle), **Zoom in**, **Zoom out**, and **Fit to view** (fits everything while keeping the current angle).
+- **Flat:** A flat layout seen from directly above. Drag to pan, and scroll or pinch to zoom. With no depth, it suits looking over everything on one screen. It can also be easier to read when you capture an image for a document.
 
-高い次元のベクトル(EmbeddingGemma 2 など)ほど、平面に押し込めると近い・遠いが潰れます。立体のほうが元の近さを保てるので、既定は立体です。
+The higher the dimension of the vectors (EmbeddingGemma 2, for example), the more near and far collapse when squeezed onto a plane. 3D preserves the original closeness better, so it is the default.
 
-### タブ
+### Tabs
 
-- **ネットワーク:** 画像を点にし、各画像の近傍のうち類似度がしきい値(既定 0.8)以上のものを線にして、力学モデルで並べます。線は類似度の高い 40000 本までを数え、立体では画面に描く線を 6000 本までに抑えます(どの画像にも線が残るように選びます)。並び方そのものは、間引く前の全部の線で決まります。
-  - 「系列の辺を重ねる」で、どの画像から作ったか(主たる親)の線も重ねられます。親から子への向きで、子の側に矢じりを付けます。
-- **地図:** 似た画像が近くに集まるように並べます。配置は UMAP で、ブラウザの中で計算します(サーバーは各画像の近傍だけを返します)。同じ画像と設定なら、毎回同じ配置になります。枚数が多いと時間がかかります(途中の配置を描きながら進めます)。4 枚未満では作りません。
-  - **距離の取り方**(「表示」の中)を選べます。既定の「類似度」で塊が潰れて見えるときは、「順位」を試してください。近い順だけを見て等間隔に並べ直すので、似た画像ばかりで類似度の差が小さいときでも、塊が分かれやすくなります。「行ごとに正規化」はその中間です。取り方ごとに別の配置を覚えるので、切り替えても計算し直しは一度だけです。
+- **Network:** Each image is a point. Among each image's neighbors, those with a similarity at or above the threshold (default 0.8) are joined by lines, and a force-directed model lays them out. Up to 40000 lines are counted, most similar first. In 3D, at most 6000 are drawn on screen (chosen so that every image keeps some lines). The layout itself is determined by all the lines before thinning.
+  - "Overlay lineage edges" also draws lines that show which image each one was made from (its primary parent). They run from parent to child, with an arrowhead at the child.
+- **Map:** Lays images out so that similar ones gather together. The layout uses UMAP and is computed in the browser (the server only returns each image's neighbors). The same images and settings always give the same layout. It takes time with many images (the layout is drawn as it progresses). It is not made for fewer than 4 images.
+  - You can choose the **Distance** (under "View"). If clusters look collapsed with the default "Similarity", try "Rank". It looks only at the order of closeness and spaces images evenly, so clusters separate more easily even when the images are all alike and their similarities differ little. "Normalised per row" is in between. Each choice keeps its own layout, so switching recomputes only once.
 
-### マップの中で探す
+### Search within the map
 
-上部の入力欄に文章を入れると、**並んでいる画像すべて**に近さの順位が付きます。
+Enter text in the box at the top, and **every image on the map** is ranked by closeness.
 
-- 近い順の上位(10 / 25 / 50 / 100 件。「表示」で選べます。既定 25)を強調し、ほかを薄くします。いちばん近い画像は太い縁で示します。
-- 一致した画像が収まるように表示を合わせます。`n` で次の一致、`p` で前の一致へ順に移れます。
-- 文章を消すと元に戻ります。検索の文章は URL に残りますが、ブラウザには覚えません。
-- 近さの絶対値ではなく順位で選ぶので、モデルによって類似度の幅が狭くても同じように使えます。
+- The closest matches (10 / 25 / 50 / 100, chosen under "View"; default 25) are highlighted and the rest are dimmed. The closest image has a thick outline.
+- The view adjusts so that the matching images fit. Press `n` for the next match and `p` for the previous one.
+- Clear the text to go back. The search text is kept in the URL, but the browser does not remember it.
+- Matches are chosen by rank, not by an absolute closeness value, so this works the same way even with a model whose similarities fall in a narrow range.
 
-### 絞り込みと表示
+### Filters and view
 
-上部の2つのボタンから開きます(マップに重なって開くので、表示できる面積は減りません)。Esc か外側を押すと閉じます。
+Open these from the two buttons at the top (they open over the map, so the visible area does not shrink). Press Esc or click outside to close them.
 
-- **絞り込み**(どの画像を並べるか): グループ、タグ(複数を選ぶと、すべてのタグが付いた画像に絞ります)、上限(500 / 1000 / 2000 / 5000 枚。既定 1000)、抽出、近傍の数(5〜30。既定 10)。ボタンの数字は、効いているグループとタグの数です。
-  - **抽出**は、上限を超えたときにどの画像を並べるかです(ADR-0057)。既定の「全体から均等に」は、似た画像の塊ごとに間引いて並べます(大きな塊ほど多く、ただし大きさの平方根に比例する程度に抑えます)。間引いた画像は、近くに並べた画像が代表し、多くを代表する画像ほど少し大きく描きます。「新しい順」は、新しい画像から上限まで並べます(直近の作業だけを見たいとき)。
-- **表示**(どう見せるか): 類似度のしきい値と系列の辺(ネットワーク)、距離の取り方(地図)、一致の件数(文章で探しているとき)。主な値はボタンにも出ます(「表示 · 0.80」など)。
+- **Filters** (which images to lay out): Group, tags (if you choose several, only images with all of them are shown), Limit (500 / 1000 / 2000 / 5000 images; default 1000), Sampling, and Neighbors (5 to 30; default 10). The number on the button is the number of group and tag filters in effect.
+  - **Sampling** decides which images to show when there are more than the limit (ADR-0057). The default, "Evenly across all", thins out each cluster of similar images (larger clusters keep more, but only roughly in proportion to the square root of their size). Each image left out is represented by an image shown nearby, and images that represent many others are drawn slightly larger. "Newest first" shows the newest images up to the limit (useful when you only want to see recent work).
+- **View** (how to show them): Similarity threshold and lineage edges (network), Distance (map), and the number of matches (while searching by description). The main value also appears on the button (such as "View · 0.80").
 
-画面の隅に、線の本数・一致の件数・上限で切ったときの断りが小さく出ます。
+The number of lines, the number of matches, and a note when the limit cut something off appear in small text in a corner of the screen.
 
-### 覚える値と選んだ画像
+### Remembered values and the selected image
 
-- タブ、見せ方、近傍の数、上限、抽出、しきい値、系列の辺、距離の取り方、座標のラインは、ブラウザごとに覚えます(次に `/map` を開いたときに使います。URL に値があれば URL を優先します)。グループ、タグ、検索の文章、選んだ画像は覚えません。覚えた値は、設定の「表示」→「ブラウザに保存した設定」→「まとめて消す」で既定に戻せます。
-- 画像を選ぶと、左下にカードが出ます。系列グラフと「似た画像を検索で見る」に移れます。カードの画像を押すと、ビューアで開きます。立体では、選んだ画像に寄ります。
-- カードの「↗」で、マップの右側(狭い画面では下)に詳細のパネルを開きます。大きめのプレビューと画像の情報(種類、寸法、形式、サイズ、作成日時、タグ、プロンプト)を出します。読むだけで、編集はビューアで行います。一度開くと、別の画像を選んでもパネルで表示し、次にマップを開いたときもパネルで表示します(ブラウザに覚えます)。「↙」か Esc で小さなカードに戻すと、次からはカードで表示します。もう一度 Esc を押すと選択を外します。
-- マップを開いている間は、右のサイドパネルを畳みます。離れると元のパネルに戻ります。マップの上でアイコンレールから開けば、そのときだけ出ます。
-- 狭い画面でも、回転・移動・拡大縮小・選択ができます。
+- The tab, appearance, neighbors, limit, sampling, threshold, lineage edges, distance, and coordinate lines are remembered per browser (they are used the next time you open `/map`; values in the URL take priority). The group, tags, search text, and selected image are not remembered. To return to the defaults, use "Display" > "Settings stored in this browser" > "Clear all" in the settings.
+- When you select an image, a card appears at the bottom left. From there you can go to the lineage graph or to "See similar images in search". Click the image on the card to open it in the viewer. In 3D, the view moves in on the selected image.
+- "↗" on the card opens a details panel on the right of the map (at the bottom on narrow screens). It shows a larger preview and the image information (kind, dimensions, format, size, creation time, tags, prompt). It is read-only; edit in the viewer. Once you open the panel, it is used for other images you select and the next time you open the map (the browser remembers this). Press "↙" or Esc to go back to the small card, and the card is used from then on. Press Esc again to clear the selection.
+- While the map is open, the right side panel is collapsed. When you leave, the previous panel comes back. If you open a panel from the icon rail while on the map, it appears for that time only.
+- You can rotate, pan, zoom, and select on narrow screens too.
 
-## 検索の方式(numpy と pgvector)
+## Search methods (numpy and pgvector)
 
-近傍の検索は、DB によって2つの方式があります。どちらも結果は同じです。
+There are two methods for the nearest-neighbor search, depending on the database. Both give the same results.
 
-| DB | 方式 | 内容 |
+| Database | Method | How it works |
 |---|---|---|
-| SQLite(既定) | numpy | 使うモデルのベクトルをメモリに持ち、全件と比べる。個人の規模(数万枚)なら十分速い |
-| PostgreSQL + 拡張 `vector` | pgvector | DB の索引(HNSW)で探す |
-| PostgreSQL(拡張なし) | numpy | SQLite と同じ |
+| SQLite (default) | numpy | Holds the active model's vectors in memory and compares against all of them. Fast enough at a personal scale (tens of thousands of images) |
+| PostgreSQL + `vector` extension | pgvector | Searches with a database index (HNSW) |
+| PostgreSQL (without the extension) | numpy | Same as SQLite |
 
-- 方式は起動時に決まり、画面には出しません。`GET /api/settings/embeddings`(または `GET /api/capabilities` の `embeddings`)の `index_backend`(`pgvector` か `numpy`)で確かめられます。
-- ベクトル自体は、どちらの方式でも DB(`asset_embedding`、プロンプトは `run_prompt_embedding`)に保存します。バックアップは DB を取れば足ります。モデルのファイル(`DATA_DIR/models/clip/`)はダウンロードし直せます。
-- pgvector の入れ方、Compose のイメージ(`pgvector/pgvector:pg17`)、後から拡張を入れたときの扱いは [postgresql.md](postgresql.md) の「pgvector」にあります。`migrate_to_postgres` は埋め込みも移します。
+- The method is decided at startup and is not shown in the UI. You can check it in `index_backend` (`pgvector` or `numpy`) from `GET /api/settings/embeddings` (or under `embeddings` in `GET /api/capabilities`).
+- With either method, the vectors themselves are stored in the database (`asset_embedding`, and `run_prompt_embedding` for prompts). Backing up the database is enough. The model files (`DATA_DIR/models/clip/`) can be downloaded again.
+- For how to install pgvector, the Compose image (`pgvector/pgvector:pg17`), and what happens if you add the extension later, see "pgvector" in [postgresql.md](postgresql.md). `migrate_to_postgres` also moves the embeddings.
 
 ## MCP
 
-MCP サーバー(ADR-0023)では、`search_assets` の `mode="semantic"` で文章での検索を、`find_similar_assets` で似た画像を使えます。使えるかは `get_capabilities` の `embeddings` で分かります。詳しくは [mcp.md](mcp.md) の「文章での検索と似た画像」にあります。
+On the MCP server (ADR-0023), `search_assets` with `mode="semantic"` searches by description, and `find_similar_assets` finds similar images. `embeddings` in `get_capabilities` tells you whether they are available. For details, see "Search by meaning and similar images" in [mcp.md](mcp.md).
 
-## うまくいかないとき
+## Troubleshooting
 
-| 症状 | 原因と対処 |
+| Symptom | Cause and fix |
 |---|---|
-| 「空きメモリが足りないため、埋め込みのモデル … を読み込みませんでした」 | 空きメモリが目安より少ない。小さいモデル(clip-vit-b32-u8)を選ぶか、メモリを増やす。WD Tagger と同時には読み込まないので、自動タグの一括実行と重ねても目安は増えない |
-| 日本語で検索してもほとんど当たらない | 英語向けのモデル(clip-vit-b32-u8、clip-vit-b32、Infinity の openai/clip-vit-base-patch32)を使っている。英語で検索するか、ローカルの clip-japanese-base に切り替えて計算し直す |
-| 「推論サーバーに接続できませんでした」 | 推論サーバーが止まっている、または Base URL が違う。GAKEI のマシンから Infinity の URL に届くか確かめる(Docker の中からは `127.0.0.1` ではなく `host.docker.internal` など) |
-| 「推論サーバーがエラーを返しました(HTTP …)」 | モデル名が Infinity で動かしているものと違う、キーが違う、など。応答の本文の先頭が出るので、それを手がかりにする |
-| 似た画像の欄に「計算中です」と出たまま | 前に多くの画像が待っている(一括実行の直後など)。設定画面の「待ち行列」の件数を見る。自動タグの一括実行と重なると、モデルを交互に読み込み直すので遅くなる |
-| 検索の「意味」や似た画像の欄が出ない | 埋め込みが無効か、まだ使えない(モデルをダウンロードしていない、リモートの接続先かモデル名が無い)。この間に取り込んだ画像は計算しないので、使えるようになったら「まとめて計算する」 |
-| 「失敗」の件数が増える | 失敗は自動では再試行しない。原因を直してから「まとめて計算する」(失敗したものも入る)か、ビューアで「計算し直す」 |
-| 「モデル … のファイルを読み込めませんでした」 | ダウンロードしたファイルが壊れている。設定画面でモデルを削除し、ダウンロードし直す |
-| マップや重複の候補に一部の画像しか出ない | 上限(マップは選んだ枚数、重複の候補は 5000 枚)を超えると、マップは抽出の方法(既定は全体から均等に)で選び、重複の候補は新しい画像から使う。絞り込むか上限を上げる。ベクトルが無い画像は出ない |
+| "Did not load the embedding model … because there is not enough free memory" | Free memory is below the estimate. Choose a small model (clip-vit-b32-u8) or add memory. It is never loaded together with WD Tagger, so running an automatic tagging batch at the same time does not raise the estimate |
+| Searching in Japanese finds almost nothing | You are using a model for English (clip-vit-b32-u8, clip-vit-b32, or openai/clip-vit-base-patch32 on Infinity). Search in English, or switch to the local clip-japanese-base and compute again |
+| "Could not connect to the inference server" | The inference server is stopped, or the Base URL is wrong. Check that the machine running GAKEI can reach the Infinity URL (from inside Docker, use something like `host.docker.internal` instead of `127.0.0.1`) |
+| "The inference server returned an error (HTTP …)" | The model name differs from the one running on Infinity, the key is wrong, and so on. The start of the response body is shown; use it as a clue |
+| The similar images section stays at "Computing this image's vector…" | Many images are ahead in the queue (right after starting a batch, for example). Check the "Queue" count on the settings page. If an automatic tagging batch is running too, the models are reloaded in turn, which is slower |
+| "Semantic" in search or the similar images section does not appear | Embeddings are disabled or not usable yet (the model is not downloaded, or the remote connection or model name is missing). Images imported in the meantime are not computed, so run "Compute all" once it is usable |
+| The "Failed" count grows | Failures are not retried automatically. Fix the cause, then run "Compute all" (it includes the failed ones) or press "Compute again" in the viewer |
+| "Could not read the files of the embedding model …" | The downloaded files are corrupted. Delete the model on the settings page and download it again |
+| Only some images appear on the map or in duplicate candidates | Above the limit (the number you chose for the map, 5000 for duplicate candidates), the map picks images by the sampling method (evenly across all by default), and duplicate candidates uses the newest images. Filter, or raise the limit. Images without vectors do not appear |

@@ -1,181 +1,183 @@
-# 生成のアシスタント
+# Generation assistant
 
-右端のアイコンの列の一番下にあるボタンか、Alt+A(Mac は Option+A)でアシスタントの窓を開き、チャットで頼みごとができます(ADR-0048)。窓はどの画面でも上に重ねて開き、動かしたり大きさを変えたりできます。もう一度押すと閉じます。
+English | [日本語](assistant.ja.md)
 
-- プロンプトを作る・直す・訳す。作ったプロンプトはカードで示し、「フォームに入れる」「フォームを置き換える」「コピー」のボタンでフォームに入れます。
-- プロンプトセットを読む・作る・編集する。
-- 添付したストックの画像を見て、プロンプトを作る。
-- 生成・Edit を実行し、結果を見て次を作る。たとえば「雰囲気の違う画像を3枚」や、「三面図を、正面から1枚ずつ」のような作業です。
-- ストックの画像を探し、見つけた画像をカードで示す。
-- 生成フォームの値(モデル、プロンプト、パラメーター、入力画像、グループ)を書き換える。
-- スタジオの結果エリアに出ている生成結果を、画像とタグ・元のプロンプトから読み、直すための Edit のプロンプトを作る。
-- ストックの画像にタグとタイトルを付け、グループに振り分ける。
+Open the assistant window with the button at the bottom of the icon rail on the right, or with Alt+A (Option+A on a Mac), and ask for what you need in a chat (ADR-0048). The window opens on top of any screen, and you can move and resize it. Press the button again to close it.
 
-既定では無効です。管理者設定の「アシスタント」(`/settings/assistant`)で有効にします。
+- Write, fix, or translate prompts. A prompt it writes is shown on a card, and you put it into the form with the "Add to form", "Replace form", or "Copy" button.
+- Read, create, and edit prompt sets.
+- Look at stock images you attach, and write a prompt from them.
+- Run generations and edits, look at the results, and make the next ones. For example, "3 images with different moods" or "a three-view drawing, one image at a time starting from the front".
+- Find images in the stock and show them on a card.
+- Change the values in the generation form (model, prompt, parameters, input images, group).
+- Read the result shown in the result area of the studio, from the image, its tags, and its original prompt, and write an Edit prompt to fix it.
+- Add tags and titles to stock images, and sort them into groups.
 
-## 設定
+It is disabled by default. Enable it in "Assistant" in the admin settings (`/settings/assistant`).
 
-管理者設定の「アシスタント」で、次を決めます。変えた値は、ページ上部の「保存」を押すまで反映されません(ADR-0031)。
+## Settings
 
-| 項目 | 内容 | 既定 |
+Set the following in "Assistant" in the admin settings. Changes do not take effect until you press "Save" at the top of the page (ADR-0031).
+
+| Setting | What it does | Default |
 |---|---|---|
-| 有効 | パネルを出し、発言を受け付ける | 無効 |
-| 接続先 | 「LLM の接続先」(`/settings/llm-connections`)で登録した接続先から選ぶ。「既定の送り先」なら、そのページで決めた外部の組を使う(ADR-0063) | 既定の送り先 |
-| モデル | 接続先を選んだときのモデル名。道具の呼び出し(tool calling)に対応したモデルが要る。画像を添付するなら、画像入力にも対応したモデルにする | ― |
-| LLM の 1 時間の上限 | 利用者ごとの、LLM へのリクエストの回数 | 200 |
-| 1 回の発言の Run の上限 | 1 回の発言で作れる Run の数 | 20 |
-| 1 時間の Run の上限 | 利用者ごとに、アシスタントが作れる Run の数。0 にすると生成を止める | 60 |
+| Enable the assistant | Shows the panel and accepts messages | Disabled |
+| Connection | Choose from the connections registered in "LLM connections" (`/settings/llm-connections`). "Default target" uses the connection and model set for external images on that page (ADR-0063) | Default target |
+| Model name | The model name, when you choose a connection. The model must support tool calling. To attach images, use a model that also accepts image input | - |
+| LLM requests (per hour) | Number of requests to the LLM, per user | 200 |
+| Runs per message | Number of runs that one message can create | 20 |
+| Runs per hour | Number of runs the assistant can create, per user. 0 stops generation | 60 |
 
-- 1 回の発言で、アシスタントが道具を呼べるのは 40 回までです。
-- LLM の 1 時間の上限はプロセスの中で数えるので、再起動すると 0 に戻ります。Run の上限は、実行元がアシスタントの Run を DB で数えます。
-- 上限に達すると、アシスタントは Run を作らずに、その旨を伝えます。
+- The assistant can call tools up to 40 times for one message.
+- The hourly limit on LLM requests is counted inside the process, so it goes back to 0 on restart. The run limits count, in the database, the runs whose origin is the assistant.
+- When a limit is reached, the assistant tells you so and does not create the run.
 
-### 接続先の API 形式
+### API style of the connection
 
-接続先の API 形式(Responses / Chat Completions)は、「LLM の接続先」で選びます。
+Choose the API style of a connection (Responses / Chat Completions) in "LLM connections".
 
-- **OpenAI 本体には Responses を使います。** OpenAI の推論モデル(gpt-5.6 や GPT-6 系など)は、Chat Completions では、推論を切ったとき(`reasoning_effort: "none"`)しか道具を使えません。Chat Completions を選んだ場合、GAKEI はこの断りを受けたときに推論を切って送り直します。その分、応答の質が下がることがあります。
-- **ローカルの LLM(vLLM、llama.cpp、Ollama など)には Chat Completions を使います。** Qwen3 などの道具の呼び出しは、これらのサーバーの `/v1/chat/completions` で動きます。サーバー側で、道具の呼び出しを有効にしておきます(vLLM ではツール呼び出しのパーサーの指定、llama.cpp では `--jinja`)。
+- **For OpenAI itself, use Responses.** With Chat Completions, OpenAI's reasoning models (gpt-5.6, the GPT-6 family, and so on) can use tools only when reasoning is turned off (`reasoning_effort: "none"`). If you choose Chat Completions, GAKEI turns reasoning off and resends the request when it gets this refusal. The quality of the answers may drop as a result.
+- **For a local LLM (vLLM, llama.cpp, Ollama, and so on), use Chat Completions.** Tool calling with Qwen3 and similar models works on `/v1/chat/completions` of these servers. Enable tool calling on the server side (specify a tool call parser on vLLM, or `--jinja` on llama.cpp).
 
-## 送るもの
+## What is sent
 
-**アシスタントは、会話の中身を選んだ接続先に送ります。** 送るのは次のものです。
+**The assistant sends the contents of the conversation to the connection you chose.** It sends the following.
 
-- 会話の履歴(古いものから切り詰める)
-- 今の生成フォームの値(プロバイダー、モデル、操作、プロンプト、パラメーター、入力画像の ID)と、スタジオの結果エリアに出ている画像の ID、ストックで選んでいる画像の ID
-- 添付した画像と、アシスタントが見た画像(プレビューを長辺 1024px に縮めた JPEG。原本は送らない)
-- プロンプトセットの名前と中身(アシスタントが読んだとき)
-- ストックを探した結果(画像の ID、タイトル、タグ、生成したときのプロンプトとモデルなどの文字。アシスタントが探したとき)
+- The conversation history (trimmed from the oldest)
+- The current values of the generation form (provider, model, operation, prompt, parameters, input image IDs), the IDs of the images shown in the result area of the studio, and the IDs of the images selected in the stock
+- Images you attached, and images the assistant looked at (a JPEG of the preview shrunk to 1024px on the long side; originals are not sent)
+- Names and contents of prompt sets (when the assistant read them)
+- Results of searching the stock (text such as image IDs, titles, tags, and the prompt and model used to generate them; when the assistant searched)
 
-### 画像を送る前の許可
+### Permission before images are sent
 
-アシスタントが道具で画像を見ようとしたとき(「画像を見る」「生成結果を見る」)は、送る前に許可のカードを出します。カードには送る画像のサムネイルと、送り先の接続先の名前が出ます。
+When the assistant tries to look at images with a tool ("Look at images" or "Look at the result"), a permission card appears before anything is sent. The card shows thumbnails of the images to be sent and the name of the connection they would go to.
 
-- **1度だけ許可:** その呼び出しの画像だけを送ります。次に見ようとしたときも、また聞きます。
-- **常に許可:** 以後は聞かずに送ります。ユーザー設定の「表示」にある「アシスタント」の「画像を LLM に送る前に確かめる」をオンに戻すと、また聞くようになります。
-- **許可しない:** 画像を送りません。アシスタントは文字の情報(タイトル、タグ、プロンプトなど)だけで続けます。
+- **Allow once:** Sends only the images for that call. You are asked again the next time.
+- **Always allow:** Sends images without asking from then on. To be asked again, turn "Ask before sending images to the LLM" back on, under "Assistant" in "Display" in the user settings.
+- **Don't allow:** Does not send the images. The assistant continues with text information only (title, tags, prompt, and so on).
 
-答えないまま 10 分過ぎたとき、止めるボタンを押したとき、接続が切れたときは「許可しない」と同じです。答えは会話に残り、開き直したカードに出ます。自分で添付した画像は、添付の操作を許可とみなし、聞きません。
+If you do not answer within 10 minutes, press the stop button, or lose the connection, it counts as "Don't allow". Your answer is kept in the conversation and appears on the card when you reopen it. For images you attach yourself, attaching them counts as permission, so you are not asked.
 
-### X 以上の画像
+### Images rated X or higher
 
-アシスタントの接続先が **外部**(LLM の接続先の設定の「接続先」。ADR-0051)のとき、レーティングの段階が X・XX・XXX の画像は、ID、種類、段階、グループだけを送ります。タイトル、タグ、プロンプト、パラメーター、画像は送りません。人が選んだ段階を優先します。
+When the assistant's connection is **External** ("Connection type" in the LLM connection settings; ADR-0051), only the ID, kind, level, and group are sent for images rated X, XX, or XXX. Titles, tags, prompts, parameters, and the images themselves are not sent. A level chosen by a person takes priority.
 
-- 検索、似た画像、画像の情報、生成結果、履歴のプロンプト、グループの画像、見つけた画像のカード、整理の結果のすべてに効きます。タグの一覧の件数とグループの提案の特徴的なタグは、X 以上の画像を数えずに作ります。
-- 画像を見る道具は、X 以上の画像を送らず、許可も聞きません。添付した X 以上の画像も送らず、発言の添付に「送っていません」と出します。
-- タグやグループの整理は画像の ID で働くので、X 以上の画像も中身を送らずに整理できます。
-- 接続先が **ローカル** なら、この絞り込みはしません(許可のカードと Mod の送る前のチェックはそのまま効きます)。
-- **レーティングの判定を使っていないと、この絞り込みは効きません。** 判定していない画像は段階が分からないので、対象にしません(`docs/content-rating.md`)。
+- This applies to everything: search, similar images, image details, results, prompts in the history, images in a group, cards of images found, and the results of organizing. The counts in the tag list and the characteristic tags in group suggestions are made without counting images rated X or higher.
+- The tools that look at images do not send images rated X or higher, and do not ask for permission for them. Attached images rated X or higher are not sent either, and the attachment in the message is marked "Not sent".
+- Organizing tags and groups works on image IDs, so images rated X or higher can also be organized without sending their contents.
+- If the connection is **Local**, this filter does not apply (the permission card and the check by Mods before sending still do).
+- **If you do not use content rating, this filter has no effect.** The level of an unrated image is unknown, so it is not covered (`docs/content-rating.md`).
 
-### 結果の大きさ
+### Size of results
 
-道具の結果は、1回につき 20,000 字までを送ります。一覧を返す道具(検索、似た画像、履歴、タグの一覧、グループの画像)は、この大きさに収まる件数で打ち切り、返した件数、全体の件数(分かるとき)、続きの位置(`next_offset`)を返します。アシスタントは `offset` で続きを読みます。書き込む前に続きを全部読み、対象の件数と書き込んだ件数が違えば理由を伝えるよう指示しています。
+Up to 20,000 characters of a tool result are sent per call. Tools that return lists (search, similar images, history, tag list, images in a group) stop at the number of items that fits, and return the number of items returned, the total (when known), and the position to continue from (`next_offset`). The assistant reads the rest with `offset`. It is instructed to read everything before writing, and to tell you why if the number of images written differs from the number of targets.
 
-- 一覧の1件は、ID、種類、タイトル、タグ(人が付けたものを先に最大 12 個)、段階、グループの名前だけにします。幅・高さ・作成日時・タグの出どころは「画像の情報」だけが返します。
-- サムネイルの焦点、グループの表紙や並び順など、画面のカードだけに使う値は送りません。
-- 同じ会話で、直近 3 件より前の道具の結果のうち 2,000 字を超えるものは、画像の ID と件数だけに短くして送ります(保存した結果はそのままです)。
+- Each item in a list has only the ID, kind, title, tags (up to 12, those added by a person first), level, and group name. Only "Read image details" returns the width, height, creation time, and where tags came from.
+- Values used only by cards on the screen, such as the focal point of thumbnails and the cover and order of groups, are not sent.
+- Within a conversation, tool results older than the latest 3 that exceed 2,000 characters are shortened to image IDs and counts when sent (the stored results stay as they are).
 
-## 書き込みと元に戻す
+## Writing and undoing
 
-- アシスタントは、確認を挟まずにプロンプトセットを作成・編集します。削除はしません(ストックの整理は「ストックの整理」を参照)。
-- 書き込むたびにカードが出ます。カードの「元に戻す」で変更前に戻せます。作ったセットを元に戻すと、そのセットは削除されます。
-- その後に、画面や別の会話で同じセットや項目を変えていた場合は、戻せません。
+- The assistant creates and edits prompt sets without asking for confirmation. It does not delete them (for organizing the stock, see "Organizing the stock").
+- A card appears each time it writes. "Undo" on the card restores the state before the change. Undoing the creation of a set deletes that set.
+- If the same set or item was changed afterwards, on the screen or in another conversation, it cannot be undone.
 
-## 生成
+## Generation
 
-- アシスタントは、確認を挟まずに生成・Edit を実行します。**生成は画像の API の課金になります。**
-- 指定の無い項目は、今の生成フォームの値を使います。「今の設定で」と頼めば、フォームの設定のまま生成します。
-- アシスタントが作った Run は、実行者が会話の利用者、実行元が「アシスタント」になります。履歴と Run の詳細に「アシスタント」と表示します。
-- 作った Run はパネルにカードで並びます。サムネイルを選ぶと、スタジオの結果エリアに表示します。
-- 「止める」を押すと、アシスタントを止めます。その発言で作った Run のうち、まだ待っているものは取り消します。実行中の Run は、そのまま最後まで実行します。
+- The assistant runs generations and edits without asking for confirmation. **Generation is billed as image API usage.**
+- For anything you do not specify, it uses the current values of the generation form. If you ask it to use "the current settings", it generates with the form exactly as set.
+- For runs created by the assistant, the user who ran them is the owner of the conversation, and the origin is "Assistant". The history and the run details show "Assistant".
+- The runs it created are listed as cards in the panel. Select a thumbnail to show it in the result area of the studio.
+- Press "Stop" to stop the assistant. Of the runs created by that message, those still waiting are canceled. Runs in progress continue to the end.
 
-## 生成フォームの書き込み
+## Changing the generation form
 
-「安いモデルにして」「この画像を入力にして」「縦長にして」のように頼むと、アシスタントが生成フォームの値を書き換えます(ADR-0048 11章)。
+If you ask for something like "use a cheaper model", "use this image as input", or "make it portrait", the assistant changes the values in the generation form (ADR-0048, section 11).
 
-- 書き換えられるのは、プロバイダーとモデル、プロンプト(置き換え)、パラメーター(頼んだ項目だけ。既定に戻すこともできる)、入力画像(置き換え。空にもできる)、出力を入れるグループです。頼んでいない項目は変えません。
-- 確認は挟まずにフォームに入ります。**書き換えるのはブラウザのフォームだけです。** サーバーにはフォームの値を保存しません。
-- 書き換えるたびに「フォームを変更」のカードが出ます。変えた項目の変更前と変更後(入力画像はサムネイル、長いプロンプトは省略)を示します。
-- カードの「元に戻す」で、書き換える直前のフォームの値に戻します。その後に続けて書き換えた分も含めて、その時点の値に戻ります。
-- 変更前の値は、そのページを開いている間だけ持ちます。ページを読み込み直したときや、会話を開き直したときのカードには、変更後だけを出し、「元に戻す」は出しません。会話を開き直しても、昔の書き換えをフォームに入れ直すことはしません。
-- スタジオ以外の画面を開いているときに書き換えた場合は、次にスタジオを開いたときにフォームに入ります。
-- アシスタントが生成するとき、指定の無い項目には書き換えた後のフォームの値を使います。
-- 使えないプロバイダーやモデル、そのモデルに無いパラメーター、見えない画像やグループを指定した場合は、何も変えずに、アシスタントがその旨を伝えます。値の範囲の細かい確かめは、フォームと生成のときに行います。モデルを変えて使えなくなったパラメーターは、未指定に戻ります。
+- It can change the provider and model, the prompt (replaced), parameters (only the ones you asked for; it can also reset them to the default), the input images (replaced; can also be emptied), and the group that outputs go into. It does not change anything you did not ask for.
+- The values go into the form without confirmation. **Only the form in the browser is changed.** The server does not store the form values.
+- A "Form changed" card appears for each change. It shows the before and after of what changed (thumbnails for input images; long prompts are shortened).
+- "Undo" on the card restores the form to its values just before the change. This also reverts any changes made after it.
+- The previous values are kept only while the page is open. After you reload the page or reopen the conversation, the card shows only the new values and has no "Undo". Reopening a conversation does not apply old changes to the form again.
+- If the change is made while you are on a screen other than the studio, it goes into the form the next time you open the studio.
+- When the assistant generates, it uses the changed form values for anything you do not specify.
+- If you name a provider or model that cannot be used, a parameter the model does not have, or an image or group you cannot see, nothing is changed and the assistant tells you so. Detailed checks of value ranges are done by the form and at generation. Parameters that no longer apply after a model change go back to not set.
 
-## 生成結果を直す
+## Fixing a result
 
-結果がいまいちなときは、スタジオの結果エリアに出したまま「顔が崩れている」「もっと明るく」「直すプロンプトを作って」のように頼めます(ADR-0048 12章)。
+When a result is not quite right, leave it in the result area of the studio and ask for something like "the face is distorted", "make it brighter", or "write a prompt to fix it" (ADR-0048, section 12).
 
-- 送信のたびに、ブラウザは結果エリアに出ている画像の ID を送ります。結果エリアが空のとき、実行中のとき、スタジオ以外の画面を開いているときは送りません。サーバーには保存しません。
-- アシスタントは、道具 `view_result`(パネルでは「生成結果を見る」)で、その画像(縮めたプレビュー)と、タイトル、タグ(自動タグを含む)、生成したときのプロンプト・モデル・パラメーター、主たる親を読みます。ほかの画像を指して読むこともできます(見える範囲は画面と同じ)。
-- 読んだ上で、直す点(と保つ点)だけを書いた Edit のプロンプトを、プロンプトのカードで示します。頼めば、結果の画像を入力画像にして、フォームにプロンプトを入れます(「生成フォームの書き込み」)。
-- 結果エリアに画像が無いときは、アシスタントがその旨を伝えます。
-- 接続先のモデルが画像を読めないときは、接続先のエラーがそのまま出ます。その後は、画像を送らずにタグとプロンプトだけから考えるよう頼めます。
+- Each time you send a message, the browser sends the IDs of the images shown in the result area. It sends none when the result area is empty, while a run is in progress, or when you are on a screen other than the studio. They are not stored on the server.
+- With the tool `view_result` (shown in the panel as "Look at the result"), the assistant reads that image (a shrunken preview), its title, its tags (including automatic ones), the prompt, model, and parameters used to generate it, and its primary parent. You can also point it to other images (it can see the same images as you can on the screen).
+- It then shows, on a prompt card, an Edit prompt that says only what to fix (and what to keep). If you ask, it sets the result as the input image and puts the prompt into the form ("Changing the generation form").
+- If there is no image in the result area, the assistant tells you so.
+- If the connection's model cannot read images, the connection's error is shown as is. You can then ask the assistant to work from the tags and prompt alone, without sending the image.
 
-### 前の結果を参照する
+### Referring to earlier results
 
-「二つ前の結果」「さっきのほうが良かった」「前の2枚を比べて」のように、結果エリアに出ていない前の結果も指せます。
+You can also refer to earlier results that are not in the result area, as in "the result before last", "the previous one was better", or "compare the last 2 images".
 
-- アシスタントは、道具 `list_recent_results`(パネルでは「履歴を見る」)で、あなたの Run を新しい順に見ます(既定 10 件、最大 50 件。グループでも絞れます)。画面・アシスタント・MCP のどこで作った Run も含みます。見える範囲は履歴の画面と同じです。読むのは文字(日時、状態、モデル、プロンプト、出力と入力の画像の ID)だけで、画像は読みません。
-- 対象を決めたら、`view_result` で最大4枚の画像を一度に見て、並べて比べます。
-- 「何個前」は Run の単位で数えます。1回で複数枚を出した Run も1つと数えます。結果エリアの画像の Run を起点にすることもあります。アシスタント自身が作った Run も数に入ります。どれを指すか曖昧なときは、候補をカードで示して確かめます。
+- With the tool `list_recent_results` (shown in the panel as "Look at the history"), the assistant looks through your runs, newest first (10 by default, up to 50; it can also filter by group). This includes runs created from the screen, by the assistant, or through MCP. It can see the same runs as you can on the history screen. It reads only text (date and time, status, model, prompt, and the IDs of output and input images), not images.
+- Once it knows which ones you mean, it looks at up to 4 images at a time with `view_result` and compares them side by side.
+- "How many back" is counted in runs. A run that produced several images counts as one. The run of the image in the result area may be used as the starting point. Runs the assistant created itself are also counted. When it is unclear which one you mean, the assistant shows the candidates on a card and asks.
 
-## ストックの捜索
+## Searching the stock
 
-「夕方の海の画像を探して」「この画像に似たものを集めて」「このグループで、猫が写っているもの」のように頼めます。読み取りだけで、ストックは変えず、生成の課金もありません。
+You can ask for something like "find images of the sea at dusk", "collect images similar to this one", or "the ones in this group that have a cat in them". This is read-only: it does not change the stock and has no generation cost.
 
-- アシスタントは、まず検索の道具の文字の情報で探します。検索の方式は3つです。
-  - **hybrid(既定):** 文字での検索と、画像の埋め込みで意味の近い画像を探す検索(`docs/embeddings.md`)を組み合わせ、1つの順位にします(Reciprocal Rank Fusion。それぞれの順位から `1/(60+順位)` を足す)。結果の各件に、どちらで当たったか(文字、意味、両方)が付きます。
-  - **keyword:** プロンプト・タイトル・タグの文字で探します(新しい順)。言葉が正確に分かっているときに使います。
-  - **semantic:** 画像の埋め込みで、説明に見た目の近い画像を探します。
-- グループ、タグ、画像の種類で絞り込めます。1回に返すのは 50 件までで、続きは `offset` で読みます(語で探すときは先頭から 500 件まで)。グループの画像は「グループの画像を読む」で全部読めます。
-- 文字では決められないときだけ、絞った少数の画像を見ます(縮めたプレビューを接続先に送ります。送る前に許可を求めます)。合うものだけをカードで示します。
-- 見える範囲は、画面と同じです(ADR-0025)。ログインを有効にしている場合、他の人の画像は出ません。
-- **埋め込みが無効のとき**(管理者設定の「画像の埋め込み」が無効、または使えるモデルが無いとき)は、意味で探すことと似た画像を探すことはできません。既定の hybrid は文字での検索に切り替え、結果にその旨を入れます。semantic を指定したときと似た画像を探すときはエラーになり、アシスタントは文字での検索に切り替えるか、その旨を伝えます。
-- 探している途中の呼び出しは、他の道具と同じく折りたたみの行で出ます。カードになるのは、アシスタントが「画像を示す」で示した画像だけです。
+- The assistant first searches using the text information from the search tool. There are 3 search methods.
+  - **hybrid (default):** Combines text search with a search for images close in meaning, based on image embeddings (`docs/embeddings.md`), into a single ranking (Reciprocal Rank Fusion, which adds `1/(60+rank)` for each ranking). Each result says how it matched (text, meaning, or both).
+  - **keyword:** Searches the text of prompts, titles, and tags (newest first). Used when the exact words are known.
+  - **semantic:** Uses image embeddings to find images whose appearance is close to the description.
+- It can filter by group, tag, and kind of image. One call returns up to 50 images, and the rest are read with `offset` (up to the first 500 when searching by words). "Read a group's images" can read all the images in a group.
+- Only when the text is not enough to decide does it look at a small number of narrowed-down images (shrunken previews are sent to the connection, and you are asked for permission first). It shows only the matching ones on a card.
+- It can see the same images as you can on the screen (ADR-0025). If sign-in is enabled, other people's images do not appear.
+- **When embeddings are disabled** ("Embeddings" in the admin settings is off, or there is no usable model), it cannot search by meaning or find similar images. The default hybrid falls back to text search and says so in the result. With semantic, or when looking for similar images, the call fails, and the assistant either switches to text search or tells you so.
+- Calls made while searching appear as collapsed rows, like other tools. Only the images the assistant shows with "Show images" become a card.
 
-見つけた画像のカードでは、次の操作ができます。
+On the card of images found, you can do the following.
 
-- サムネイルを選ぶと、スタジオの結果エリアに表示します。
-- サムネイルを生成フォームの入力画像の欄へドラッグすると、入力に使えます。
-- 「すべて添付」で、カードの画像を次の発言の添付に入れます。添付は 4 枚までで、入りきらない分と、すでに添付している画像は入れません(その旨をカードに出します)。
-- 見つけた画像を生成の入力にするよう頼めば、アシスタントがそのまま生成・Edit に使います。
+- Select a thumbnail to show it in the result area of the studio.
+- Drag a thumbnail onto the input image area of the generation form to use it as input.
+- "Attach all" attaches the images on the card to your next message. You can attach up to 4. Images that do not fit and images already attached are left out (the card says so).
+- Ask the assistant to use the images it found as input, and it uses them directly for a generation or edit.
 
-## ストックの整理
+## Organizing the stock
 
-「選んだ画像に『背景』のタグを付けて」「未整理の画像をグループに分けて」「この似た画像をまとめて新しいグループにして」のように頼めます(ADR-0048 13章)。
+You can ask for something like "add the tag 'background' to the selected images", "sort the ungrouped images into groups", or "put these similar images into a new group" (ADR-0048, section 13).
 
-- できること: タグを付ける・外す、タイトルを変える(空にもできる)、グループを作る・名前を変える、グループに入れる・グループから外す。画像とグループは削除しません。
-- 画像の所属は 1 つのグループだけなので、グループに入れると元のグループからは外れます(ADR-0022)。
-- 1 回の操作で扱えるのは 200 枚までです。それより多いときは、アシスタントが分けて操作します。
-- 見える範囲と書き込める範囲は画面と同じです(ADR-0025)。ログインを有効にしている場合、他の人の画像とグループは変えられません。
-- 確認は挟まずに書き込みます。ただし、対象が曖昧なとき(「未整理の画像」が何を指すか分からないなど)は、書き込む前に対象と枚数を示して確かめます。タグの名前は、すでにあるタグに合わせます。
-- **人の編集と同じ扱いです。** アシスタントが付けたタグとタイトルは、画面で人が付けたものと見分けられず、自動のタイトル・タグの再推定(`docs/auto-tags.md`)で上書きされません。外したタグも、再推定で付け直されません。誤りは「元に戻す」か画面の編集で直します。
+- What it can do: add and remove tags, change titles (or clear them), create and rename groups, and put images into groups or take them out. It does not delete images or groups.
+- An image belongs to only one group, so putting it into a group takes it out of its previous one (ADR-0022).
+- One operation can handle up to 200 images. If there are more, the assistant splits them into several operations.
+- It can see and change the same things as you can on the screen (ADR-0025). If sign-in is enabled, other people's images and groups cannot be changed.
+- It writes without asking for confirmation. However, when the target is unclear (for example, when it cannot tell what "ungrouped images" refers to), it shows you the target and the number of images and asks before writing. For tag names, it follows the tags that already exist.
+- **Its changes are treated the same as edits by a person.** Tags and titles added by the assistant cannot be told apart from those a person added on the screen, and running automatic titles and tags again (`docs/auto-tags.md`) does not overwrite them. Tags it removed are not added back either. Correct mistakes with "Undo" or by editing on the screen.
 
-### 選んだ画像
+### Selected images
 
-ストックの「選択」で画像を選んでから頼むと、アシスタントは「選んだ画像」をその画像だと分かります。送信のたびに、ブラウザは選んでいる画像の ID(200 枚まで)を送ります。選んでいなければ送りません。サーバーには保存しません。
+If you select images with "Select" in the stock before you ask, the assistant understands "the selected images" to mean those. Each time you send a message, the browser sends the IDs of the selected images (up to 200). If none are selected, it sends none. They are not stored on the server.
 
-### 整理の結果と元に戻す
+### Results of organizing and undoing
 
-- 書き込むたびに、整理の結果のカードが出ます。操作、タグやグループの名前、枚数、サムネイルの一部(12 枚まで)を示します。サムネイルを選ぶと、スタジオの結果エリアに表示します。
-- 書き込んだ後は、ストックとグループの一覧、画像のタグとタイトルを読み直します。
-- カードの「元に戻す」で、画像ごとに書き込む前の状態に戻します。
-  - タグは、付いていなかったタグは外し、自動で付いていたタグは自動のタグ(確信度も)に戻し、人が外していたタグは外した状態に戻します。
-  - タイトルは、元のタイトルとその出どころ(自動・人)に戻します。
-  - グループは、元のグループ(または「グループなし」)に戻します。作ったグループを元に戻すと、画像を元に戻してからグループを削除します。ほかの画像がその後に入っていれば、グループは残します。
-- 戻すのは、書き込んだ後に変わっていない画像だけです。画面や別の会話で変えた画像は戻さず、戻した枚数と戻さなかった枚数をカードに出します。すべて変わっていたときは戻せません。
+- A result card appears each time the assistant writes. It shows the operation, the tag or group name, the number of images, and some of the thumbnails (up to 12). Select a thumbnail to show it in the result area of the studio.
+- After writing, the stock and group lists and the tags and titles of images are reloaded.
+- "Undo" on the card restores each image to its state before the change.
+  - Tags: a tag that was not there is removed, a tag that had been added automatically becomes an automatic tag again (with its confidence), and a tag that a person had removed goes back to removed.
+  - Title: the original title and its source (automatic or a person) are restored.
+  - Group: the image goes back to its original group (or "Ungrouped"). Undoing the creation of a group puts the images back first and then deletes the group. If other images were added to it in the meantime, the group is kept.
+- Only images that have not changed since the write are restored. Images changed on the screen or in another conversation are left alone, and the card shows how many were restored and how many were not. If all of them have changed, it cannot be undone.
 
-### グループの提案
+### Group suggestions
 
-アシスタントは、グループの提案(ADR-0056、ストックの「⋯」の「グループの提案」と同じもの)を読んで、振り分けの案にできます。提案を見るだけでは何も保存しません。画像の埋め込みが無効のときは使えないので、アシスタントはその旨を伝えます。
+The assistant can read group suggestions (ADR-0056; the same as "Group suggestions" under "⋯" in the stock) and use them as a plan for sorting. Looking at suggestions saves nothing. They are not available when image embeddings are disabled, and the assistant tells you so.
 
-### 確認用のダミーのエンジン
+### Dummy engine for testing
 
-`FAKE_PROVIDER=1` のダミーのエンジンでは、発言の行に `/tool 道具の名前 {引数の JSON}` と書くと、その道具を呼びます。たとえば `/tool add_tags {"asset_ids": ["<画像の ID>"], "tags": ["sea"]}`、`/tool suggest_groups {}`。
+With the dummy engine used by `FAKE_PROVIDER=1`, writing `/tool <tool name> {arguments as JSON}` on a line of your message calls that tool. For example, `/tool add_tags {"asset_ids": ["<image ID>"], "tags": ["sea"]}` or `/tool suggest_groups {}`.
 
-## 会話
+## Conversations
 
-- 会話はサーバーに保存します。ログインを有効にしている場合、見えるのは本人の会話だけです(ADR-0025)。
-- 会話は、パネルの上部で切り替え、名前を変え、削除できます。
-- 送信は Ctrl+Enter(macOS は Cmd+Enter)です。Enter は改行です。
+- Conversations are stored on the server. If sign-in is enabled, you can see only your own conversations (ADR-0025).
+- You can switch, rename, and delete conversations at the top of the panel.
+- Send with Ctrl+Enter (Cmd+Enter on macOS). Enter starts a new line.

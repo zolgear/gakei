@@ -1,63 +1,65 @@
-# 画像と履歴を初期化する(画像を手で消した後に DB を合わせる。ADR-0046)
+# Resetting images and history (bringing the database in line after deleting images by hand. ADR-0046)
 
-GAKEI の削除は論理削除だけで、画面から消しても原本のファイルと DB の行は残る(ADR-0003)。設定(OpenAI の接続先、認証、埋め込みのモデル、プロンプトセットなど)を残したまま、画像と履歴だけを初期化したいときは、画像の原本を手で消す(退避する)。その後に、DB を保存先に合わせるツールを実行する。
+English | [日本語](reconcile-storage.ja.md)
+
+GAKEI only deletes logically. Even after you delete an image on the screen, the original file and the database row remain (ADR-0003). To reset only images and history while keeping your settings (the OpenAI connection, authentication, the embedding model, prompt sets, and so on), delete the image originals by hand or move them away. Then run the tool that brings the database in line with the storage.
 
 ```bash
 uv run python -m app.tools.reconcile_storage [--apply] [--yes] [--include-runs-without-outputs]
 ```
 
-一部の画像だけを消した後にも使える。消した画像に付いていた行と、それに伴う履歴だけを DB から消す。
+You can also use it after deleting only some of the images. It then deletes from the database only the rows attached to those images and the history that goes with them.
 
-## 何を消すか
+## What it deletes
 
-- **画像(Asset):** 原本が保存先に無い画像。論理削除済みかどうかは問わない。同じ内容の画像が原本のファイルを共有しているとき(ADR-0026)は、ファイルが残っていれば残す。
-- **画像に付いた行:** タイトルとタグ、埋め込み、知覚ハッシュ、サムネイルの焦点、グループのメンバー、共有リンクの範囲、MCP のダウンロード URL の記録など。
-- **残る画像からの参照:** スケッチの下地や、取り込んだ PNG の元を指していたら、その参照を外す(画像そのものは残る)。
-- **履歴(Run):**
-  - 出力があった Run で、出力がすべて消えるもの。
-  - Edit の入力が消える Run で、出力が残るものは残す。系列では、その入力が無い Run として表示される。
-  - 出力が一度も無い Run(失敗・中止)は、既定では残す。`--include-runs-without-outputs` を付けたときだけ消す。全部を初期化するときに使う。
-  - Run に付いた行(プロンプトの埋め込み、系列の ZIP から取り込んだ記録)も一緒に消す。
-- **共有リンク:** 起点の画像が消えるもの、範囲の画像がすべて消えるもの。
-- **派生画像(サムネイル・カード・プレビュー):** 消した画像の派生を、すべての版について保存先から消す。同じ内容の画像が残っていれば消さない。
+- **Images (Assets):** images whose original is not in the storage, whether or not they were already logically deleted. When images with the same content share one original file (ADR-0026), they are kept as long as the file is there.
+- **Rows attached to those images:** titles and tags, embeddings, perceptual hashes, thumbnail focal points, group membership, share link scopes, records of MCP download URLs, and so on.
+- **References from images that remain:** if a remaining image points to a deleted one as the base of a sketch or as the source of an imported PNG, the reference is cleared (the image itself remains).
+- **History (runs):**
+  - Runs that had outputs, when all of those outputs are deleted.
+  - Runs that lose an Edit input but still have an output are kept. The lineage shows them as runs without that input.
+  - Runs that never had an output (failed or canceled) are kept by default. They are deleted only with `--include-runs-without-outputs`. Use that option when you reset everything.
+  - Rows attached to a deleted run (prompt embeddings, the record of an import from a lineage ZIP) are deleted with it.
+- **Share links:** links whose starting image is deleted, and links whose images are all deleted.
+- **Derived images (thumbnails, cards, previews):** all versions of the derived images of deleted images are deleted from the storage. They are kept if an image with the same content remains.
 
-次は消さない: 設定、利用者、プロンプトセット、パラメーターセット、グループ(中身が空になっても残る)、タグの表記、ComfyUI のワークフロー、タグの辞書、LLM の接続先、アバター。DB に無い保存先のファイルは、件数を示すだけで消さない。
+It does not delete: settings, users, prompt sets, parameter sets, groups (they remain even when empty), tag names, ComfyUI workflows, tag dictionaries, LLM connections, and avatars. Files in the storage that are not in the database are only counted, not deleted.
 
-消した画像と履歴は元に戻せない(バックアップから戻すしかない)。
+Deleted images and history cannot be recovered, except from a backup.
 
-## 手順
+## Steps
 
-1. **GAKEI を止める。** 動いたままだと、裏の処理(自動タグ、埋め込みなど)が行を書き換える。
-2. **画像の原本を消すか退避する。** ローカルの保存先なら `DATA_DIR/assets/` の下、オブジェクトストレージならコンテナ(バケット)の `assets/` の下にある。全部を初期化するなら `assets/` をまるごと別の場所に移す。`derived/`(派生)はツールが消すので触らなくてよい。
-3. **dry-run で件数を確かめる。** 何も付けずに実行すると、消す件数を示すだけで何も変えない。
+1. **Stop GAKEI.** While it is running, background work (automatic tags, embeddings, and so on) changes rows.
+2. **Delete the image originals or move them away.** They are under `DATA_DIR/assets/` in local storage, or under `assets/` in the container (bucket) in object storage. To reset everything, move the whole `assets/` somewhere else. Leave `derived/` (derived images) alone; the tool deletes them.
+3. **Check the counts with a dry run.** Without any options, the tool only shows how many items it would delete and changes nothing.
 
    ```bash
    uv run python -m app.tools.reconcile_storage
-   uv run python -m app.tools.reconcile_storage --include-runs-without-outputs   # 全部を初期化するとき
+   uv run python -m app.tools.reconcile_storage --include-runs-without-outputs   # when resetting everything
    ```
 
-   画像、履歴、共有リンクの件数、一緒に消す行の件数(表ごと)、参照を外す件数、原本が無かったキーの例、DB に無い保存先のファイルの件数が出る。思ったより多ければ、保存先の設定(`STORAGE_BACKEND` など)や `DATA_DIR` が合っているかを確かめる。
-4. **`--apply` で消す。** 件数を示してから確認を求めるので、`y` を入力する(`--yes` を付けると確認を省く)。
+   It shows the number of images, runs, and share links, the number of rows deleted with them (per table), the number of references to clear, examples of keys whose original was missing, and the number of files in the storage that are not in the database. If the numbers are higher than you expect, check that the storage settings (`STORAGE_BACKEND` and so on) and `DATA_DIR` are correct.
+4. **Delete with `--apply`.** The tool shows the counts and asks for confirmation, so enter `y` (`--yes` skips the confirmation).
 
    ```bash
    uv run python -m app.tools.reconcile_storage --apply
    ```
 
-5. GAKEI を起動する。
+5. Start GAKEI.
 
-## 安全のための決まり
+## Safety rules
 
-- **SQLite** のときは、消す前に DB を自動でバックアップする(DB と同じフォルダに `gakei.db.bak-<日時>`)。戻すときは、GAKEI を止めて、このファイルを `gakei.db` に置き換える(同じフォルダの `gakei.db-wal` と `gakei.db-shm` があれば消す)。
-- **PostgreSQL** のときは自動ではバックアップしない。確認の前に注意を出すので、`pg_dump` などで先に取っておく([postgresql.md](postgresql.md))。
-- DB の変更は1つのトランザクションで行う。途中で失敗すれば、DB は元のまま。
-- 派生画像は、DB の変更を確定した後で消す。消せずに残っても害は無い(件数を示す)。オブジェクトストレージでは、削除の権限(S3 の `s3:DeleteObject`、Azure の BLOB の削除)が要る。
-- 保存先を読めない(接続できない)ときは、何も変えずに中止する。
+- With **SQLite**, the tool backs up the database automatically before deleting (`gakei.db.bak-<date and time>` in the same folder as the database). To restore it, stop GAKEI and replace `gakei.db` with this file (if `gakei.db-wal` and `gakei.db-shm` exist in the same folder, delete them).
+- With **PostgreSQL**, there is no automatic backup. The tool shows a warning before the confirmation, so take a backup first with `pg_dump` or similar ([postgresql.md](postgresql.md)).
+- Database changes are made in one transaction. If anything fails partway, the database stays as it was.
+- Derived images are deleted after the database changes are committed. Any that could not be deleted do no harm (the tool shows how many). On object storage this needs delete permission (`s3:DeleteObject` on S3, blob deletion on Azure).
+- If the storage cannot be read (cannot connect), the tool stops without changing anything.
 
-## Docker での実行例
+## Example with Docker
 
 ```bash
 docker compose stop gakei
-# 画像の原本を消すか退避してから
+# After deleting the image originals or moving them away
 docker compose run --rm gakei python -m app.tools.reconcile_storage
 docker compose run --rm gakei python -m app.tools.reconcile_storage --apply
 docker compose up -d gakei

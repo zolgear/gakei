@@ -1,33 +1,33 @@
-# リリース手順
+# Release process
 
-GAKEI のバージョン付けとリリースの自動化は ADR-0021 で決めた。ここには実際の手順だけを書く。設計の理由は ADR-0021 を参照。
+ADR-0021 decided how GAKEI versions are numbered and how releases are automated. This document covers only the actual steps. For the reasons behind the design, see ADR-0021.
 
-## バージョンの決め方
+## Choosing a version
 
-- バージョンは SemVer(`X.Y.Z`)。正は `backend/pyproject.toml` の `version` の1か所だけ(`frontend/package.json` の `version` は使わない)。
-- ローカルMVPの間は `0.y.z`。
-  - `y` を上げる: 利用者に見える機能の追加、互換性のない変更(設定名や DB の意味が変わるときなど)。
-  - `z` を上げる: 修正、小さな改善。
-  - `1.0.0` にするのは、本線(Azure)に着手したときではなく「ローカルMVPとして完成」と判断したとき。
-- タグは `vX.Y.Z`(先頭に `v`)。main のコミットにだけ打つ(main はリリース済みの状態だけを指す。開発は dev で行う。下の「ブランチ」)。プレリリースは `vX.Y.Z-rc.N`(これから出す `X.Y.Z` の候補。`pyproject.toml` は `X.Y.Z` のまま、タグの `-` の前だけが比べられる)。
+- Versions follow SemVer (`X.Y.Z`). The only source of truth is `version` in `backend/pyproject.toml` (`version` in `frontend/package.json` is not used).
+- While GAKEI is a local MVP, versions are `0.y.z`.
+  - Raise `y` for new features users can see and for incompatible changes (such as when the name of a setting or the meaning of something in the database changes).
+  - Raise `z` for fixes and small improvements.
+  - Move to `1.0.0` when we decide the local MVP is complete, not when work on the main track (Azure) begins.
+- Tags are `vX.Y.Z` (with a leading `v`). Tag only commits on main (main points only to released states; development happens on dev. See "Branches" below). Prereleases are `vX.Y.Z-rc.N` (a candidate for the upcoming `X.Y.Z`. `pyproject.toml` stays at `X.Y.Z`, and only the part of the tag before `-` is compared).
 
-## ブランチ
+## Branches
 
-- **`main`(既定ブランチ):** リリース済みの状態だけを指す。利用者が `git clone` や起動スクリプトで手にするのはこちら。`dev` からの PR でしか更新しない。タグは main にだけ打つ。
-- **`dev`:** 開発の集約先。機能や修正は Issue に積み、`dev` から切った作業ブランチで作って PR を `dev` に出す(`gh pr create --base dev ...`。GitHub の PR 作成画面の既定は `main` なので、向き先を `dev` に変える)。
-- `main` と `dev` はルールセットで守られている: PR 経由のみ(承認数は 0)、CI(`test (ubuntu-latest)` と `docker build & smoke test`)の成功が必須、force push と削除は禁止。`v*` のタグは削除・上書きが禁止(管理者はバイパス可)。
-- CI は PR と、`main` / `dev` への push と、週1回の定期実行と手動実行で走る。Windows のテストは、作業ブランチの PR(base が `main` 以外)では走らない。`dev` への push では OS の違いが出るテスト(pytest のマーカー `windows`)だけを回し、リリースの PR(`dev` → `main`)、`main` への push、定期実行、手動実行では全部回す(ADR-0012)。
+- **`main` (default branch):** points only to released states. This is what users get from `git clone` and the launch scripts. It is updated only by PRs from `dev`. Tags go only on main.
+- **`dev`:** where development comes together. Features and fixes are collected as Issues, built on a working branch cut from `dev`, and sent as a PR to `dev` (`gh pr create --base dev ...`. GitHub's PR screen defaults to `main`, so change the base to `dev`).
+- `main` and `dev` are protected by rulesets: changes only through PRs (0 approvals required), CI must pass (`test (ubuntu-latest)` and `docker build & smoke test`), and force pushes and deletion are not allowed. `v*` tags cannot be deleted or overwritten (admins can bypass this).
+- CI runs on PRs, on pushes to `main` / `dev`, on a weekly schedule, and when started manually. Windows tests do not run on PRs from working branches (where the base is not `main`). A push to `dev` runs only the tests where the OS makes a difference (the pytest marker `windows`). The release PR (`dev` → `main`), pushes to `main`, scheduled runs, and manual runs run all the Windows tests (ADR-0012).
 
-## リリース手順
+## Release steps
 
-1. `dev` で `backend/pyproject.toml` の `version` を上げる PR を作り、マージする。
-2. `dev` → `main` の PR を作り、マージする(タイトルは `Release vX.Y.Z` など。本文は空でよい。GitHub Release のノートは PR の一覧から自動で作られる)。
+1. On `dev`, create a PR that raises `version` in `backend/pyproject.toml`, and merge it.
+2. Create a `dev` → `main` PR and merge it (use a title such as `Release vX.Y.Z`. The body can be empty, because the GitHub Release notes are generated from the list of PRs).
 
    ```bash
    gh pr create --base main --head dev --title "Release vX.Y.Z" --body ""
    ```
 
-3. main を最新にしてタグを打ち、push する。
+3. Bring main up to date, tag it, and push the tag.
 
    ```bash
    git switch main && git pull
@@ -35,73 +35,73 @@ GAKEI のバージョン付けとリリースの自動化は ADR-0021 で決め�
    git push origin vX.Y.Z
    ```
 
-4. GitHub の Actions で `Release` ワークフローが動く(タグの push がトリガー)。完了まで 10 分程度(`linux/amd64` と `linux/arm64` のマルチアーキテクチャビルドを含む)。Actions のログを見て、途中で失敗していないか確認する。
-5. 完了したら次の2つを確認する。
-   - GitHub の Releases に `vX.Y.Z` が並び、`THIRD_PARTY_NOTICES.txt` が添付されていること。
-   - `ghcr.io/zolgear/gakei` に `X.Y.Z`、`X.Y`、`latest` のタグが並んでいること(プレリリースは `X.Y.Z-rc.N` だけ)。
+4. The `Release` workflow runs in GitHub Actions (triggered by the tag push). It takes about 10 minutes, including the multi-architecture build for `linux/amd64` and `linux/arm64`. Watch the Actions log to make sure nothing fails partway.
+5. When it finishes, check these two things.
+   - `vX.Y.Z` is listed in GitHub Releases, with `THIRD_PARTY_NOTICES.txt` attached.
+   - `ghcr.io/zolgear/gakei` has the tags `X.Y.Z`, `X.Y`, and `latest` (a prerelease has only `X.Y.Z-rc.N`).
 
-## プレリリースの扱い
+## Prereleases
 
-タグに `vX.Y.Z-rc.N` のようにハイフンを含めると、ワークフローはこれをプレリリースとして扱う。
+If a tag contains a hyphen, as in `vX.Y.Z-rc.N`, the workflow treats it as a prerelease.
 
-- GitHub Release は Pre-release になる。
-- イメージのタグは `X.Y.Z-rc.N` だけが付き、`X.Y` と `latest` は動かさない(先に進んでいるプレリリースで安定版の `latest` を上書きしないため)。
+- The GitHub Release is marked as a Pre-release.
+- The image gets only the `X.Y.Z-rc.N` tag. `X.Y` and `latest` do not move, so that a prerelease that is ahead does not overwrite the stable `latest`.
 
-## 失敗したときの対処
+## When something fails
 
-- **タグとバージョンが一致していない(ワークフローの最初のステップで失敗):** 何も公開されていない。タグを削除して、`pyproject.toml` を直すか、正しいタグを打ち直す。
+- **The tag and the version do not match (the workflow fails at its first step):** nothing has been published. Delete the tag, then fix `pyproject.toml` or push the correct tag.
 
   ```bash
   git tag -d vX.Y.Z
   git push origin :refs/tags/vX.Y.Z
   ```
 
-- **起動確認(`linux/amd64` のビルドと `/api/health`・`/api/capabilities`・`/` の確認)で失敗:** GHCR への push より前なので、この時点でも何も公開されていない。原因を直す PR をマージしてから、同じ手順でタグを打ち直す。
-- **GHCR への push は終わったが、その後に問題が見つかった:** 一度公開したタグは上書きしない(`latest` や `X.Y` を含め、動かしたタグを消したり差し替えたりしない)。修正して次のパッチ版(`vX.Y.(Z+1)`)を出す。
+- **The smoke test fails (the `linux/amd64` build and the checks of `/api/health`, `/api/capabilities`, and `/`):** this comes before the push to GHCR, so nothing has been published at this point either. Merge a PR that fixes the cause, then redo the tag with the same steps.
+- **The push to GHCR finished, but a problem was found afterward:** never overwrite a tag once it is published (this includes `latest` and `X.Y`: do not delete or replace tags that have moved). Fix the problem and release the next patch version (`vX.Y.(Z+1)`).
 
-## dev 版のイメージ
+## Dev images
 
-リリース前の dev の状態をサーバーで試すときは、dev 版のイメージを作る(ADR-0021 2a 章)。
+To try the state of dev on a server before a release, build a dev image (ADR-0021, section 2a).
 
 ```bash
 git fetch origin
-git push -f origin origin/dev:dev-image   # dev の今のコミットを dev-image ブランチに送ると、イメージが作られる
+git push -f origin origin/dev:dev-image   # pushing dev's current commit to the dev-image branch builds the image
 gh run watch "$(gh run list --workflow dev-image.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
 ```
 
-- `dev-image` ブランチは作るきっかけにだけ使う。dev に含まれていないコミットを送ると失敗する。
-- ワークフローが `main` に入った後(次のリリース以降)は、Actions → Dev image → Run workflow(Branch は `dev`)からも作れる。
+- The `dev-image` branch is used only to trigger the build. Pushing a commit that is not in dev fails.
+- Once the workflow is in `main` (from the next release on), you can also build from Actions → Dev image → Run workflow (Branch: `dev`).
 
-- できるタグは `ghcr.io/zolgear/gakei:dev`(実行のたびに最新の dev 版に動く)と `ghcr.io/zolgear/gakei:dev-<SHA の先頭 7 文字>`。`latest` や番号のタグは動かない。
-- `/api/about`(設定画面の「GAKEI について」)の `commit` で、どのコミットかを確かめられる。`version` は直前のリリースの番号のまま。
-- dev 版は起動時に DB を `upgrade head` する。リリース版に戻すことがあるなら、切り替える前に DB をバックアップする。dev 版で移行した DB をリリース版で開くと、「より新しい版の GAKEI で使われています」と出して、DB を変えずに起動を中止する(Issue #84)。そのときはバックアップから戻す。
-- 古い `dev-<SHA>` のタグは自動では消さない。増えたらパッケージのページで消す。
+- The resulting tags are `ghcr.io/zolgear/gakei:dev` (moves to the latest dev image on every run) and `ghcr.io/zolgear/gakei:dev-<first 7 characters of the SHA>`. `latest` and the numbered tags do not move.
+- `commit` in `/api/about` ("About GAKEI" on the settings screen) tells you which commit it is. `version` stays at the number of the last release.
+- A dev image runs `upgrade head` on the database at startup. If you may go back to a released version, back up the database before you switch. If you open a database migrated by a dev image with a released version, GAKEI reports that the database "has been used by a newer version of GAKEI" and refuses to start, without changing the database (Issue #84). In that case, restore the backup.
+- Old `dev-<SHA>` tags are not deleted automatically. When they pile up, delete them on the package page.
 
-## GHCR のパッケージの公開範囲
+## Visibility of the GHCR package
 
-public リポジトリの Actions から最初に push されたパッケージは、リポジトリに紐づいて自動で public になる(2026-09-27 の `v0.1.0` で確認。手作業は要らなかった)。パッケージのページは `https://github.com/users/zolgear/packages/container/package/gakei`。
+A package first pushed from Actions in a public repository is linked to the repository and becomes public automatically (confirmed with `v0.1.0` on 2026-09-27; no manual step was needed). The package page is `https://github.com/users/zolgear/packages/container/package/gakei`.
 
-private リポジトリから push した場合だけ private になる。その場合に public にしたければ、パッケージのページ → Package settings → Danger Zone の Change visibility で切り替える。
+It becomes private only when pushed from a private repository. To make it public in that case, go to the package page → Package settings → Danger Zone and use Change visibility.
 
-## 公開前の予行演習
+## Rehearsal before going public
 
-公開リポジトリは新しく作る(ADR-0011)ため、private リポジトリのうちにワークフローを一度動かして確かめる。
+The public repository is created from scratch (ADR-0011), so run the workflow once while the repository is still private to make sure it works.
 
-1. private のまま `v0.1.0-rc.1` のようなプレリリースのタグを打って push する(`pyproject.toml` が `0.1.0` のとき)。
-2. Actions のログと、できあがった GitHub Release / GHCR のパッケージを確認する。
-3. 確認が終わったら、次の3つを削除する。
-   - GitHub Release(`vX.Y.Z-rc.N`)
-   - タグ自体(上記の「タグとバージョンが一致していない」の削除コマンドと同じ)
-   - GHCR のパッケージ(`gh auth refresh -s read:packages,delete:packages` のあと `gh api -X DELETE /user/packages/container/gakei`。Web なら Package settings → Delete this package)
+1. While the repository is private, tag a prerelease such as `v0.1.0-rc.1` and push it (when `pyproject.toml` is at `0.1.0`).
+2. Check the Actions log and the resulting GitHub Release and GHCR package.
+3. When you are done checking, delete these three things.
+   - The GitHub Release (`vX.Y.Z-rc.N`)
+   - The tag itself (the same commands as for deleting a tag under "The tag and the version do not match" above)
+   - The GHCR package (run `gh auth refresh -s read:packages,delete:packages`, then `gh api -X DELETE /user/packages/container/gakei`. On the web, Package settings → Delete this package)
 
-   理由: `ghcr.io/zolgear/gakei` という名前は公開リポジトリでも同じになる。旧(private)リポジトリに紐づいたパッケージやリリースを残すと、公開後にどちらが正式なものか混乱する。
+   Reason: the public repository will use the same name, `ghcr.io/zolgear/gakei`. If packages or releases linked to the old (private) repository remain, it will be unclear after going public which ones are official.
 
-## Action とベースイメージの固定
+## Pinning Actions and base images
 
-- ワークフローの `uses:` は Action のコミットの SHA で固定し、行末のコメントに版を書く(`uses: actions/checkout@<SHA> # v5.1.0`)。
-- `Dockerfile` のベースイメージ(と `COPY --from` の uv)は `image:tag@sha256:...` で固定する。ダイジェストは `linux/amd64` と `linux/arm64` を含むインデックスのもの(`docker buildx imagetools inspect <image:tag>` の `Digest`)。
-- 更新は手で書き換えず、Dependabot(`.github/dependabot.yml`。週1回、`dev` 宛て)の PR で行う。CI が通ることを確かめてマージする。Node のメジャーと Python のマイナーは Dependabot の対象から外しているので、上げるときは手で PR を作る。
+- `uses:` in workflows is pinned to the commit SHA of the Action, with the version in a comment at the end of the line (`uses: actions/checkout@<SHA> # v5.1.0`).
+- The base images in the `Dockerfile` (and uv in `COPY --from`) are pinned as `image:tag@sha256:...`. The digest is that of the index that includes `linux/amd64` and `linux/arm64` (`Digest` in `docker buildx imagetools inspect <image:tag>`).
+- Do not update these by hand. Updates come as PRs from Dependabot (`.github/dependabot.yml`, weekly, to `dev`). Make sure CI passes, then merge. Node major versions and Python minor versions are excluded from Dependabot, so create a PR by hand when you raise them.
 
-## `compose.yaml` との関係
+## Relation to `compose.yaml`
 
-リポジトリの `compose.yaml` は、clone してソースからビルドする人向けのまま(`image:` は変えない)。公開イメージ(`ghcr.io/zolgear/gakei`)で起動したい場合は、README の `docker run` の例か、README に載せている compose の最小例を使う。
+The repository's `compose.yaml` stays as it is, for people who clone the repository and build from source (do not change `image:`). To start from the published image (`ghcr.io/zolgear/gakei`), use the `docker run` example or the minimal compose example in the README.

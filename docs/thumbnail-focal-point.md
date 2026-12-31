@@ -1,43 +1,45 @@
-# サムネイルの焦点(顔の位置)
+# Thumbnail focal point (face position)
 
-ストック、履歴、系列のノード、入力画像、検索、マップなどのサムネイルは、正方形などの枠に合わせて画像を切り取って表示します。GAKEI は画像ごとに **焦点**(顔のおおよその位置)を記録し、切り取る位置をそこに寄せます。縦長・横長の画像でも顔が枠に入りやすくなります(ADR-0043)。
+English | [日本語](thumbnail-focal-point.ja.md)
 
-- サムネイルの画像そのものは作り直しません。画面で切り取る位置(`object-position`)だけを変えます。ビューアで画像全体を出すところには使いません。
-- 焦点が無い画像(顔が見つからない、まだ求めていない)は、今までどおり中央で切り取ります。
-- 利用者が焦点を手で直す機能はありません。
+Thumbnails in the stock, the history, lineage nodes, input images, search, the map, and elsewhere are cropped to fit a frame, such as a square. GAKEI records a **focal point** (the approximate position of a face) for each image and shifts the crop toward it. Faces are then more likely to stay in the frame, even in tall or wide images (ADR-0043).
 
-## どの画像に効くか
+- The thumbnail images themselves are not regenerated. Only the crop position on screen (`object-position`) changes. The focal point is not used where the viewer shows the whole image.
+- Images without a focal point (no face was found, or it has not been computed yet) are cropped at the center, as before.
+- There is no way for users to adjust the focal point by hand.
 
-顔の検出には、アニメ・イラスト調の顔のための軽い検出器(opencv の LBP カスケード [lbpcascade_animeface](https://github.com/nagadomi/lbpcascade_animeface))を使います。精度より軽さを優先しています。
+## Which images it works for
 
-- **効きやすい:** イラスト・アニメ調の人物で、顔が正面かそれに近い向きで、画像の中である程度の大きさがあるもの。
-- **効きにくい:** 実写の顔、横顔や後ろ姿、顔が小さい(全身の立ち絵、集合の絵)もの、顔が大きすぎて画像からはみ出すもの、線画だけのもの、厚塗りなど画風が大きく違うもの。人物ではない画像(動物、風景、模様)は対象外です。
-- 顔がいくつもあるときは、いちばん大きい顔に寄せます。ごくまれに、顔でない模様を顔と取り違えることがあります。
+Faces are detected with a lightweight detector for anime and illustration-style faces (the OpenCV LBP cascade [lbpcascade_animeface](https://github.com/nagadomi/lbpcascade_animeface)). It favors speed over accuracy.
 
-参考までに、開発時に実際の生成画像 48 枚(SD WebUI、ComfyUI、OpenAI、アップロード)で試したところ、顔を見つけたのは 26 枚でした。見つからなかったものの多くは、後ろ姿や顔の写っていない構図、実写調、模様の画像でした。
+- **Works well for:** Illustrated or anime-style characters whose face is seen from the front or nearly so and is reasonably large in the image.
+- **Works poorly for:** Real faces in photos, profiles and views from behind, small faces (full-body figures, group pictures), faces so large that they extend beyond the image, line art only, and very different styles such as heavy painterly rendering. Images without people (animals, landscapes, patterns) are out of scope.
+- If there are several faces, the crop moves toward the largest one. Very occasionally, a pattern is mistaken for a face.
 
-## いつ求めるか
+For reference, in a test during development on 48 real generated images (SD WebUI, ComfyUI, OpenAI, and uploads), a face was found in 26. Most of the others were views from behind, compositions without a face, photorealistic images, or patterns.
 
-- 新しく取り込んだ画像(生成の出力、アップロード、スケッチ、系列の取り込み、MCP・URL でのアップロード)は、取り込みの後にサーバーの中で求めます。取り込みの応答は待たせません。1枚あたり、原本の読み込みを含めて Raspberry Pi 5 で 0.1 秒前後です。
-- マスクは対象外です。
-- 結果は DB の `asset_focal_point` に保存します(原本と派生画像には触れません)。来歴の情報ではないので、作り直してかまいません。
-- 画像の保存先がオブジェクトストレージ(Azure Blob、S3 互換)でも同じように動きます。
+## When it is computed
 
-## 既存の画像の埋め戻し
+- For newly added images (generation outputs, uploads, sketches, lineage imports, and uploads through MCP or a URL), the focal point is computed on the server after the image is added. The response does not wait for it. It takes about 0.1 seconds per image on a Raspberry Pi 5, including reading the original.
+- Masks are excluded.
+- The result is stored in `asset_focal_point` in the database (originals and derived images are not touched). It is not part of the provenance record, so it can be recomputed at any time.
+- It works the same way when images are kept in object storage (Azure Blob, S3-compatible).
 
-この機能より前に取り込んだ画像には焦点がありません。埋め戻しのツールで求めます。GAKEI を止めずに実行できます。
+## Backfilling existing images
+
+Images added before this feature existed have no focal point. Use the backfill tool to compute it. You can run it without stopping GAKEI.
 
 ```bash
 cd backend
-uv run python -m app.tools.backfill_focal_points --dry-run   # 対象の件数を数えるだけ
-uv run python -m app.tools.backfill_focal_points             # 求める
-uv run python -m app.tools.backfill_focal_points --limit 500 # 件数を区切って少しずつ
+uv run python -m app.tools.backfill_focal_points --dry-run   # only count the images to process
+uv run python -m app.tools.backfill_focal_points             # compute
+uv run python -m app.tools.backfill_focal_points --limit 500 # process a limited number at a time
 ```
 
-- 対象は、焦点がまだ無い画像と、検出の手順の版が古い画像です(マスクを除く。論理削除済みの画像も、復元に備えて含めます)。顔が見つからなかった画像も「見つからない」と記録し、次からは対象にしません。
-- `--recompute` を付けると、焦点がある画像も作り直します。
-- 1枚ごとに短く書き込むので、途中で止めても、もう一度実行すれば続きから求めます。
-- DB の移行はしません。この版の GAKEI を一度起動してから実行してください。
-- Docker では `docker compose run --rm gakei python -m app.tools.backfill_focal_points --dry-run` のように実行します。
+- It processes images that have no focal point yet and images computed with an older version of the detection procedure (excluding masks, but including soft-deleted images in case they are restored). Images in which no face was found are recorded as such and are not processed again.
+- With `--recompute`, images that already have a focal point are also recomputed.
+- It writes to the database briefly after each image, so if you stop it partway, running it again continues from there.
+- It does not migrate the database. Start this version of GAKEI once before you run it.
+- With Docker, run it like this: `docker compose run --rm gakei python -m app.tools.backfill_focal_points --dry-run`.
 
-サーバーの再起動などで、取り込んだ直後の画像の焦点を求めそこねることがあります(待ち行列はサーバーのメモリの中だけに持ちます)。その画像も埋め戻しのツールで求められます。
+If the server restarts, for example, images added just before that may miss their focal point (the queue is kept only in the server's memory). The backfill tool computes those too.

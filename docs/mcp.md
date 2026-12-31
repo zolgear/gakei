@@ -1,58 +1,60 @@
-# AI エージェントから使う(MCP)
+# Use GAKEI from AI agents (MCP)
 
-GAKEI は MCP(Model Context Protocol)のサーバーとして動き、Claude Code などの AI エージェントから画像の生成、ストックの検索、グループへの整理ができる。設計は [ADR-0023](adr/0023-mcp-server.md)。
+English | [日本語](mcp.ja.md)
 
-エンドポイントは GAKEI と同じサーバーの `/mcp`(Streamable HTTP)。別のプログラムをインストールする必要はない。
+GAKEI works as an MCP (Model Context Protocol) server. AI agents such as Claude Code can generate images, search your stock, and sort images into groups. The design is in [ADR-0023](adr/0023-mcp-server.md).
 
-## 1. 有効にする
+The endpoint is `/mcp` (Streamable HTTP) on the same server as GAKEI. You do not need to install another program.
 
-既定では無効になっている。管理者が設定画面の「管理者設定」→「MCP」(`/settings/mcp`)で有効にし、ページ上部の「保存」を押す。
+## 1. Enable it
 
-- **1 時間あたりの上限:** MCP 経由で作れる Run の数。既定は 30 件で、0 にすると生成を止め、検索などの参照だけ使える。エージェントは人より速く繰り返し呼ぶので、課金の暴走を防ぐために使う。
-- 接続先の URL と登録コマンドの例も、この画面に出る。
+MCP is disabled by default. An admin enables it under "Admin settings" → "MCP" (`/settings/mcp`) and presses "Save" at the top of the page.
 
-## 2. エージェントに登録する
+- **Hourly limit:** the number of runs that can be created through MCP. The default is 30. Set it to 0 to stop generation and allow only read operations such as search. Agents make repeated calls faster than people do, so use this limit to prevent runaway costs.
+- The same page shows the endpoint URL and an example registration command.
 
-### 個人モード(既定。認証なし)
+## 2. Register it with an agent
 
-Claude Code の場合:
+### Personal mode (default, no authentication)
+
+For Claude Code:
 
 ```bash
 claude mcp add --transport http gakei http://127.0.0.1:8000/mcp
 ```
 
-ポートを変えている場合は URL を合わせる。
+If you changed the port, adjust the URL.
 
-### 認証モード(`AUTH_MODE=oidc`)
+### Authentication mode (`AUTH_MODE=oidc`)
 
-エージェントはブラウザのログインを使えないので、アクセストークンで接続する。
+Agents cannot use the browser sign-in, so they connect with an access token.
 
-1. 画面の「ユーザー設定」→「アクセストークン」(`/settings/access-tokens`)で、名前・有効期限・権限を選んでトークンを発行する。値は発行したときに 1 回だけ表示されるので、その場でコピーする。
-2. トークンをヘッダーに付けて登録する。
+1. Under "User settings" → "Access tokens" (`/settings/access-tokens`), choose a name, an expiry, and an access level, and issue a token. The value is shown only once, when you issue it, so copy it right away.
+2. Register the server with the token in a header.
 
 ```bash
 claude mcp add --transport http gakei https://gakei.example.com/mcp \
   --header "Authorization: Bearer gakei_..."
 ```
 
-- トークンは発行した人として動き、そのトークンで作った Run の実行者もその人になる。
-- 漏れた、または使わなくなったトークンは、同じ画面で失効させる。
-- トークンが使えるのは `/mcp` と、画像の本体を取る `GET /api/assets/{id}/content` だけ。他の REST API には使えない(「4. 画像の受け渡し」)。
+- A token acts as the person who issued it, and that person is recorded as the one who ran the runs created with it.
+- If a token leaks or is no longer used, revoke it on the same page.
+- A token works only for `/mcp` and for `GET /api/assets/{id}/content`, which returns the image itself. It does not work for any other REST API (see "4. Passing images").
 
-#### 有効期限と権限
+#### Expiry and access
 
-発行のときに、有効期限と権限を選ぶ([ADR-0023](adr/0023-mcp-server.md) 11 章)。
+You choose an expiry and an access level when you issue a token ([ADR-0023](adr/0023-mcp-server.md), section 11).
 
-- **有効期限:** 30 日 / 90 日(既定)/ 1 年 / 無期限。期限を過ぎたトークンは、`/mcp` でも画像の本体の GET でも 401 になり、期限切れである旨の文言を返す。期限は後から延ばせないので、延ばしたいときは新しいトークンを発行して入れ替える。期限切れのトークンも、失効させるまでは一覧に「期限切れ」と出る。この機能より前に発行したトークンは無期限のまま。
-- **権限:** すべて(既定)/ 読み取りのみ。この機能より前に発行したトークンは「すべて」。
-  - 読み取りのみのトークンで使えるツールは、`get_capabilities`、`estimate_cost`、`get_run`、`list_runs`、`search_assets`、`find_similar_assets`、`get_asset`、`get_image`、`list_prompt_sets`、`list_groups`、`create_download_url`。どれも GAKEI のデータを変えない。
-  - `generate_image`、`cancel_run`、`upload_image`、`create_upload_url`、`create_group`、`move_to_group` は使えない。`tools/list` に出ず、呼んでもツールのエラーになる。生成(課金)させたくないエージェントには、読み取りのみのトークンを渡す。
-  - 画像の本体の GET は、読み取りのみのトークンでも使える。
-- トークンで発行したアップロード URL・ダウンロード URL は、使う時点でもトークンが有効か(失効も期限切れもしていないか)を確かめる。
+- **Expires in:** 30 days / 90 days (default) / 1 year / Never. After the expiry, both `/mcp` and the GET for the image itself return 401 with a message that the token has expired. You cannot extend the expiry later. To keep access, issue a new token and replace the old one. An expired token stays in the list, marked "Expired", until you revoke it. Tokens issued before this feature existed still never expire.
+- **Access:** Full (default) / Read-only. Tokens issued before this feature existed are "Full".
+  - A read-only token can use these tools: `get_capabilities`, `estimate_cost`, `get_run`, `list_runs`, `search_assets`, `find_similar_assets`, `get_asset`, `get_image`, `list_prompt_sets`, `list_groups`, and `create_download_url`. None of them change GAKEI's data.
+  - It cannot use `generate_image`, `cancel_run`, `upload_image`, `create_upload_url`, `create_group`, or `move_to_group`. They do not appear in `tools/list`, and calling them returns a tool error. Give a read-only token to an agent that must not generate images (which costs money).
+  - The GET for the image itself also works with a read-only token.
+- For upload and download URLs issued with a token, GAKEI checks again when the URL is used that the token is still valid (neither revoked nor expired).
 
-### その他のエージェント
+### Other agents
 
-Streamable HTTP に対応したクライアントなら、URL(と認証モードではヘッダー)を登録すれば使える。stdio のサーバーしか登録できないクライアント(Claude Desktop の設定ファイルなど)では、`mcp-remote` のような中継を使う。
+Any client that supports Streamable HTTP can use GAKEI once you register the URL (and the header in authentication mode). For clients that can register only stdio servers (such as through the Claude Desktop configuration file), use a relay such as `mcp-remote`.
 
 ```json
 {
@@ -65,46 +67,46 @@ Streamable HTTP に対応したクライアントなら、URL(と認証モード
 }
 ```
 
-## 3. 使えるツール
+## 3. Available tools
 
-| ツール | 内容 |
+| Tool | What it does |
 |---|---|
-| `get_capabilities` | 使えるプロバイダー、モデル、パラメーター、サイズ。画像の埋め込み(文章での検索、似た画像)が使えるか(`embeddings`) |
-| `estimate_cost` | 生成する前に料金の目安(USD)を出す。Run は作らない |
-| `generate_image` | Generate / Edit を実行する(**課金を伴う**)。入力画像とマスクは Asset ID で渡す。Run を登録したらすぐ `run_id` を返す |
-| `get_run` | Run の状態、出力、料金の目安、1 時間の上限の残り、系列グラフ(`lineage_mermaid`)。完了まで待つこともできる(1 回最大 25 秒) |
-| `list_runs` | 自分の最近の Run の一覧(実行元、作成時刻、状態で絞り込み) |
-| `cancel_run` | 待機中の Run を取り消す |
-| `search_assets` | ストックを検索する(キーワード、種類、グループ、タグ)。`mode="semantic"` で文章での検索(意味の近い順) |
-| `find_similar_assets` | 1 枚の画像に似た画像を、似ている順に返す |
-| `get_asset` | Asset の情報、主たる親、生成した Run、系列グラフ(`lineage_mermaid`) |
-| `get_image` | 画像を見る。長辺 1568px(既定)か 512px の JPEG / PNG を応答の本文に載せて返す |
-| `create_download_url` | 原本を取り出すための、10 分間・1 回限りのダウンロード URL を発行する |
-| `create_upload_url` | ローカルの画像ファイルを送るための、10 分間・1 回限りのアップロード URL を発行する |
-| `upload_image` | 画像(base64)を取り込む。小さい画像向け。大きい画像は `create_upload_url` を使う |
-| `list_prompt_sets` | プロンプトセットの一覧 |
-| `list_groups` / `create_group` / `move_to_group` | グループの一覧、作成、Asset の移動 |
+| `get_capabilities` | Returns the available providers, models, parameters, and sizes, and whether image embeddings (search by meaning, similar images) are available (`embeddings`) |
+| `estimate_cost` | Estimates the cost (USD) before generating. Does not create a run |
+| `generate_image` | Runs Generate or Edit (**this costs money**). Input images and masks are passed as Asset IDs. Returns the `run_id` as soon as the run is registered |
+| `get_run` | Returns a run's status, outputs, estimated cost, what is left of the hourly limit, and the lineage graph (`lineage_mermaid`). Can also wait for completion (up to 25 seconds per call) |
+| `list_runs` | Lists your recent runs (filter by origin, creation time, or status) |
+| `cancel_run` | Cancels a queued run |
+| `search_assets` | Searches the stock (keyword, kind, group, tag). `mode="semantic"` searches by meaning (closest first) |
+| `find_similar_assets` | Returns images similar to one image, most similar first |
+| `get_asset` | Returns an Asset's information, its primary parent, the run that generated it, and the lineage graph (`lineage_mermaid`) |
+| `get_image` | Lets the agent see an image. Returns a JPEG or PNG in the response body, 1568px (default) or 512px on the long edge |
+| `create_download_url` | Issues a download URL for the original, valid for 10 minutes and one use |
+| `create_upload_url` | Issues an upload URL for sending a local image file, valid for 10 minutes and one use |
+| `upload_image` | Imports an image (base64). For small images. For large ones, use `create_upload_url` |
+| `list_prompt_sets` | Lists prompt sets |
+| `list_groups` / `create_group` / `move_to_group` | List groups, create a group, and move Assets |
 
-削除と設定の変更は提供していない。画面で行う。
+There are no tools for deleting things or changing settings. Do that in the UI.
 
-**閲覧範囲:** 認証モードでは、どのツールもトークンの持ち主が作ったものだけを扱う(画面と同じ。ADR-0025)。他人の Run・画像・グループ・プロンプトセットは検索にも一覧にも出ず、id を指定しても「見つからない」エラーになる。入力画像や出力先のグループにも自分のものだけを指定できる。画像の本体(`GET /api/assets/{id}/content`)をトークンで取るときも同じ。管理者のトークンでも他人のものは見えない(個人モードの頃のデータだけは管理者に見える)。
+**What a token can see:** in authentication mode, every tool works only with things created by the token's owner (the same as in the UI, ADR-0025). Other people's runs, images, groups, and prompt sets do not appear in searches or lists, and specifying their id returns a "not found" error. You can also specify only your own images as input and only your own groups as the output destination. The same applies when you use a token to get the image itself (`GET /api/assets/{id}/content`). Even an admin's token cannot see other people's things (only data from the time of personal mode is visible to admins).
 
-- 出力は Asset ID、原本の URL、画面で開く URL で返る。本文に載る画像はサムネイル(512px の JPEG / PNG)だけ。エージェントが画像を細かく見るには `get_image`、加工のために原本が要るときは `create_download_url` を使う(「4. 画像の受け渡し」)。結果の URL は利用者がブラウザで開くためのもの。
-- `get_asset` は、原本から数えた透過の情報を返す。`has_alpha`(アルファチャンネルがあるか)と `transparent_ratio`(alpha < 255 のピクセルの割合。0〜1)。サムネイルでは透過かどうか分かりにくいので、背景を透過にしたかの確認に使う。
-- MCP 経由で作った Run は、Run の詳細に「実行元: MCP」と出る。
+- Outputs are returned as an Asset ID, the URL of the original, and a URL that opens the image in the UI. The only images included in the body are thumbnails (512px JPEG or PNG). For an agent to look at an image in detail, use `get_image`. When it needs the original for processing, use `create_download_url` (see "4. Passing images"). The URLs in results are for the user to open in a browser.
+- `get_asset` returns transparency information measured from the original: `has_alpha` (whether there is an alpha channel) and `transparent_ratio` (the share of pixels with alpha < 255, from 0 to 1). It is hard to tell from a thumbnail whether an image is transparent, so use these to check that the background was made transparent.
+- Runs created through MCP show "Origin: MCP" in the run details.
 
-### 文章での検索と似た画像
+### Search by meaning and similar images
 
-管理者設定の「埋め込み」を有効にしていると(ADR-0033)、次の2つが使える。使えるかは `get_capabilities` の `embeddings.available` で分かる。無効のときはエラーを返す。
+When "Embeddings" is enabled in the admin settings (ADR-0033), the two calls below are available. `embeddings.available` in `get_capabilities` tells you whether they are. When embeddings are disabled, the calls return an error.
 
-- `search_assets(query="夕暮れの海辺", mode="semantic")`: 画像の埋め込みで、文章の意味に近い順に返す。プロンプトやタグの無い画像も見つかる。各結果の `score` はコサイン類似度。`kind`・`group_id`・`tag`・`limit` で絞り込める。`mode` を省くと、これまでどおりのキーワード検索(新しい順)。
-- `find_similar_assets(asset_id=..., limit=12)`: その画像に似た画像を返す(その画像自身は含めない)。その画像の埋め込みをまだ計算していなければエラーになる。
+- `search_assets(query="a beach at dusk", mode="semantic")`: uses image embeddings to return the images closest in meaning to the text, closest first. It also finds images with no prompt or tags. The `score` of each result is the cosine similarity. You can narrow the search with `kind`, `group_id`, `tag`, and `limit`. Without `mode`, this is the usual keyword search (newest first).
+- `find_similar_assets(asset_id=..., limit=12)`: returns images similar to that image (not including the image itself). It returns an error if the embedding of that image has not been computed yet.
 
-`embeddings.multilingual` が `false` のモデル(既定の OpenAI CLIP など)は英語だけを理解するので、文章は英語で書く。見える範囲は他のツールと同じで、他人の画像は結果に出ない。
+Models for which `embeddings.multilingual` is `false` (such as the default, OpenAI CLIP) understand only English, so write the query in English. What you can see is the same as for the other tools: other people's images do not appear in the results.
 
-### 生成の流れ
+### How generation works
 
-`generate_image` は完了を待たず、Run を登録したらすぐ `run_id` と状態(`queued` など)を返す。完了は `get_run` の `wait_seconds` で待つ。1 回の待ちは最大 25 秒で、終わっていなければ現在の状態が返るので、`succeeded`・`failed`・`canceled` になるまで繰り返す。MCP クライアントのタイムアウトで応答を受け取れず、`run_id` が分からなくなるのを避けるため。
+`generate_image` does not wait for completion. It returns the `run_id` and the status (such as `queued`) as soon as the run is registered. Wait for completion with `wait_seconds` in `get_run`. One call waits up to 25 seconds. If the run has not finished, the current status is returned, so repeat until it is `succeeded`, `failed`, or `canceled`. This avoids losing the `run_id` when the MCP client times out before it receives the response.
 
 ```text
 generate_image(prompt="a lighthouse at dusk", params={"size": "1024x1024", "quality": "low"})
@@ -113,29 +115,29 @@ get_run(run_id="…", wait_seconds=25)
   → {"status": "succeeded", "outputs": [{"asset_id": "…", "url": "…"}], …}
 ```
 
-- `run_id` を見失ったときは `list_runs` で探せる。例: `list_runs(origin="mcp", since="2026-09-28T10:00:00Z")`。自分(トークンの持ち主)が作った Run だけを返す。個人モードでは全部の Run が自分の Run になる。
-- `wait=true` を付けると `generate_image` 自身も最大 25 秒待つ。打ち切っても `run_id` は返る。
-- **サイズは `params.size` に入れる**(`"1024x1024"` のような `幅x高さ`、または `"auto"`)。指定できる範囲は `get_capabilities` の `providers[].size` にある。画質などの他のパラメーターも `params` に入れる。`get_capabilities` の結果の `example_generate_image` がそのまま使える呼び出しの例になっている。
+- If you lose a `run_id`, find it with `list_runs`. Example: `list_runs(origin="mcp", since="2026-09-28T10:00:00Z")`. It returns only runs created by you (the token's owner). In personal mode, every run counts as yours.
+- With `wait=true`, `generate_image` itself also waits up to 25 seconds. The `run_id` is returned even if the wait ends before the run does.
+- **Put the size in `params.size`** (`<width>x<height>`, such as `"1024x1024"`, or `"auto"`). The allowed range is in `providers[].size` in `get_capabilities`. Other parameters such as quality also go in `params`. `example_generate_image` in the result of `get_capabilities` is an example call that you can use as is.
 
-### 料金の目安と上限の残り
+### Estimated cost and what is left of the limit
 
-- `estimate_cost(provider, model, params, n)` は、画面の見積もりと同じ計算で料金の目安(USD)を返す。`params.quality` と `params.size` を指定しないと(`auto` のままでは)見積もれず、`total_usd` が `null` になって `unavailable_reason` に理由が入る。入力画像(`input_asset_ids`)とプロンプトも渡すと、その分のトークンも数える。ComfyUI のように料金表の無いプロバイダーは見積もれない。
-- Run の結果(`generate_image`・`get_run`・`list_runs`)の `cost` には、分かる場合だけ料金の目安が入る。完了した Run は実際の使用量(usage)から、実行前・実行中の Run はパラメーターからの見積もり(`basis` で区別)。どちらも請求額ではない。
-- 同じく `quota` に 1 時間の上限(`hourly_run_limit`)、直近 1 時間の件数(`runs_last_hour`)、残り(`remaining`)が入る。
+- `estimate_cost(provider, model, params, n)` returns an estimated cost (USD) with the same calculation as the estimate in the UI. Without `params.quality` and `params.size` (or with `auto`), no estimate is possible: `total_usd` is `null`, and `unavailable_reason` gives the reason. If you also pass the input images (`input_asset_ids`) and the prompt, their tokens are counted too. Providers with no price list, such as ComfyUI, cannot be estimated.
+- `cost` in run results (`generate_image`, `get_run`, `list_runs`) contains an estimated cost, only when it is known. For finished runs it comes from the actual usage, and for queued or running runs from an estimate based on the parameters (`basis` tells you which). Neither is the billed amount.
+- Similarly, `quota` contains the hourly limit (`hourly_run_limit`), the number of runs in the last hour (`runs_last_hour`), and how many are left (`remaining`).
 
-### 系列グラフ(`lineage_mermaid`)
+### Lineage graph (`lineage_mermaid`)
 
-`generate_image`・`get_run`・`get_asset` の結果には、画像がどう作られたかを表す Mermaid の `flowchart` の文字列 `lineage_mermaid` が付く(ADR-0023 9章)。エージェントが Asset と Run の関係(どの画像を元に、どの Run で作ったか)を読み取るためのもの。Mermaid を表示できる画面に貼れば、そのまま図になる。
+The results of `generate_image`, `get_run`, and `get_asset` include `lineage_mermaid`, a Mermaid `flowchart` string that shows how the image was made (ADR-0023, section 9). It lets an agent read how Assets and runs are related (which images were used, and which run made the result). Paste it anywhere that renders Mermaid to see it as a diagram.
 
-- `get_run`(`generate_image` を含む): 入力画像とその祖先 → この Run → 出力。出力から数えて祖先 3 世代まで。入力の無い generate は Run → 出力だけ。実行前・実行中でも入力と Run は描く。
-- `get_asset`: その画像を起点に、祖先 3 世代と子孫 2 世代。
-- 角丸の箱が Asset(画像)、六角形が Run(API の 1 回の実行)。矢印は「入力 Asset → Run → 出力 Asset」の向きで、入力の辺には役割(`primary` = 主たる親、`reference` = 他の入力画像、`mask`)を書く。起点は太枠。
-- ラベルの ID は先頭 8 文字だけ。完全な ID は先頭のコメント行(`%% a1 = asset <ID>`)にあり、そのまま `input_asset_ids` などに渡せる。
-- 削除済みは「(deleted)」、他の GAKEI や他の環境で作られた画像に埋め込まれていた系列(自己申告で未検証)は「(embedded, unverified)」と付く。
-- 世代の上限より先がある場合は「… older ancestors」「… more descendants」の注記ノードが付く。ノード数の上限(40)に掛かった場合は `%% truncated:` のコメントと注記ノードが付く。
-- 画面の系列グラフと同じ探索で作るので、見える範囲も同じ(認証モードでは自分のものだけ)。
-- プロンプトなどの文字列は Mermaid のエンティティ(`#quot;` など)に置き換えてあり、構文を壊さない。
-- 不要なら `include_lineage=false` で付けない。`list_runs` には付かない。
+- `get_run` (and `generate_image`): the input images and their ancestors → this run → the outputs. It goes back up to 3 generations of ancestors, counted from the outputs. A generate run with no input is just the run → the outputs. The inputs and the run are drawn even while the run is queued or running.
+- `get_asset`: starts from that image and shows 3 generations of ancestors and 2 generations of descendants.
+- Rounded boxes are Assets (images), and hexagons are runs (one API call each). Arrows point from input Asset → run → output Asset. Input edges are labeled with their role (`primary` = primary parent, `reference` = other input images, `mask`). The starting point has a thick border.
+- IDs in labels are only the first 8 characters. The full IDs are in the comment lines at the top (`%% a1 = asset <ID>`), and you can pass them as they are to `input_asset_ids` and so on.
+- Deleted items are marked "(deleted)". Lineage that was embedded in an image made on another GAKEI or in another environment (self-reported and unverified) is marked "(embedded, unverified)".
+- If there is more beyond the generation limit, a note node "… older ancestors" or "… more descendants" is added. If the limit on the number of nodes (40) is reached, a `%% truncated:` comment and a note node are added.
+- The graph is built with the same traversal as the lineage graph in the UI, so what you can see is also the same (only your own things in authentication mode).
+- Text such as prompts is escaped as Mermaid entities (such as `#quot;`), so it cannot break the syntax.
+- If you do not need the graph, pass `include_lineage=false`. `list_runs` does not include it.
 
 ```mermaid
 flowchart LR
@@ -155,85 +157,85 @@ flowchart LR
     class r2 focus
 ```
 
-(generate → その出力を `input_asset_ids` に渡した edit の後の `get_run`。FAKE プロバイダーでの出力例)
+(Example output of `get_run` after a generate and then an edit that received its output in `input_asset_ids`, using the FAKE provider)
 
-## 4. 画像の受け渡し
+## 4. Passing images
 
-### 生成結果を続けて編集する(asset_id を渡す)
+### Keep editing a result (pass the asset_id)
 
-GAKEI にある画像(前の生成結果、ストックの画像)を続けて編集するときは、その `asset_id` を `generate_image` の `input_asset_ids` にそのまま渡す。`get_run` の `outputs[].asset_id`、`search_assets` や `get_asset` の結果の ID が使える。原本をダウンロードしてアップロードし直す必要はない。
+To edit an image that is already in GAKEI (an earlier result or an image in the stock), pass its `asset_id` directly in `input_asset_ids` of `generate_image`. You can use `outputs[].asset_id` from `get_run`, or the IDs in the results of `search_assets` and `get_asset`. There is no need to download the original and upload it again.
 
-- 転送が要らず、原本の画質のまま編集できる。
-- 系列(どの画像を元に作ったか)が GAKEI に残る。アップロードし直すと、別の画像として取り込まれて系列がつながらない。
-- アップロードは、GAKEI にまだ無い画像(ローカルのファイル、GAKEI の外で作った・加工した画像)だけに使う。
+- Nothing has to be transferred, and the edit uses the original at full quality.
+- The lineage (which image was used) stays in GAKEI. If you upload the image again, it is imported as a separate image and the lineage is not connected.
+- Use uploads only for images that are not in GAKEI yet (local files, or images made or processed outside GAKEI).
 
-MCP の説明とツールの説明にもこの使い方を書いてあるので、エージェントは通常こちらを選ぶ。
+The MCP server and tool descriptions say this too, so agents normally choose this way.
 
-### ローカルの画像を送る(アップロード URL)
+### Send a local image (upload URL)
 
-`upload_image` は画像を base64 でツールの引数に書くので、数 MB の画像ではエージェントのトークンを大量に使う。ローカルのファイルは、`create_upload_url` で URL を発行し、curl などで本文をそのまま送る。
+`upload_image` takes the image as base64 in the tool arguments, so an image of several MB uses a large number of the agent's tokens. For local files, issue a URL with `create_upload_url` and send the file itself with curl or a similar tool.
 
 ```bash
-# create_upload_url の結果の upload_url に送る(10 分間・1 回限り有効)
+# Send to the upload_url in the result of create_upload_url (valid for 10 minutes and one use)
 curl --fail-with-body -X PUT --data-binary @image.png \
   'http://127.0.0.1:8000/api/uploads/<token>'
-# multipart でもよい
+# multipart also works
 curl --fail-with-body -F file=@image.png 'http://127.0.0.1:8000/api/uploads/<token>'
 ```
 
-- 応答は JSON で、`asset_id` が入る。これを `generate_image` の `input_asset_ids` に渡す。
-- URL 自体が認可になっているので、`Authorization` ヘッダーは要らない。取り込んだ画像の作成者は、URL を発行した利用者になる。
-- 使用済みの URL・期限切れの URL は 410、存在しない URL は 404 になる。画像でない、大きすぎる(上限は画面のアップロードと同じ)などで断られた場合は、期限内ならもう一度使える。
-- 発行に使ったアクセストークンを失効させる(または期限が切れる)と、そのトークンで発行した未使用の URL も使えなくなる。MCP を無効にしている間は 404。
-- 認証を有効にしているときは、送った時点でも、発行した人が今もログインを許されるか(ログインを許すドメイン)を確かめ、だめなら 404 になる(ドメインを外した人の URL は、期限内でも使えない)。
-- サーバーが指定の URL を取りに行く機能(`upload_from_url`)は無い。LAN 内の任意の URL に届く穴になるため。
+- The response is JSON and contains an `asset_id`. Pass it in `input_asset_ids` of `generate_image`.
+- The URL itself is the authorization, so no `Authorization` header is needed. The creator of the imported image is the user who issued the URL.
+- A used or expired URL returns 410, and a URL that does not exist returns 404. If an upload is rejected, for example because the file is not an image or is too large (the limit is the same as for uploads in the UI), you can use the URL again until it expires.
+- If you revoke the access token used to issue a URL (or it expires), unused URLs issued with that token stop working too. While MCP is disabled, they return 404.
+- When authentication is enabled, GAKEI also checks at the time of the upload that the person who issued the URL is still allowed to sign in (the domains allowed to sign in). If not, it returns 404. A URL issued by someone whose domain was removed does not work, even before it expires.
+- There is no feature that makes the server fetch a URL you specify (`upload_from_url`). It would be a hole that reaches any URL inside the LAN.
 
-### エージェントが画像を見る(`get_image`)
+### Let the agent see an image (`get_image`)
 
-`get_image(asset_id, size)` は、画像を MCP の応答の本文に載せて返す。MCP がつながっていれば、エージェントがどこで動いていても(クラウドでも)見られる。
+`get_image(asset_id, size)` returns the image in the body of the MCP response. As long as MCP is connected, the agent can see it wherever the agent runs, even in the cloud.
 
-- `size` は `"large"`(既定。長辺 1568px。Claude が画像を細かく見られる上限)か `"small"`(長辺 512px)。元の画像がそれより小さければ拡大しない。
-- 透過のある画像(alpha < 255 の画素がある)は PNG、それ以外は JPEG で返す。WebP は扱えないクライアントがあるので使わない(各ツールに付くサムネイルも同じ)。
-- 応答が約 1MB を超えないよう(Claude Desktop は大きすぎるツールの結果を受け取らない)、JPEG は品質を、PNG は大きさを下げて収める。実際に返した幅と高さは結果の `width` / `height` に入る。
-- 見るためのもので、原本ではない。4K の原本は本文に載せない。
+- `size` is `"large"` (default; 1568px on the long edge, the most that Claude can see in detail) or `"small"` (512px on the long edge). If the source image is smaller, it is not enlarged.
+- Images with transparency (any pixel with alpha < 255) are returned as PNG, others as JPEG. WebP is not used because some clients cannot handle it (the same goes for the thumbnails in tool results).
+- To keep the response within about 1MB (Claude Desktop does not accept tool results that are too large), GAKEI lowers the quality of a JPEG or the size of a PNG. The width and height actually returned are in `width` / `height` in the result.
+- This is for viewing and is not the original. A 4K original is never put in the body.
 
-### 原本を取り出す(`create_download_url`)
+### Get the original (`create_download_url`)
 
-加工のために原本が要るときは、`create_download_url(asset_id)` で URL を発行し、ローカルで動く道具(curl など)で取る。
+When you need the original for processing, issue a URL with `create_download_url(asset_id)` and fetch it with a tool that runs locally, such as curl.
 
 ```bash
-# create_download_url の結果の download_url から取る(10 分間・1 回限り有効)
+# Fetch from the download_url in the result of create_download_url (valid for 10 minutes and one use)
 curl --fail -o image.png 'http://127.0.0.1:8000/api/downloads/<token>'
 ```
 
-- URL 自体が認可になっているので、`Authorization` ヘッダーは要らない。エージェント(モデル)がアクセストークンを知らなくても取れる。
-- 中身は画面の「原本をダウンロード」と同じ。PNG には系列情報が埋め込まれる([ADR-0014](adr/0014-embedded-lineage-metadata.md))。
-- 使用済み・期限切れ・存在しない URL は、どれも 404。取得の時点でも、発行した人が今もログインを許されるか(ログインを許すドメイン)、その人にその画像が見えるか(ADR-0025)、MCP が有効かを確かめ、だめなら 404 になる。発行に使ったアクセストークンを失効させる(または期限が切れる)と、そのトークンで発行した URL も使えなくなる。
-- 長く使える署名付き URL は、漏れると誰でも開けるので発行しない。この URL は 10 分・1 回限りに絞って、アップロード URL と同じ程度の危険にとどめている。
+- The URL itself is the authorization, so no `Authorization` header is needed. The agent (the model) can fetch the image without knowing the access token.
+- The content is the same as "Download original" in the UI. PNGs have their lineage embedded ([ADR-0014](adr/0014-embedded-lineage-metadata.md)).
+- URLs that are used, expired, or do not exist all return 404. At the time of the download, GAKEI also checks that the person who issued the URL is still allowed to sign in (the domains allowed to sign in), that they can see the image (ADR-0025), and that MCP is enabled. If any of these fails, it returns 404. If you revoke the access token used to issue the URL (or it expires), URLs issued with that token stop working too.
+- GAKEI does not issue long-lived signed URLs, because anyone could open one if it leaked. This URL is limited to 10 minutes and one use, which keeps the risk at about the same level as an upload URL.
 
-### クラウドで動く道具からは届かない
+### Tools running in the cloud cannot reach GAKEI
 
-結果の `url`・`viewer_url`、アップロード URL、ダウンロード URL は、どれも GAKEI のサーバーを指す。GAKEI が LAN の中(や `127.0.0.1`)にある限り、エージェントがクラウド側で動く道具(Web の取得、クラウドのコード実行など)で取りに行っても届かない。
+The `url` and `viewer_url` in results, upload URLs, and download URLs all point to the GAKEI server. As long as GAKEI is inside your LAN (or on `127.0.0.1`), tools that the agent runs in the cloud (web fetch, cloud code execution, and so on) cannot reach them.
 
-- 画像を**見る**だけなら `get_image` を使う(MCP の応答に載るので、どこでも届く)。
-- 原本を**加工する**なら `create_download_url` で URL を得て、利用者の PC で動く道具(Claude Code の Bash、ローカルの curl など)で取る。
-- クラウドで動くコード実行に原本を渡す方法はない。MCP の応答には大きさの上限があり、原本は本文に載せられないため。
+- To just **see** an image, use `get_image`. It is part of the MCP response, so it arrives anywhere.
+- To **process** the original, get a URL with `create_download_url` and fetch it with a tool that runs on the user's PC (Bash in Claude Code, local curl, and so on).
+- There is no way to hand the original to code execution running in the cloud. MCP responses have a size limit, and originals cannot be put in the body.
 
-### 原寸の画像を取る(アクセストークン)
+### Get the full-size image (access token)
 
-結果の `url`(`/api/assets/{id}/content?variant=original`)で原本を取れる。個人モードでは認証は要らない。認証モードでは、`/mcp` と同じアクセストークンを付ければ取れる。
+You can get the original from the `url` in a result (`/api/assets/{id}/content?variant=original`). In personal mode, no authentication is needed. In authentication mode, send the same access token as for `/mcp`.
 
 ```bash
 curl --fail -H "Authorization: Bearer gakei_..." -o output.png \
   'https://gakei.example.com/api/assets/<asset_id>/content?variant=original'
 ```
 
-- トークンを受け付けるのは、この画像の本体を取る GET だけ。他の REST API には使えない。
-- 失効したトークン・期限切れのトークンは 401 になる。読み取りのみのトークンでも取れる。MCP を無効にしている間も、トークンでは取れない。
-- 期限つきの署名付き URL は発行しない。URL が漏れると誰でも開けるため。トークンなら失効で止められる。
+- The token is accepted only for this GET, which returns the image itself. It does not work for any other REST API.
+- A revoked or expired token returns 401. A read-only token works too. While MCP is disabled, you cannot fetch images with a token.
+- GAKEI does not issue time-limited signed URLs for this, because anyone could open one if it leaked. A token can be stopped by revoking it.
 
-## 5. 注意
+## 5. Notes
 
-- **公開範囲:** 個人モードの `/mcp` には認証がない。既定の `127.0.0.1` での待ち受けのまま使う。LAN やインターネットに出す場合は認証モードにする([auth.md](auth.md))。
-- **ブラウザからの呼び出し:** DNS リバインディング対策として、`Origin` ヘッダーの付いた呼び出しは、GAKEI 自身の origin でなければ拒否する。ホスト名で公開していて、ブラウザで動く MCP クライアントを使う場合は `PUBLIC_BASE_URL` を設定する([configuration.md](configuration.md))。
-- **上限は歯止め:** 上限はインスタンス全体の件数で、利用者ごとではない。同時に呼ばれると数件超えることがある。
+- **Exposure:** `/mcp` in personal mode has no authentication. Keep the default of listening on `127.0.0.1`. To expose it to a LAN or the internet, use authentication mode ([auth.md](auth.md)).
+- **Calls from a browser:** as protection against DNS rebinding, calls with an `Origin` header are rejected unless it is GAKEI's own origin. If you serve GAKEI under a host name and use an MCP client that runs in a browser, set `PUBLIC_BASE_URL` ([configuration.md](configuration.md)).
+- **The limit is a safeguard:** the limit counts runs across the whole instance, not per user. Simultaneous calls can exceed it by a few runs.

@@ -1,102 +1,104 @@
-# 共有リンク(ログイン不要)
+# Share links (no sign-in)
 
-生成した画像を、プロンプトやパラメーター、どの画像から Edit したか(系列)ごと、ログインしていない人に見せるための機能。リンク(`/s/{トークン}`)を知っている人は誰でも見られる。設計は [ADR-0029](adr/0029-public-share-links.md)。
+English | [日本語](sharing.ja.md)
 
-同じ GAKEI の利用者どうしで見せ合う機能ではない(認証モードでは、利用者は本人の画像だけを見る。ADR-0025)。
+Share links show a generated image to people who are not signed in, together with its prompt, its parameters, and the images it was edited from (its lineage). Anyone who knows the link (`/s/{token}`) can view it. The design is in [ADR-0029](adr/0029-public-share-links.md).
 
-## 1. 有効にする
+This is not a way for users of the same GAKEI to show images to each other. In authentication mode, users see only their own images (ADR-0025).
 
-既定では無効になっている。管理者が設定画面の「管理者設定」→「共有リンクの公開」(`/settings/share-links`)で有効にし、ページ上部の「保存」を押す。
+## 1. Enable it
 
-- 無効のあいだは、共有を作る操作が画面に出ず、既存の共有リンクもすべて開けなくなる(404)。ユーザー設定の「共有リンク」(自分の共有の一覧)も出ない。共有の記録は消えないので、有効に戻せば、取り消していないリンクはまた開け、一覧と取り消しもできる。
-- **個人モード(`AUTH_MODE=none`)で使う場合は、「4. 個人モードで外に出す」を必ず読むこと。** 個人モードには認証が無いので、サーバーをそのままインターネットに出すと、共有していない画像も含めて全部が見える。
+Share links are disabled by default. An admin enables them under "Admin settings" → "Public share links" (`/settings/share-links`) and presses "Save" at the top of the page.
 
-リンクの URL は `{PUBLIC_BASE_URL}/s/{トークン}`。`PUBLIC_BASE_URL` が無ければ、共有を作ったときにブラウザで開いていた URL(例 `http://127.0.0.1:8000`)から組み立てる。外の人に渡すリンクを外から開ける URL にしたいときは、`PUBLIC_BASE_URL` に外から開く URL(例 `https://share.example.com`)を設定する([configuration.md](configuration.md))。
+- While the feature is disabled, the controls for creating a share do not appear, and no existing share link opens (404). "Share links" in the user settings (the list of your own shares) is hidden too. The share records are kept. When you enable the feature again, links that were not revoked open again, and you can list and revoke them.
+- **If you use personal mode (`AUTH_MODE=none`), be sure to read "4. Expose shares in personal mode".** Personal mode has no authentication. If you put the server on the internet as it is, everything is visible, including images you did not share.
 
-## 2. 共有する
+The URL of a link is `{PUBLIC_BASE_URL}/s/{token}`. Without `PUBLIC_BASE_URL`, GAKEI builds the link from the URL that was open in the browser when you created the share (for example, `http://127.0.0.1:8000`). To give outside people a link they can open, set `PUBLIC_BASE_URL` to the URL that is reachable from outside, such as `https://share.example.com` ([configuration.md](configuration.md)).
 
-1. ビューア(画像を開いた画面)で「共有」を押す。
-2. 範囲を選ぶ。
-   | 範囲 | 含まれる画像 |
+## 2. Share an image
+
+1. In the viewer (the screen with an image open), press "Share".
+2. Choose the scope.
+   | Scope | Images included |
    |---|---|
-   | この1枚 | その画像だけ |
-   | 祖先まで | その画像と、Edit の元になった画像を親の方向にさかのぼったもの(入力に使ったマスクや参照画像も含む) |
-   | 祖先と子孫 | 上に加えて、その画像から作った画像(子の方向) |
-3. 「原本の表示とダウンロードを許す」を選ぶ(既定はオン)。オフにすると、見る人はプレビュー(長辺 2048px)までしか見られない。
-4. 含まれる画像の枚数とサムネイルが出るので、外に出してよいものか確かめてから「リンクを作る」を押す。
-5. 出てきたリンクをコピーして相手に渡す。
+   | This image | Only that image |
+   | With ancestors | That image and the images it was edited from, followed back through the parents (including masks and reference images used as input) |
+   | Ancestors and descendants | All of the above, plus the images made from that image (toward the children) |
+3. Choose whether to turn on "Allow viewing and downloading the original" (on by default). When it is off, viewers get only the preview (2048px on the long edge).
+4. The dialog shows the number of included images and their thumbnails. Check that they are all fine to show outside, then press "Create link".
+5. Copy the link and give it to the other person.
 
-- 範囲は、共有を作った時点で固定する。そのあとに作った子孫は、自動では載らない(載せたければ、新しく共有を作る)。
-- 同じ画像から、範囲や原本の可否の違う共有をいくつでも作れる。
-- 系列は、共有する人から見える画像だけでたどる。アップロードした PNG に埋め込まれていた系列(ADR-0014 の「埋め込み」)や、別の GAKEI の画像は含めない。同じ Run が作った兄弟の画像(`n` を 2 以上にしたときの別の出力)も、祖先でも子孫でもないので含めない。
-- 有効期限は無い。取り消すまで有効。
+- The scope is fixed when you create the share. Descendants made later are not added automatically. To include them, create a new share.
+- You can create any number of shares from the same image, with different scopes and different settings for the original.
+- The lineage follows only images that the person sharing can see. Lineage that was embedded in an uploaded PNG ("Embedded", ADR-0014) and images from another GAKEI are not included. Sibling images made by the same run (the other outputs when `n` is 2 or more) are neither ancestors nor descendants, so they are not included either.
+- Links do not expire. They stay valid until you revoke them.
 
-### 共有のページで見られること
+### What the share page shows
 
-- 左のビューアで画像をパン・ズームして見る。右のパネルに、画像のタイトル、作成日時、その画像を作った Run のプロンプトとパラメーターが出る。
-- 範囲が「祖先まで」「祖先と子孫」なら、パネルの下に系列グラフが出る(通常の画面と同じく、主たる親は実線、参照やマスクは破線)。画像のノードを押すとその画像を開き、Generated(Run)のノードを押すと、パネルがその Run の詳細に切り替わる。画像の情報の「Generated 詳細を見る」からも開ける。
-- Run の詳細には、プロンプト、最終プロンプト(ComfyUI で Prompt Enhancer などが実行時に作ったプロンプト。ADR-0030)、操作(生成/編集)、モデル、パラメーター、作成日時と、入力・出力のサムネイルが出る。入力は「主たる親」と「参照」(マスク、スケッチ、2枚目以降の入力画像)に分けて出す。入力も出力も、共有に含まれる画像だけを出す(範囲外のものは枚数も出さない)。サムネイルを押すと、その画像をビューアで開く。
-- Edit の Run で、主たる親と出力の両方が共有に含まれるときは、「編集前と比較する」でビューアの場所に比較を出す(並べて表示・スライダー。狭い幅ではスライダーだけ)。原本を許していない共有では、比較もプレビューまで。
-- Run の詳細を開いているあいだは、URL が `/s/{トークン}/runs/{run_id}` になり、このリンクで直接開ける。共有に含まれない Run(失敗・取り消しの Run を含む)の URL は、ほかと同じく「このリンクは無効です」になる。画像を選んでも URL は変わらない(`/s/{トークン}` のまま)。
-- 系列グラフの「広げる」で、グラフだけを全画面で見られる(URL は `/s/{トークン}/lineage` で、このリンクで直接開ける)。ノードのサムネイルが大きくなり、開いたときは系列全体が収まる。画像のノードを押すとビューアでその画像を、Generated のノードを押すとその Run の詳細を開く。「ビューアに戻る」で元の表示に戻る。
+- Pan and zoom the image in the viewer on the left. The panel on the right shows the image's title, when it was created, and the prompt and parameters of the run that made it.
+- If the scope is "With ancestors" or "Ancestors and descendants", a lineage graph appears at the bottom of the panel. As in the normal UI, the primary parent has a solid line, and references and masks have dashed lines. Press an image node to open that image. Press a Generated (run) node to switch the panel to that run's details. You can also open them with "View Generated details" in the image information.
+- The run details show the prompt, the final prompt (the prompt that Prompt Enhancer or a similar node produced at run time in ComfyUI, ADR-0030), the operation (generate or edit), the model, the parameters, the creation time, and thumbnails of the inputs and outputs. Inputs are split into "Primary parent" and "References" (masks, sketches, and the second and later input images). Only images included in the share appear as inputs or outputs. For images outside the scope, not even the number is shown. Press a thumbnail to open that image in the viewer.
+- For an edit run whose primary parent and output are both in the share, "Compare with original" shows a comparison in place of the viewer (side by side or with a slider; only the slider on narrow screens). If the share does not allow originals, the comparison also uses previews only.
+- While run details are open, the URL is `/s/{token}/runs/{run_id}`, and that link opens the details directly. The URL of a run that is not in the share (including failed and canceled runs) shows "This link is not valid", like any other invalid link. Selecting an image does not change the URL (it stays `/s/{token}`).
+- "Expand" on the lineage graph shows only the graph, full screen. The URL is `/s/{token}/lineage`, and that link opens it directly. The node thumbnails are larger, and the whole lineage fits the screen when it opens. Press an image node to open that image in the viewer, or a Generated node to open that run's details. "Back to viewer" returns to the normal layout.
 
-## 3. 一覧と取り消し
+## 3. List and revoke
 
-機能が有効のとき、設定画面の「ユーザー設定」→「共有リンク」(`/settings/shares`)に、自分が作った共有の件数と「一覧を開く」ボタンが出る。ボタンを押すと、共有の一覧がダイアログで開く(起点の画像、範囲、原本の可否、作成日時、最後に開かれた日時、開かれた回数)。共有が 1 件も無いときは、ボタンは出ない。
+When the feature is enabled, "User settings" → "Share links" (`/settings/shares`) shows how many shares you have created and an "Open list" button. The button opens a dialog with your shares (starting image, scope, whether the original is allowed, when it was created, when it was last opened, and how many times it was opened). If you have no shares, the button does not appear.
 
-- 「リンクをコピー」で、もう一度リンクをコピーできる(トークンは DB にそのまま保存している)。
-- 「取り消す」で、そのリンクは開けなくなる。元には戻せない(同じ画像をもう一度共有すると、新しいリンクになる)。
-- 見られるのは自分が作った共有だけ。管理者も、他人の共有は見られない・取り消せない。個人モードの頃に作った共有(作成者の記録が無いもの)は、認証モードに切り替えた後は管理者に見える(ADR-0025 と同じ扱い)。
-- 共有に含まれる画像をあとで削除すると、共有のページからも消える。起点の画像を削除すると、共有そのものが開けなくなる(一覧には残るので、取り消せる)。
-- 機能が無効のあいだは、一覧を出さない(「共有リンク」の項目ごと出ない)。有効に戻せば、一覧と取り消しができる。無効のあいだは、リンクはどれも開けない。
+- "Copy link" copies the link again (the token is stored as is in the database).
+- "Revoke" stops the link from opening. This cannot be undone. If you share the same image again, it gets a new link.
+- You can see only the shares you created. Admins cannot see or revoke other people's shares either. Shares created in personal mode (with no recorded creator) are visible to admins after you switch to authentication mode (the same rule as in ADR-0025).
+- If you later delete an image that is in a share, it also disappears from the share page. If you delete the starting image, the share itself no longer opens. It stays in the list, so you can still revoke it.
+- While the feature is disabled, the list is not available (the "Share links" item itself is hidden). Enable the feature again to list and revoke shares. While it is disabled, no link opens.
 
-## 見せるもの・見せないもの
+## What is shown and what is not
 
-見せるもの:
+Shown:
 
-- 画像(サムネイル、プレビュー。原本は共有するときに許した場合だけ)
-- 画像のタイトル(ADR-0024)と作成日時
-- その画像を作った Run のプロンプト、モデル、操作(生成/編集)、パラメーター(サイズ、品質など)
-- 範囲が「祖先まで」「祖先と子孫」なら、含まれる画像どうしの系列グラフ
-- Run の詳細(プロンプト、最終プロンプト、操作、モデル、パラメーター、作成日時、共有に含まれる入力・出力)と、Edit の「編集前と比較する」
-- ComfyUI の Run のパラメーター(`comfyui_*` を含む。ComfyUI に送ったグラフ全体、入力画像のファイル名、ワークフローの id、使った seed など)。原本を許していない共有でも出す。グラフ全体のような入れ子の値は、畳んだ JSON で出す(2026-10-01 改訂。ComfyUI は原寸の PNG に自分でワークフローを埋め込むので、原寸の画像からも同じ情報が分かる)。ただし、秘密に見える値は伏せる(下の「秘密に見える値」)
+- The images (thumbnails and previews; originals only if you allowed them when sharing)
+- The images' titles (ADR-0024) and creation times
+- The prompt, model, operation (generate or edit), and parameters (size, quality, and so on) of the runs that made the images
+- The lineage graph of the included images, if the scope is "With ancestors" or "Ancestors and descendants"
+- Run details (prompt, final prompt, operation, model, parameters, creation time, and the inputs and outputs included in the share), and "Compare with original" for edits
+- The parameters of ComfyUI runs, including `comfyui_*`: the whole graph sent to ComfyUI, the file names of input images, the workflow id, the seeds used, and so on. They are shown even if the share does not allow originals. Nested values such as the whole graph appear as collapsed JSON (revised 2026-10-01; ComfyUI itself embeds the workflow in the full-size PNG, so the full-size image gives away the same information). Values that look secret are hidden, however (see "Values that look secret" below)
 
-見せないもの:
+Not shown:
 
-- 実行した人・アップロードした人の名前、メールアドレス、アバター、利用者の id
-- 料金と usage、採用/不採用の印、グループ、タグ
-- 共有に含まれない画像(グラフの中でも出さない)。Run の入力のうち範囲外の画像も出さない
-- 画像に埋め込まれていた、他のツールの生成メタ情報(ADR-0018)
-- 失敗した Run、取り消した Run
-- ComfyUI 以外の Run のパラメーターのうち、文字列・数値・真偽値でないものと、値に id(UUID)や画像のハッシュ(sha256)を含むもの
-- 原本をダウンロードしても、PNG に系列情報(ADR-0014)は埋め込まない
+- The name, email address, avatar, or user id of the person who ran or uploaded something
+- Cost and usage, accepted/rejected marks, groups, and tags
+- Images not included in the share (not even in the graph). Run inputs outside the scope are not shown either
+- Generation metadata that other tools embedded in an image (ADR-0018)
+- Failed runs and canceled runs
+- For runs other than ComfyUI, parameters that are not a string, number, or boolean, and parameters whose value contains an id (UUID) or an image hash (sha256)
+- Lineage in downloaded originals: PNGs downloaded from a share page do not have lineage (ADR-0014) embedded
 
-### 秘密に見える値(ComfyUI)
+### Values that look secret (ComfyUI)
 
-カスタムノードには、API キーなどをノードの入力に直接書くものがある。ComfyUI の Run では、送ったグラフの各ノードの入力と公開パラメーターのうち、秘密に見える値を `***` に置き換えて見せる(入力の名前は残す)。
+Some custom nodes take API keys and similar values directly as node inputs. For ComfyUI runs, GAKEI checks each node's inputs in the graph it sent, and the exposed parameters. Values that look secret are replaced with `***`. The input names stay visible.
 
-- 秘密に見えるのは、入力の名前が `api_key`・`token`・`secret`・`password`・`credential`・`authorization`・`bearer`・`access_key`・`private_key` などに当たるもの(`max_tokens` のような別の語は当たらない)と、値がよく知られた API キーの形(`sk-…`、`hf_…`、`ghp_…`、`AKIA…`、`AIza…`、`Bearer …` など)のもの。
-- その Run の画像は、共有が原本を許していても**原本を出さない**(プレビューまで。原本のダウンロード、比較の原本への差し替えも無い)。ComfyUI は原寸の PNG に送ったグラフを自分で埋め込むので、原本からは値が読めてしまうため。
-- 判定は推測なので、漏れはありうる。キーを入力に直接書くワークフローは、なるべく共有しない。ワークフローを登録するときにも、同じ判定で警告が出る。
+- A value looks secret if the input's name matches a word such as `api_key`, `token`, `secret`, `password`, `credential`, `authorization`, `bearer`, `access_key`, or `private_key` (different words such as `max_tokens` do not match), or if the value has the form of a well-known API key (`sk-…`, `hf_…`, `ghp_…`, `AKIA…`, `AIza…`, `Bearer …`, and so on).
+- For the images of such a run, **the original is not served** even if the share allows originals. Viewers get only the preview: they cannot download the original, and comparisons do not switch to it. ComfyUI embeds the graph it received in the full-size PNG, so the value could be read from the original.
+- The check is a guess, so it can miss secrets. Avoid sharing images from workflows that have keys written directly in their inputs. The same check also shows a warning when you register a workflow.
 
-共有のページとその API の応答には `X-Robots-Tag: noindex` と `Referrer-Policy: no-referrer` を付ける。画像の `Cache-Control` は `private, max-age=300`(取り消したあとも、見た人のブラウザには最大 5 分残りうる)。
+The share page and its API responses carry `X-Robots-Tag: noindex` and `Referrer-Policy: no-referrer`. The images use `Cache-Control` with `private, max-age=300`, so after you revoke a link, an image can remain in a viewer's browser for up to 5 minutes.
 
-## 4. 個人モードで外に出す
+## 4. Expose shares in personal mode
 
-個人モード(`AUTH_MODE=none`)には認証が無い。サーバーをそのままインターネットに出すと、共有していない画像、プロンプト、設定画面(API キーの保存を含む)まで、誰でも操作できてしまう。**外に出すのは、共有のページに要るパスだけにする。** 逆プロキシで、次のパスだけを GAKEI に渡し、それ以外は 404 にする。
+Personal mode (`AUTH_MODE=none`) has no authentication. If you put the server on the internet as it is, anyone can access and operate everything: images you did not share, prompts, and the settings pages (including saving an API key). **Expose only the paths that the share page needs.** Use a reverse proxy to pass only the following paths to GAKEI, and return 404 for everything else.
 
-| パス | 用途 |
+| Path | Purpose |
 |---|---|
-| `/s/*` | 共有のページ(画面) |
-| `/api/public/*` | 共有のページの API と画像の配信 |
-| `/static/*` | 画面の JavaScript、CSS、フォント |
-| `/favicon.ico`、`/favicon.svg`、`/apple-touch-icon.png` | アイコン |
+| `/s/*` | The share page (UI) |
+| `/api/public/*` | The share page's API and image delivery |
+| `/static/*` | JavaScript, CSS, and fonts for the UI |
+| `/favicon.ico`, `/favicon.svg`, `/apple-touch-icon.png` | Icons |
 
-共有のページは `/api/auth/me` などログイン前提の API を呼ばないので、上のパスだけで表示できる(2026-09-30 に Caddy で確かめた)。
+The share page does not call APIs that assume a signed-in user, such as `/api/auth/me`, so the paths above are enough to display it (confirmed with Caddy on 2026-09-30).
 
-GAKEI 自身は、いつもどおり `127.0.0.1` で待ち受けさせる(`HOST` を変えない)。自分で使う画面は、これまでどおり `http://127.0.0.1:8000` で開く。共有リンクの URL を外向けにするため、`PUBLIC_BASE_URL` を外から開く URL にしておく(例 `PUBLIC_BASE_URL=https://share.example.com`。個人モードでは、ほかに MCP の接続先の表示が変わるだけ)。
+Keep GAKEI itself listening on `127.0.0.1` as usual (do not change `HOST`). Open the UI for your own use at `http://127.0.0.1:8000`, as before. To make share links point to the outside address, set `PUBLIC_BASE_URL` to the URL that is reachable from outside (for example, `PUBLIC_BASE_URL=https://share.example.com`). In personal mode, the only other thing this changes is the MCP endpoint shown in the settings.
 
-### Caddy の例
+### Caddy example
 
 ```caddyfile
 share.example.com {
@@ -110,13 +112,13 @@ share.example.com {
 }
 ```
 
-### nginx の例
+### nginx example
 
 ```nginx
 server {
     listen 443 ssl;
     server_name share.example.com;
-    # ssl_certificate などは省略
+    # ssl_certificate and related directives omitted
 
     location ~ ^/(s|api/public|static)/ {
         proxy_pass http://127.0.0.1:8000;
@@ -133,12 +135,12 @@ server {
 }
 ```
 
-nginx の例は構文だけで、この環境では動かしていない(Caddy の例と同じパスを渡す)。
+The nginx example shows the syntax only and has not been run in our environment. It passes the same paths as the Caddy example.
 
-認証モード(`AUTH_MODE=oidc`)では、ほかの画面と API はログインが要るので、サーバーをまるごと外に出してもよい(共有のパスだけを分けて出す必要はない)。
+In authentication mode (`AUTH_MODE=oidc`), the other screens and APIs require sign-in, so you can expose the whole server. You do not need to expose the share paths separately.
 
-## 注意
+## Notes
 
-- リンクが漏れれば、誰でも見られる。見せる相手を限りたい場合は、取り消して作り直す。
-- 取り消し・機能の無効化の後も、すでに開いた人のブラウザには、画像が最大 5 分キャッシュに残りうる。保存された画像は消せない。
-- MCP(ADR-0023)には、共有を作るツールは無い。外に公開する操作なので、人が画面で行う。
+- If a link leaks, anyone can view it. To limit who can see it, revoke the link and create a new one.
+- After you revoke a link or disable the feature, images can remain in the cache of browsers that already opened them for up to 5 minutes. Images that someone saved cannot be deleted.
+- MCP (ADR-0023) has no tool for creating shares. Sharing makes images public, so a person does it in the UI.

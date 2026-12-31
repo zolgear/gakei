@@ -1,24 +1,26 @@
-# 画像を Azure Blob Storage / S3 互換ストレージに保存する(ADR-0028)
+# Storing images in Azure Blob Storage / S3-compatible storage (ADR-0028)
 
-GAKEI は既定で、画像の原本と派生(サムネイル・カード・プレビュー)を `DATA_DIR` の下(`assets/`、`derived/`)に保存する。サーバーに置く場合は、環境変数 `STORAGE_BACKEND` で保存先を **Azure Blob Storage** か **S3 互換ストレージ**(AWS S3、Cloudflare R2 など)に切り替えられる。容量の心配とバックアップ(論理削除、バージョニング、冗長化)をストレージ側に任せられる。
+English | [日本語](object-storage.ja.md)
 
-- 切り替わるのは画像の原本と派生だけ。アバター(`DATA_DIR/avatars/`)、`secrets.json`、ONNX のモデル、SQLite の DB などは、これまでどおり `DATA_DIR` に置く。**オブジェクトストレージを使う場合も `DATA_DIR` は要る。**
-- 設定画面からは変えない(`DATABASE_URL` と同じく、データの置き場所が変わるため)。
-- キー(オブジェクトの名前)はローカルと同じ(例: `assets/openai/gpt-image-2.5/2026-09/20260929-093015_1a2b3c4d.png`、`derived/{sha256}/thumb.webp`。派生の作り方の版が 2 以降なら `derived/{sha256}/thumb.v2.webp`。ADR-0036)。そのため、ローカルから移すときに DB を書き換えずに済む。
-- 配信は、これまでどおり GAKEI の API を経由する(署名付き URL へのリダイレクトはしない)。**コンテナ(バケット)は非公開のままでよい。**
-- オブジェクトストレージからの原本の配信では、Range 要求(ファイルの一部だけの取得)に応えない。ビューアは原本を丸ごと読むので影響はない。
-- GAKEI のプロセス(コンテナ)は、これまでどおり1つだけにする(ADR-0027 3章)。
+By default GAKEI stores image originals and derived images (thumbnails, cards, previews) under `DATA_DIR` (`assets/`, `derived/`). When you run it on a server, you can switch the storage to **Azure Blob Storage** or **S3-compatible storage** (AWS S3, Cloudflare R2, and others) with the environment variable `STORAGE_BACKEND`. The storage service then takes care of capacity and backups (soft delete, versioning, redundancy).
 
-**確認の範囲:** Azure Blob Storage は Azurite(公式のエミュレーター)で確かめた。S3 は moto(AWS の API をまねるライブラリ)で確かめた。Cloudflare R2 と AWS S3 そのものでは確かめていない。
+- Only image originals and derived images move. Avatars (`DATA_DIR/avatars/`), `secrets.json`, ONNX models, the SQLite database, and so on stay in `DATA_DIR` as before. **`DATA_DIR` is still required when you use object storage.**
+- You cannot change this from the settings screen, because it changes where the data lives (the same as `DATABASE_URL`).
+- Keys (object names) are the same as in local storage (for example, `assets/openai/gpt-image-2.5/2026-09/20260929-093015_1a2b3c4d.png` and `derived/{sha256}/thumb.webp`; from version 2 of how derived images are made, `derived/{sha256}/thumb.v2.webp`. ADR-0036). This means you can move from local storage without rewriting the database.
+- Images are still delivered through GAKEI's API (there is no redirect to signed URLs). **The container (bucket) can stay private.**
+- When delivering originals from object storage, GAKEI does not honor Range requests (fetching only part of a file). The viewer reads the whole original, so this does not affect it.
+- As before, run only one GAKEI process (container) (ADR-0027, section 3).
 
-## 共通の準備
+**What has been tested:** Azure Blob Storage was tested with Azurite (the official emulator). S3 was tested with moto (a library that imitates the AWS API). Cloudflare R2 and AWS S3 themselves have not been tested.
 
-- **コンテナ(バケット)は先に作っておく。** GAKEI は作らない(作成の権限を持たせないため)。
-- GAKEI に要る権限は、オブジェクトの読み取り・書き込み・存在の確認だけ(削除はしない)。存在の確認は、オブジェクトの有無を HEAD で問い合わせ、無ければ 404 を受け取ることを指す。AWS S3 では、これに**バケットに対する `s3:ListBucket`** が要る(無いと、存在しないキーに 404 ではなく 403 が返る。下の「S3 互換ストレージ」を参照)。Azure Blob Storage では、読み取りの権限があれば 404 が返る。
-- 起動時に、コンテナ(バケット)に接続でき読み書きできるかを確かめる。確かめるために `.gakei/startup-check` というオブジェクトを毎回上書きする(消さずに残る)。バージョニングを有効にしている場合は、起動のたびにこのオブジェクトの版が1つ増える。確かめられなければ、理由を表示して起動を中止する。
-- S3 互換ストレージでは、起動時にさらに次の2つを確かめる。無いキー(`.gakei/startup-check-absent`。書き込まない)の確認が 404 になること(403 なら権限不足として起動を中止する)と、条件付きの書き込み(`If-None-Match: *`)に対応していること(下の「同名のオブジェクトについて」)。
-- 保存先への接続は 5 秒、応答の途切れは 30 秒で諦める。
-- 接続文字列や秘密鍵は、ログにも画面にも出さない。
+## Preparation for both
+
+- **Create the container (bucket) beforehand.** GAKEI does not create it, so that it does not need permission to do so.
+- GAKEI needs permission only to read objects, write objects, and check whether an object exists (it does not delete). Checking existence means asking for the object with HEAD and getting 404 if it is not there. On AWS S3 this also requires **`s3:ListBucket` on the bucket** (without it, a missing key returns 403 instead of 404; see "S3-compatible storage" below). On Azure Blob Storage, read permission is enough to get 404.
+- At startup, GAKEI checks that it can connect to the container (bucket), read, and write. To do this it overwrites an object named `.gakei/startup-check` every time (the object is left in place). If versioning is enabled, each startup adds one version of this object. If the check fails, GAKEI shows the reason and refuses to start.
+- For S3-compatible storage, GAKEI checks two more things at startup: that looking up a missing key (`.gakei/startup-check-absent`, which is never written) returns 404 (with 403, GAKEI refuses to start because of insufficient permissions), and that conditional writes (`If-None-Match: *`) are supported (see "Objects with the same name" below).
+- GAKEI gives up after 5 seconds when connecting to the storage, and after 30 seconds when a response stalls.
+- Connection strings and secret keys never appear in the log or on the screen.
 
 ## Azure Blob Storage
 
@@ -27,27 +29,27 @@ STORAGE_BACKEND=azure_blob
 AZURE_STORAGE_CONTAINER=gakei-images
 ```
 
-接続は、次のどちらか一方で指定する(両方を書くと起動を中止する)。
+Specify the connection in one of the following two ways. If you set both, GAKEI refuses to start.
 
-### 接続文字列で接続する
+### Connecting with a connection string
 
-Azure portal のストレージアカウント →「アクセスキー」にある接続文字列をそのまま書く。
+Copy the connection string from the Azure portal (your storage account → "Access keys") as it is.
 
 ```dotenv
 AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=https;AccountName=...;AccountKey=...;EndpointSuffix=core.windows.net
 ```
 
-接続文字列にはアカウントのキーが入っている。`.env` を他人と共有しない。
+The connection string contains the account key. Do not share `.env` with anyone.
 
-### マネージド ID などで接続する(`DefaultAzureCredential`)
+### Connecting with a managed identity or similar (`DefaultAzureCredential`)
 
 ```dotenv
-AZURE_STORAGE_ACCOUNT_URL=https://<アカウント名>.blob.core.windows.net
+AZURE_STORAGE_ACCOUNT_URL=https://<account name>.blob.core.windows.net
 ```
 
-認証は `DefaultAzureCredential` に任せる。Azure 上ではマネージド ID、ローカルでは `az login` のログイン、あるいは `AZURE_CLIENT_ID` / `AZURE_TENANT_ID` / `AZURE_CLIENT_SECRET`(サービスプリンシパル)などが使われる。使う ID に、コンテナに対する「ストレージ BLOB データ共同作成者」(Storage Blob Data Contributor)のロールを割り当てる。
+Authentication is left to `DefaultAzureCredential`. It uses a managed identity on Azure, your `az login` session on a local machine, or `AZURE_CLIENT_ID` / `AZURE_TENANT_ID` / `AZURE_CLIENT_SECRET` (a service principal), among others. Assign the "Storage Blob Data Contributor" role on the container to the identity you use.
 
-## S3 互換ストレージ
+## S3-compatible storage
 
 ```dotenv
 STORAGE_BACKEND=s3
@@ -55,21 +57,21 @@ S3_BUCKET=gakei-images
 S3_REGION=ap-northeast-1
 ```
 
-| 変数 | 内容 |
+| Variable | Description |
 |---|---|
-| `S3_BUCKET` | バケット名(必須) |
-| `S3_REGION` | リージョン。AWS S3 では指定する |
-| `S3_ENDPOINT_URL` | AWS 以外の互換ストレージの接続先 |
-| `S3_FORCE_PATH_STYLE` | `true` にすると、パス形式の URL(`https://endpoint/bucket/key`)で接続する。仮想ホスト形式を受けない互換ストレージで使う |
+| `S3_BUCKET` | Bucket name (required) |
+| `S3_REGION` | Region. Set this for AWS S3 |
+| `S3_ENDPOINT_URL` | Endpoint of compatible storage other than AWS |
+| `S3_FORCE_PATH_STYLE` | Set to `true` to connect with path-style URLs (`https://endpoint/bucket/key`). Use it for compatible storage that does not accept virtual-hosted-style URLs |
 
-資格情報は boto3 の標準の探し方に任せる。環境変数 `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`、`~/.aws/credentials`、EC2 や ECS の IAM ロールなどが使われる。
+Credentials are found by boto3's standard lookup: the environment variables `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`, `~/.aws/credentials`, an IAM role on EC2 or ECS, and so on.
 
 ```dotenv
 AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
 ```
 
-AWS S3 の IAM ポリシーでは、バケットの中のオブジェクトに対する `s3:GetObject` と `s3:PutObject` に加えて、バケットに対する `s3:ListBucket` を許可する。`s3:ListBucket` が無いと、AWS S3 は存在しないキーの問い合わせに 404 ではなく 403(AccessDenied)を返すため、GAKEI は画像の有無を判定できない。その場合は起動時の確認で、`s3:ListBucket` が要る旨を表示して起動を中止する。
+In the AWS S3 IAM policy, allow `s3:GetObject` and `s3:PutObject` on the objects in the bucket, and also `s3:ListBucket` on the bucket. Without `s3:ListBucket`, AWS S3 answers a request for a missing key with 403 (AccessDenied) instead of 404, so GAKEI cannot tell whether an image exists. In that case the startup check reports that `s3:ListBucket` is required, and GAKEI refuses to start.
 
 ```json
 {
@@ -91,83 +93,83 @@ AWS S3 の IAM ポリシーでは、バケットの中のオブジェクトに�
 
 ### Cloudflare R2
 
-R2 の「API トークン」でアクセスキーを作り(権限は「オブジェクトの読み取りと書き込み」、対象はそのバケットだけ)、次のように書く。
+Create an access key under "API Tokens" in R2 (permission "Object Read & Write", applied to that bucket only), and set the following.
 
 ```dotenv
 STORAGE_BACKEND=s3
 S3_BUCKET=gakei-images
 S3_REGION=auto
-S3_ENDPOINT_URL=https://<アカウント ID>.r2.cloudflarestorage.com
-AWS_ACCESS_KEY_ID=<アクセスキー ID>
-AWS_SECRET_ACCESS_KEY=<シークレットアクセスキー>
+S3_ENDPOINT_URL=https://<account ID>.r2.cloudflarestorage.com
+AWS_ACCESS_KEY_ID=<access key ID>
+AWS_SECRET_ACCESS_KEY=<secret access key>
 ```
 
-### 同名のオブジェクトについて
+### Objects with the same name
 
-同じ名前のオブジェクトを上書きしないよう、原本は条件付きの書き込み(`If-None-Match: *`)で保存し、同名があれば末尾に `-2`、`-3` を付ける。起動時に、`.gakei/startup-check` に条件を付けて書き込み、対応しているかを確かめる。
+To avoid overwriting an object with the same name, GAKEI saves originals with a conditional write (`If-None-Match: *`) and appends `-2`, `-3`, and so on if the name is taken. At startup it makes a conditional write to `.gakei/startup-check` to see whether this is supported.
 
-- 412 が返る(対応している): そのまま起動する。
-- 条件を無視して上書きする: 警告をログに出して起動する。この場合は上書きが起こりうるが、名前に Asset の id の先頭 8 文字が入るので、実際に同名になることはまずない。
-- 条件付きの書き込みそのものを拒否する(400、501 など): 画像の原本を保存できないので、起動を中止する。
+- 412 is returned (supported): GAKEI starts normally.
+- The condition is ignored and the object is overwritten: GAKEI logs a warning and starts. An overwrite is possible in this case, but names contain the first 8 characters of the Asset's ID, so two names are very unlikely to be the same.
+- The conditional write itself is rejected (400, 501, and so on): originals cannot be saved, so GAKEI refuses to start.
 
-## Docker で使う
+## Using it with Docker
 
-`.env` に上の変数を書いて `docker compose up -d` する(Compose は `.env` を読み込む)。公開イメージを `docker run` する場合は `-e` や `--env-file` で渡す。画像はコンテナのボリュームに溜まらなくなるが、`DATA_DIR`(`/data`)のボリュームは引き続き要る。
+Add the variables above to `.env` and run `docker compose up -d` (Compose reads `.env`). If you `docker run` the published image, pass them with `-e` or `--env-file`. Images no longer accumulate in the container's volume, but the volume for `DATA_DIR` (`/data`) is still required.
 
-## ローカルからの移行
+## Moving from local storage
 
-既にローカル(`DATA_DIR`)に画像がある GAKEI を、オブジェクトストレージに移すツールを用意している。
+If your GAKEI already has images in local storage (`DATA_DIR`), use this tool to move them to object storage.
 
 ```bash
 uv run python -m app.tools.migrate_storage --to azure_blob|s3 [--dry-run]
 ```
 
-- 先に **GAKEI を止める**。動かしたまま移すと、移行中に増えた画像が抜ける。
-- 移行先の接続は、上の環境変数(`AZURE_STORAGE_*` / `S3_*`、S3 の資格情報)で指定する。移行先の種類は `--to` で指定する(`STORAGE_BACKEND` の値は見ない)。
-- DB の全 Asset(削除済みを含む)の原本と、`DATA_DIR/derived/` の派生を、**同じキーでコピーする**。DB は書き換えない。
-- 移行先に同じキーがあれば、大きさが同じなら飛ばし、違えば中止する(上書きしない)。ただし派生(`derived/...`)は原本から作り直せるので、大きさが違えば警告を表示して上書きする。途中で止まっても、もう一度実行すれば続きからコピーする。
-- 移行先との通信に失敗した場合は、理由を表示して中止する(もう一度実行すれば続きからコピーする)。
-- DB にあってローカルに無い原本(手で消されたものなど)は、件数を表示するだけで中止しない。
-- `--dry-run` を付けると、移行先には接続せず、コピーする対象の件数と合計サイズを表示するだけになる。
-- **ローカルのファイルは消さない。** 戻したい場合は `STORAGE_BACKEND` を外せば、元の状態(移行時点)で動く。移行後に増えた画像はローカルには無い。
-- オブジェクトストレージからローカルへ戻すツールは用意していない。
+- **Stop GAKEI** first. If it is running during the move, images added in the meantime are missed.
+- Specify the destination connection with the environment variables above (`AZURE_STORAGE_*` / `S3_*`, and the S3 credentials). Specify the kind of destination with `--to` (the value of `STORAGE_BACKEND` is ignored).
+- The tool **copies, under the same keys,** the originals of all Assets in the database (including deleted ones) and the derived images in `DATA_DIR/derived/`. It does not change the database.
+- If the destination already has the same key, the tool skips it when the size matches and stops when it differs (it does not overwrite). Derived images (`derived/...`) are the exception: they can be made again from the originals, so if the size differs the tool shows a warning and overwrites them. If the tool stops partway, run it again to continue from where it left off.
+- If communication with the destination fails, the tool shows the reason and stops (run it again to continue the copy).
+- Originals that are in the database but not in local storage (deleted by hand, for example) are only counted and reported. They do not stop the tool.
+- With `--dry-run`, the tool does not connect to the destination. It only shows the number and total size of the files to copy.
+- **Local files are not deleted.** To go back, unset `STORAGE_BACKEND`, and GAKEI runs in its original state (as of the move). Images added after the move are not in local storage.
+- There is no tool to move from object storage back to local storage.
 
-移行が終わったら、`STORAGE_BACKEND` ほかの環境変数を設定して GAKEI を起動する。
+When the move is finished, set `STORAGE_BACKEND` and the other environment variables, and start GAKEI.
 
-### Docker での実行例
+### Example with Docker
 
 ```bash
 docker compose stop gakei
 docker compose run --rm gakei python -m app.tools.migrate_storage --to s3 --dry-run
 docker compose run --rm gakei python -m app.tools.migrate_storage --to s3
-# .env に STORAGE_BACKEND=s3 を足してから
+# After adding STORAGE_BACKEND=s3 to .env
 docker compose up -d gakei
 ```
 
-## 派生画像の作り直し(ADR-0036)
+## Regenerating derived images (ADR-0036)
 
-保存先がローカルでもオブジェクトストレージでも同じ。派生(サムネイル・カード・プレビュー)は作り方の版ごとに別のキーに置き、今の版の派生が無ければ、表示したときに原本から作って保存する(欠けた派生も同じく作り直す)。GAKEI を更新して版が上がった直後は、一覧を開くたびに原本のデコードが走って重くなるので、前もって作っておけるツールを用意している。
+This works the same for local storage and object storage. Derived images (thumbnails, cards, previews) are stored under a separate key for each version of how they are made. If the current version does not exist, GAKEI makes it from the original and saves it when the image is displayed (missing derived images are made again the same way). Right after a GAKEI update that raises this version, every list you open has to decode originals, which is slow. This tool makes the derived images ahead of time.
 
 ```bash
 uv run python -m app.tools.regenerate_derivatives [--dry-run] [--prune]
 ```
 
-- **GAKEI を止めずに実行できる。** DB は読むだけで、派生の書き込みは表示のときに作るのと同じ内容の上書きにしかならない。
-- DB の全 Asset(削除済みを含む)について、今の版の派生が無ければ原本から作る。同じ内容の画像は派生を共有するので1回だけ作る。途中で止まっても、もう一度実行すれば続きから作る。
-- 原本が無い・読めない画像は、件数を表示するだけで中止しない。保存先との通信に失敗した場合は、理由を表示して中止する。
-- `--prune` を付けると、今の版以外の派生(古い版の `derived/{sha256}/thumb.webp` など)を消す。原本と、今の版の派生には触れない。古い版の派生は使われないので、消さなくても動く。オブジェクトストレージでは、削除の権限(S3 の `s3:DeleteObject`、Azure の BLOB の削除)が要る(GAKEI 本体は削除の権限を使わない)。
-- `--dry-run` を付けると、作る件数(`--prune` なら消す件数も)を表示するだけで、何も書かない・消さない。
+- **You can run it without stopping GAKEI.** It only reads the database, and any derived image it writes has the same content as the one GAKEI would make on display.
+- For all Assets in the database (including deleted ones), it makes the current version from the original if it does not exist. Images with the same content share derived images, so each is made only once. If the tool stops partway, run it again to continue from where it left off.
+- Images whose original is missing or unreadable are only counted and reported. They do not stop the tool. If communication with the storage fails, the tool shows the reason and stops.
+- With `--prune`, it deletes derived images of versions other than the current one (such as the old `derived/{sha256}/thumb.webp`). It does not touch originals or derived images of the current version. Old versions are not used, so GAKEI works whether or not you delete them. On object storage this needs delete permission (`s3:DeleteObject` on S3, blob deletion on Azure). GAKEI itself does not use delete permission.
+- With `--dry-run`, it only shows how many images it would make (and, with `--prune`, how many it would delete). It writes and deletes nothing.
 
-Docker では `docker compose run --rm gakei python -m app.tools.regenerate_derivatives --dry-run` のように実行する(動いている GAKEI は止めなくてよい)。
+With Docker, run it like this: `docker compose run --rm gakei python -m app.tools.regenerate_derivatives --dry-run` (you don't need to stop the running GAKEI).
 
-## バックアップ
+## Backups
 
-- **DB と画像の保存先は対で戻す必要がある**(ADR-0027 7章と同じ)。片方だけ古いものに戻すと、来歴の記録と実際の画像が食い違う。
-- オブジェクトストレージ側の論理削除(Azure の「BLOB の論理的な削除」、S3 のバージョニングなど)を有効にしておくことを勧める。誤って消したり上書きしたりしても戻せる。
-- `DATA_DIR`(アバター、`secrets.json` など)も、これまでどおりバックアップに取る。
+- **The database and the image storage must be restored as a pair** (the same as ADR-0027, section 7). If you restore only one of them to an older state, the provenance records no longer match the actual images.
+- We recommend turning on soft delete in the object storage ("soft delete for blobs" on Azure, versioning on S3, and so on). You can then recover from accidental deletes and overwrites.
+- Keep backing up `DATA_DIR` (avatars, `secrets.json`, and so on) as before.
 
-## 注意
+## Notes
 
-- **コンテナ(バケット)の中のオブジェクトを、直接消したり動かしたり名前を変えたりしない。** DB に記録したキーと合わなくなり、画像が表示できなくなる。画像の削除は画面から行う(論理削除)。画像と履歴を初期化したいときは、GAKEI を止めて `assets/` の下を消した(退避した)後に、DB を合わせるツールを実行する([reconcile-storage.md](reconcile-storage.md))。
-- **コンテナ(バケット)は非公開にする。** GAKEI は API を通して配信するので、公開は要らない。
-- 1つのコンテナ(バケット)を複数の GAKEI で共有しない。
+- **Do not delete, move, or rename objects in the container (bucket) directly.** They would no longer match the keys recorded in the database, and the images would stop displaying. Delete images from the screen (this is a logical delete). To reset images and history, stop GAKEI, delete what is under `assets/` (or move it away), and then run the tool that brings the database in line ([reconcile-storage.md](reconcile-storage.md)).
+- **Keep the container (bucket) private.** GAKEI delivers images through its API, so public access is not needed.
+- Do not share one container (bucket) between several GAKEI instances.

@@ -1,39 +1,41 @@
-# タグ辞書(タグの補完と日本語訳)
+# Tag dictionary (tag completion and Japanese translations)
 
-管理者がタグ辞書のファイルを登録すると、プロンプトのタグの候補(ADR-0039)を辞書から出し、タグに日本語訳を添えられます(ADR-0041)。日本語で打って英語のタグを出すこともできます。辞書はインスタンス全体で共有し、登録・有効/無効の切り替え・削除は管理者だけができます。
+English | [日本語](tag-dictionary.ja.md)
 
-辞書のデータは GAKEI に含まれていません。利用者が用意してください。**配布の条件(ライセンス、再配布の可否)は辞書ごとに違うので、使う前にそれぞれの辞書の条件を確認してください。**
+When an administrator registers tag dictionary files, GAKEI takes tag suggestions for prompts (ADR-0039) from the dictionary and can show Japanese translations next to tags (ADR-0041). You can also type in Japanese and get English tags. Dictionaries are shared across the whole instance, and only administrators can register, enable, disable, or delete them.
 
-## 辞書の形式
+GAKEI does not include any dictionary data. You need to provide it. **Distribution terms (license, whether redistribution is allowed) differ by dictionary, so check the terms of each one before you use it.**
 
-どちらもヘッダーなしの CSV(UTF-8。BOM があってもよい。改行は LF でも CRLF でもよい)です。種類は列の数で判定します。
+## Dictionary formats
 
-| 種類 | 列 | 例 |
+Both kinds are CSV without a header (UTF-8, with or without a BOM, with LF or CRLF line endings). GAKEI tells them apart by the number of columns.
+
+| Kind | Columns | Example |
 |---|---|---|
-| タグの一覧 | 4 列: タグ名, カテゴリー, 件数, 別名 | `long_hair,0,1234567.0,"longhair,ロングヘア"` |
-| 訳 | 2 列: タグ名, 訳 | `cat_ears,"猫耳,ねこみみ"` |
+| Tag list | 4 columns: tag name, category, count, aliases | `long_hair,0,1234567.0,"longhair,ロングヘア"` |
+| Translations | 2 columns: tag name, translations | `cat_ears,"猫耳,ねこみみ"` |
 
-- タグ名は `_` 区切りのまま書きます(候補では `_` を空白にして出します)。
-- 件数は整数でも小数表記(`1234.0`)でもかまいません。別名(タグの一覧)と訳は、1 つの欄にカンマ区切りで複数書けます(引用符で囲む)。訳は先頭が代表です。
-- 別名の列が無い 3 列のファイルも、タグの一覧として読みます。
-- カテゴリーの番号は、登録時に選ぶ「カテゴリーの体系」で解釈します。`danbooru` は 0 一般、1 作者、3 作品、4 キャラクター、5 メタです。ほかのサイトの辞書は番号の意味が違うので `other` を選びます(番号のまま扱います)。
-- 先頭の数百行の多数決で種類を決めます。読めない行が 1 割を超えるファイルは登録できません。読めない行は飛ばして取り込みます。同じタグが何度も出てくるときは、最初の行を使います。
+- Write tag names with `_` as the separator (suggestions show `_` as a space).
+- Counts can be integers or decimals (`1234.0`). Aliases (in a tag list) and translations can hold several values in one field, separated by commas (put the field in quotes). The first translation is the main one.
+- A file with 3 columns and no alias column is also read as a tag list.
+- Category numbers are interpreted according to the "Category scheme" you choose when registering. In `danbooru`, 0 is general, 1 is artist, 3 is copyright (the work), 4 is character, and 5 is meta. Dictionaries from other sites use the numbers differently, so choose `other` for them (the numbers are kept as they are).
+- The kind is decided by majority over the first few hundred rows. A file in which more than 10% of the rows cannot be read cannot be registered. Otherwise, unreadable rows are skipped. If the same tag appears more than once, the first row is used.
 
-CSV をまとめた zip も登録できます。zip の中の CSV だけを読み(ほかのファイルは無視)、CSV ごとに辞書を作ります。展開した合計は 100MB まで、CSV は 16 個まで、パスワード付きの zip は読めません。アップロードできるファイルは 100MB までです。
+You can also register a zip of CSV files. GAKEI reads only the CSV files in it (other files are ignored) and creates one dictionary per CSV. The extracted files can total up to 100MB, with up to 16 CSV files, and password-protected zips cannot be read. An uploaded file can be up to 100MB.
 
-## 登録と取り込み
+## Registering and importing
 
-- 管理者設定の「タグ辞書」で、カテゴリーの体系を選んでからファイルを選ぶ(かドロップする)と登録します。一覧で有効/無効の切り替え、体系の変更、削除ができます(どれもその場で反映します)。API は `POST /api/settings/tag-dictionaries`(multipart の `file`、任意で `category_scheme`)です。
-- アップロードしたファイルそのものは保存しません。中身は DB のテーブルに取り込みます(SQLite でも PostgreSQL でも同じ)。
-- 取り込みは登録の後にサーバーの中で行います。数十万行の辞書では十数秒〜数十秒かかります。その間は「取り込み中」と表示し、候補と訳には前から登録していた辞書を使います。取り込み中にサーバーを止めると、次の起動で「失敗」になります。もう一度登録してください。
-- 取り込み中の辞書は削除できません。
+- On the "Tag dictionaries" page of the admin settings, choose the category scheme, then choose a file (or drop it) to register it. In the list, you can enable or disable a dictionary, change its scheme, or delete it (each takes effect immediately). The API is `POST /api/settings/tag-dictionaries` (`file` in multipart, with an optional `category_scheme`).
+- The uploaded file itself is not kept. Its contents are imported into database tables (the same for SQLite and PostgreSQL).
+- The import runs on the server after registration. A dictionary with hundreds of thousands of rows takes from over ten seconds to several tens of seconds. During that time the status is "Importing...", and suggestions and translations use the dictionaries registered earlier. If the server stops during an import, the status becomes "Failed" at the next start. Register the file again.
+- A dictionary cannot be deleted while it is being imported.
 
-## 使われ方
+## How dictionaries are used
 
-- **候補の画面:** タグの前にカテゴリーの色の印(Danbooru: 一般=青、作者=赤、作品=紫、キャラクター=緑、メタ=橙。印にマウスを載せるとカテゴリー名)、後ろに件数(1.2M、45K のように短く)と訳を出します。別名や訳で一致したときは「ねこみみ → cat ears」のように一致した語を見せます。選ぶと英語のタグが入ります。
-- **テキストモードの入力アシスト:** テキストで書いているプロンプト欄(ネガティブなどプロンプトに当たる欄も)で、カーソルの位置の語(カンマや括弧で区切った語)に候補を出します。↑↓ で選び、Enter / Tab で確定、Esc で閉じます。`<lora:` と打つと、SD WebUI の LoRA の一覧から候補を出します(SD WebUI のときだけ)。出すかどうかはユーザー設定の「表示」→「プロンプトのタグ補完」で選びます(既定は SD WebUI と ComfyUI のときだけ)。タグモードの入力欄では、この設定に関わらず候補を出します。
-- **候補:** 有効なタグの一覧の辞書があれば、候補は辞書から出します(WD Tagger の語彙と GAKEI のタグは使いません)。順は、タグ名の前方一致、別名の前方一致、訳の前方一致、訳の部分一致で、同じ段の中は件数の多い順です。最大 20 件。複数の辞書を有効にしていれば合わせて使い、同じタグは件数の多い方を出します。
-- **訳:** 訳の辞書があれば、候補やタグ(タグモードのチップ、画像のタグ)に代表の訳を添えます(表示だけ。タグそのものやプロンプトは変えません)。画面の言語が日本語のときだけで、ユーザー設定の「表示」→「タグの日本語訳を表示」で消せます。複数の訳の辞書があれば、先に登録したものを優先します。
-- **自動タグの訳:** 自動タイトル・タグの「タグの言語」がローカライズのとき、ONNX タガーの英語のタグの訳には辞書の代表の訳を使い、辞書に無いタグだけを LLM・VLM に頼みます。100 文字を超える訳は使いません([auto-tags.md](auto-tags.md))。
+- **Suggestion list:** Each tag has a colored category mark in front (Danbooru: general = blue, artist = red, copyright = purple, character = green, meta = orange; hover over the mark to see the category name), and its count (shortened, like 1.2M or 45K) and translation after it. If the match was on an alias or a translation, the matched word is shown, as in "ねこみみ → cat ears". Choosing it inserts the English tag.
+- **Input assist in text mode:** In prompt fields written as text (including other prompt fields such as the negative prompt), GAKEI suggests tags for the word at the cursor (words are separated by commas or parentheses). Use the up and down arrows to select, Enter / Tab to accept, and Esc to close. Typing `<lora:` suggests from the LoRAs in SD WebUI (only when using SD WebUI). Choose when suggestions appear in the user settings under "Display" > "Tag completion in prompts" (by default, only for SD WebUI and ComfyUI). The tag-mode input always shows suggestions, regardless of this setting.
+- **Suggestions:** If a tag list dictionary is enabled, suggestions come from the dictionary (the WD Tagger vocabulary and GAKEI's own tags are not used). The order is: tag names that start with the text, aliases that start with it, translations that start with it, then translations that contain it. Within each group, higher counts come first. Up to 20 are shown. If several dictionaries are enabled, they are combined, and for a tag that is in more than one, the entry with the higher count is shown.
+- **Translations:** If there is a translation dictionary, the main translation is shown next to suggestions and tags (chips in tag mode, and image tags). This is display only; tags and prompts do not change. It appears only when the display language is Japanese, and you can turn it off in the user settings under "Display" > "Show Japanese translations of tags". If there are several translation dictionaries, the one registered first takes priority.
+- **Translating automatic tags:** When "Tag language" for automatic titles and tags is "Match the language of titles and tags", the main translation in the dictionary is used for the ONNX tagger's English tags, and the LLM or VLM is asked only for tags that are not in the dictionary. Translations longer than 100 characters are not used ([auto-tags.md](auto-tags.md)).
 
-辞書を無効にすると、その辞書は候補にも訳にも使いません。削除すると、取り込んだ中身も消えます。
+A disabled dictionary is used for neither suggestions nor translations. Deleting a dictionary also deletes its imported contents.

@@ -23,19 +23,19 @@ GAKEI でできることを、目的ごとにまとめる。考え方は [README
 |---|---|---|
 | キーワード検索 | プロンプト、タイトル、タグから探す | |
 | ストックとグループ | 生成した画像とアップロードした画像を、自分で決めたグループに分けて置く | |
-| タイトルとタグ | 手で付けるか、モデルに推定させる(自動の推定は**既定は無効**) | [auto-tags.md](auto-tags.md) |
-| 意味で検索・似た画像・重複の候補 | 文章や別の画像から探す。**既定は無効** | [embeddings.md](embeddings.md) |
-| マップ | 似た画像が近くに集まる地図。立体でも平面でも見られる。意味で検索と一緒に有効になる。**既定は無効** | [embeddings.md](embeddings.md) |
+| タイトルとタグ | 手で付けるか、モデルに推定させる(自動の推定は**既定は無効**) | [auto-tags.ja.md](auto-tags.ja.md) |
+| 意味で検索・似た画像・重複の候補 | 文章や別の画像から探す。**既定は無効** | [embeddings.ja.md](embeddings.ja.md) |
+| マップ | 似た画像が近くに集まる地図。立体でも平面でも見られる。意味で検索と一緒に有効になる。**既定は無効** | [embeddings.ja.md](embeddings.ja.md) |
 | グループの提案 | 似た画像の集まりから、グループの案を出す。受け入れるまで何も保存しない。意味で検索を有効にすると使える | |
-| レーティング | 画像を段階に分け、選んだ段階をぼかす。**既定は無効** | [content-rating.md](content-rating.md) |
+| レーティング | 画像を段階に分け、選んだ段階をぼかす。**既定は無効** | [content-rating.ja.md](content-rating.ja.md) |
 
 ## 渡す
 
 | 機能 | 内容 | 手順 |
 |---|---|---|
-| 系列の書き出しと取り込み | 原本と記録を ZIP にまとめる。別の GAKEI に取り込んで続きを作れる。取り込んだ記録には「未検証」と分かる印が付く | [lineage-export.md](lineage-export.md) |
-| 納品用の ZIP | GAKEI を使わない相手のために、ブラウザで開けるページを加える | [lineage-export.md](lineage-export.md) |
-| 共有リンク | 画像1枚または系列を、プロンプトとパラメーターごと、ログイン不要で見せる。**既定は無効** | [sharing.md](sharing.md) |
+| 系列の書き出しと取り込み | 原本と記録を ZIP にまとめる。別の GAKEI に取り込んで続きを作れる。取り込んだ記録には「未検証」と分かる印が付く | [lineage-export.ja.md](lineage-export.ja.md) |
+| 納品用の ZIP | GAKEI を使わない相手のために、ブラウザで開けるページを加える | [lineage-export.ja.md](lineage-export.ja.md) |
+| 共有リンク | 画像1枚または系列を、プロンプトとパラメーターごと、ログイン不要で見せる。**既定は無効** | [sharing.ja.md](sharing.ja.md) |
 | PNG への系列の埋め込み | 原寸でダウンロードした PNG に系列の情報が入る。同じ GAKEI にアップロードし直すと、元の画像として扱う。ほかの形式は原本のままダウンロードする | |
 
 ## 作る
@@ -45,31 +45,31 @@ GAKEI でできることを、目的ごとにまとめる。考え方は [README
 | 生成と編集 | モデル、サイズ、画質、形式、背景、枚数を選ぶ。実行前に料金の目安が出る | |
 | 入力画像 | 過去の結果、ファイル、クリップボードから、最大16枚 | |
 | マスクとスケッチ | 変えたい範囲を塗る。描いたスケッチを入力にする | |
-| 入力画像の配置 | 複数の画像を1枚のキャンバスに並べて、1枚の入力にする | [composite-input.md](composite-input.md) |
-| 領域の指示 | 四角を描き、四角ごとに指示を書く。四角はモデルへの目安で、厳密な範囲ではない。候補を VLM に検出させることもできる(検出は**既定は無効**) | [regions.md](regions.md) |
+| 入力画像の配置 | 複数の画像を1枚のキャンバスに並べて、1枚の入力にする | [composite-input.ja.md](composite-input.ja.md) |
+| 領域の指示 | 四角を描き、四角ごとに指示を書く。四角はモデルへの目安で、厳密な範囲ではない。候補を VLM に検出させることもできる(検出は**既定は無効**) | [regions.ja.md](regions.ja.md) |
 | プロンプトセット | プロンプトに名前を付けて保存し、`@` で呼び出す | |
 | パラメーターセット | モデル、パラメーター、プロンプトをまとめて保存し、フォームに読み込む | |
-| タグ辞書 | 用意した辞書から、プロンプトのタグを補完し、訳を添える | [tag-dictionary.md](tag-dictionary.md) |
-| アシスタント | サイドバーのチャットで、プロンプトを書かせたり生成を任せたりする。**既定は無効** | [assistant.md](assistant.md) |
+| タグ辞書 | 用意した辞書から、プロンプトのタグを補完し、訳を添える | [tag-dictionary.ja.md](tag-dictionary.ja.md) |
+| アシスタント | サイドバーのチャットで、プロンプトを書かせたり生成を任せたりする。**既定は無効** | [assistant.ja.md](assistant.ja.md) |
 
 ## つなぐ
 
 | 機能 | 内容 | 手順 |
 |---|---|---|
-| OpenAI と互換のプロキシ | OpenAI の画像 API を使う。接続先(Base URL)を LiteLLM などのプロキシに変えられる。プロキシ側に同じモデル名が必要。画面の料金は OpenAI の価格 | [configuration.md](configuration.md) |
+| OpenAI と互換のプロキシ | OpenAI の画像 API を使う。接続先(Base URL)を LiteLLM などのプロキシに変えられる。プロキシ側に同じモデル名が必要。画面の料金は OpenAI の価格 | [configuration.ja.md](configuration.ja.md) |
 | ComfyUI(プレビュー) | 「Export (API)」で書き出したワークフローを、手元の ComfyUI で動かす。値を差し込むだけで、グラフは変えない。**既定は無効** | |
-| Stable Diffusion WebUI(プレビュー) | AUTOMATIC1111 や Forge などのチェックポイントで、生成と編集(入力画像1枚、マスク可)をする | [sdwebui.md](sdwebui.md) |
-| MCP サーバー | Claude Code などの AI エージェントから、生成やストックの検索をする。**既定は無効** | [mcp.md](mcp.md) |
-| Mod とフック | 外部の AI へ送る前、取り込みの後、実行の後に、Webhook や Python のコードを呼ぶ。送信を止める、判定を記録する、別の場所に保存する、といったことができる。**既定は無効** | [mods.md](mods.md) |
+| Stable Diffusion WebUI(プレビュー) | AUTOMATIC1111 や Forge などのチェックポイントで、生成と編集(入力画像1枚、マスク可)をする | [sdwebui.ja.md](sdwebui.ja.md) |
+| MCP サーバー | Claude Code などの AI エージェントから、生成やストックの検索をする。**既定は無効** | [mcp.ja.md](mcp.ja.md) |
+| Mod とフック | 外部の AI へ送る前、取り込みの後、実行の後に、Webhook や Python のコードを呼ぶ。送信を止める、判定を記録する、別の場所に保存する、といったことができる。**既定は無効** | [mods.ja.md](mods.ja.md) |
 
 ## チームで使う
 
 | 機能 | 内容 | 手順 |
 |---|---|---|
-| ログイン(OIDC) | Google や Keycloak など。見えるのは本人の画像だけ。**既定は無効** | [auth.md](auth.md) |
-| IP 素材(ベータ) | 預かった版権の素材を、許可した人と用途に限って使えるようにし、使った記録を権利者への報告に使う。ログインが必要。**既定は無効** | [ip-materials.md](ip-materials.md) |
-| PostgreSQL | メタデータの保存先を SQLite から変える | [postgresql.md](postgresql.md) |
-| Azure Blob Storage / S3 | 画像の保存先をローカルのディレクトリから変える | [object-storage.md](object-storage.md) |
+| ログイン(OIDC) | Google や Keycloak など。見えるのは本人の画像だけ。**既定は無効** | [auth.ja.md](auth.ja.md) |
+| IP 素材(ベータ) | 預かった版権の素材を、許可した人と用途に限って使えるようにし、使った記録を権利者への報告に使う。ログインが必要。**既定は無効** | [ip-materials.ja.md](ip-materials.ja.md) |
+| PostgreSQL | メタデータの保存先を SQLite から変える | [postgresql.ja.md](postgresql.ja.md) |
+| Azure Blob Storage / S3 | 画像の保存先をローカルのディレクトリから変える | [object-storage.ja.md](object-storage.ja.md) |
 
 画面は日本語と英語に対応する。既定はブラウザの言語に従い、設定で切り替えられる。
 

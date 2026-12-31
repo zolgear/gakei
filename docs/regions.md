@@ -1,230 +1,232 @@
-# 領域の指示
+# Region instructions
 
-入力画像の1枚目(主たる入力)の上に四角を描き、四角ごとに名前や「何をするか」を付けて Edit に渡します(ADR-0053)。入力画像の無い生成でも、出力の大きさの白紙の上に四角を描けます。OpenAI では白紙の配置図にして Edit で送り([入力画像の無い生成](#入力画像の無い生成openai))、ComfyUI ではワークフローに差し込みます([ComfyUI](#comfyui))。「この四角の中を赤い帽子にする」「ここに看板を足して OPEN と描く」「この皿を右下へ動かす」のように、場所ごとに別々の指示を付けられます。
+English | [日本語](regions.ja.md)
 
-四角は場所と大きさの目安です。マスクのような厳密な範囲ではありません。形を細かく決めたいときは、マスクやスケッチを使います。
+Draw boxes on the first input image (the primary input), give each box a name or say what to do there, and pass them to Edit (ADR-0053). When you generate without input images, you can draw boxes on a blank canvas of the output size instead. For OpenAI, GAKEI turns them into a layout sketch on a blank canvas and sends it through Edit ([Generating without input images](#generating-without-input-images-openai)). For ComfyUI, it inserts them into the workflow ([ComfyUI](#comfyui)). You can give a separate instruction for each place, such as "make the inside of this box a red hat", "add a sign here that says OPEN", or "move this plate to the lower right".
 
-## 開く
+A box is a guide to place and size. It is not an exact boundary like a mask. To define a shape precisely, use a mask or a sketch.
 
-生成のフォームで入力画像を1枚以上入れると、1枚目のチップ(サイドバーの配置ではタイル)に「領域」のボタンが出ます。押すと編集画面が開きます。
+## Open the editor
 
-- 四角を受けるモデルでだけ出ます。OpenAI(と、確認用の `FAKE_PROVIDER=1`)と、四角の差し込み先を持つ ComfyUI のワークフロー([ComfyUI](#comfyui))です。SD WebUI では出ません。
-- 入力画像が無いとき(OpenAI と、四角の差し込み先を持つ ComfyUI のワークフロー)は、入力画像の欄の「スケッチ」の横に「領域」が出ます。押すと白紙の上に描けます。
-- 四角を付けると、1枚目に「領域 3」のように数が出ます。押すと続きを編集でき、横の「×」で外せます。
+When you add one or more input images to the generation form, a "Regions" button appears on the chip of the first image (on its tile in the sidebar layout). Press it to open the editor.
 
-### 土台を選ぶ
+- It appears only for models that accept boxes: OpenAI (and `FAKE_PROVIDER=1` for testing), and ComfyUI workflows that have a place to insert boxes ([ComfyUI](#comfyui)). It does not appear for SD WebUI.
+- When there is no input image (OpenAI, and ComfyUI workflows that have a place to insert boxes), "Regions" appears next to "Sketch" in the input image area. Press it to draw on a blank canvas.
+- Once you add boxes, the first image shows their count, such as "Regions 3". Press it to continue editing, or press the "×" next to it to remove them.
 
-入力画像があるときは、編集画面の上の「1枚目の画像 / 白紙」で、四角を描く土台を選べます。
+### Choose the base
 
-- **1枚目の画像:** 1枚目の上に描きます(既定)。1枚目のどこを変えるかを指示するとき。
-- **白紙:** 出力の大きさの白紙に描きます。入力画像は参考に使い、構図だけを四角で指示するとき。四角は1枚目に重ならず、入力の行には白紙の配置図のプレビューが出ます(1枚目に「領域 3」は出ません)。選べる種類は「変える」「足す」だけです。
+When there are input images, you can choose the base to draw boxes on with "First image / Blank" at the top of the editor.
 
-切り替えても四角は位置を割合のまま移ります。白紙で選べない種類(そのまま残す・消す・動かす)の四角があるときは、切り替えずにそのことを出します。入力画像を足しても外しても土台は変わりません(1枚目の上の四角だけは、1枚目を外して白紙になると白紙に移ります)。
+- **First image:** Draw on top of the first image (default). Use this to say which parts of the first image to change.
+- **Blank:** Draw on a blank canvas of the output size. Use this when the input images are only references and the boxes alone define the composition. The boxes are not overlaid on the first image, and the input row shows a preview of the blank layout sketch ("Regions 3" does not appear on the first image). The only kinds you can choose are "Change" and "Add".
 
-例: キャラクターの画像を入力に入れ、領域を白紙にして、左下に四角を描きます。四角の参照画像にそのキャラクターの画像(入力にある画像)を選び、指示に「この人物が座っている」と書きます。右上にもう1つ四角を描いて「窓」とします。送ると、白紙の配置図がキャラクターの画像の後ろに足され、「2枚目は配置図。ほかの画像は参考に使う」「四角 1 は1枚目の画像を参考にする」という文がプロンプトの後ろに付きます。
+When you switch, the boxes move to the other base at the same relative positions. If there are boxes of a kind that cannot be used on a blank canvas (Keep as is, Remove, Move), GAKEI does not switch and tells you so. Adding or removing input images does not change the base (except that boxes on the first image move to a blank canvas if you remove the first image and no image is left).
 
-## プロンプトを書きながら見る
+Example: Add an image of a character as input, set the base to "Blank", and draw a box at the lower left. As the box's reference image, choose the character image (the one in the inputs), and write "this person is sitting" as the instruction. Draw another box at the upper right and call it "window". When you send it, the blank layout sketch is added after the character image, and text is added after the prompt saying "image 2 is a layout sketch; use the other images as references" and "for Box 1, use image 1 as a reference".
 
-1枚目に四角か検出の候補があると、プロンプトの欄のすぐ上に「領域と検出の候補」が出ます。1枚目の画像に、四角(番号と色)と検出の候補(点線と名前)を重ねた小さなプレビューと、名前のチップを並べます。
+## See the regions while you write the prompt
 
-- チップを押すと、その文字をプロンプトのカーソル位置に入れます(直前が空白でなければ、半角の空白を挟みます)。カーソルの位置が分からなければ末尾に入れます。タグの入力のときは、末尾にタグとして足します。
-- 「四角 1」などのチップは、四角の番号を書くときに使います。送る文でも同じ呼び方(「四角 1」)で四角を指します。名前のある四角は、「四角 1 左のカバン」のように名前も添えて出します。
-- 検出の候補(点線)のチップは、枠が点線で、文字が淡く出ます。**点線の候補は送られません。** 候補のチップを押すと、名前をプロンプトに入れるのと一緒に、その候補を名前の付いた四角(種類は「変える」、指示なし)にします。押した後は「四角 n 名前」のチップに変わり、押し直しても四角は増えません。チップを押すか、「領域」の画面で四角にしたものだけが、四角を描いた画像と文として送られます。
-- チップにマウスを重ねる(スマートフォンでは触れる)と、対応する四角や候補を強調します。
-- プレビューを押すと大きく見られます。
-- 見出しを押すと畳めます。1枚目のチップ・タイルの目のボタンでも出し入れできます。開いているかはブラウザごとに覚えます。
-- 出す検出は、「領域」の画面で選んだ検出です(選んでいなければ、いちばん新しい検出)。
+When the first image has boxes or detected candidates, "Regions and detected candidates" appears right above the prompt field. It shows a small preview of the first image with the boxes (numbers and colors) and detected candidates (dashed lines and names) on top, along with chips for the names.
 
-## 四角を描く
+- Press a chip to insert its text at the cursor position in the prompt (with a space before it if the preceding character is not a space). If the cursor position is unknown, the text goes at the end. In tag input, it is added as a tag at the end.
+- Use chips such as "Box 1" to write a box number. The text that is sent refers to boxes the same way ("Box 1"). For a box with a name, the chip includes the name, as in "Box 1 bag on the left".
+- Chips for detected candidates (dashed) have a dashed border and faint text. **Dashed candidates are not sent.** Pressing a candidate chip inserts its name into the prompt and also turns the candidate into a named box (kind "Change", no instruction). After that, the chip changes to "Box n name", and pressing it again does not add another box. Only candidates you turn into boxes, by pressing a chip or in the "Regions" screen, are sent as the image with boxes and the text.
+- Hover over a chip (or touch it on a phone) to highlight the matching box or candidate.
+- Press the preview to view it larger.
+- Press the heading to collapse the section. The eye button on the chip or tile of the first image also shows and hides it. Each browser remembers whether it is open.
+- The detection shown is the one selected in the "Regions" screen (the newest one if none is selected).
 
-| 操作 | やり方 |
+## Draw boxes
+
+| Action | How |
 |---|---|
-| 描く | 画像の上の何も無い所をドラッグ(選んでいない四角の内側でも描ける) |
-| 選ぶ | 四角の枠か番号を押す。下(広い画面では右)の札からも選べる |
-| 動かす | 選んだ四角の内側をドラッグ。矢印キーでも少しずつ動かせる(Shift で大きく) |
-| 大きさを変える | 選んだ四角の角と辺のハンドルをドラッグ |
-| 外す | 札のごみ箱、ツールバーのごみ箱、または Delete キー |
-| 番号を入れ替える | 札の上下の矢印 |
-| 元に戻す・やり直す | ボタン、または Ctrl+Z / Shift+Ctrl+Z(Mac は Cmd) |
-| 拡大 | ツールバーの拡大・縮小・全体を表示。拡大したときは「画面を動かす」に切り替えるとドラッグで表示を動かせる |
+| Draw | Drag on an empty part of the image (you can also draw inside a box that is not selected) |
+| Select | Press the border or number of a box. You can also select it from the cards below (on the right on wide screens) |
+| Move | Drag inside the selected box. The arrow keys also move it a little at a time (hold Shift for larger steps) |
+| Resize | Drag the handles on the corners and sides of the selected box |
+| Remove | The trash icon on the card, the trash icon on the toolbar, or the Delete key |
+| Change the number | The up and down arrows on the card |
+| Undo and redo | The buttons, or Ctrl+Z / Shift+Ctrl+Z (Cmd on a Mac) |
+| Zoom | Zoom in, zoom out, and fit to view on the toolbar. When zoomed in, switch to "Pan" to move the view by dragging |
 
-四角は最大 16 個です。四角は画像に対する割合で持つので、拡大しても位置はずれません。タッチの画面でも、指で描いて動かせます。
+You can have up to 16 boxes. Boxes are stored as fractions of the image, so they do not shift when you zoom. On a touch screen, you can draw and move them with your finger.
 
-四角には番号と色が付きます。色は番号の順に赤・青・緑・黄・マゼンタ・水色・オレンジ・紫で、9 個目からは繰り返します。送る画像に描く色と同じです。
+Each box has a number and a color. The colors go in number order: red, blue, green, yellow, magenta, cyan, orange, and purple, repeating from the 9th box. They are the same colors that are drawn on the image that is sent.
 
-## 札
+## Cards
 
-四角ごとに札が出ます。
+Each box has a card.
 
-- **名前(任意):** その四角が何か(「右手の白いカフス」など)。検出の候補から作った四角には、候補の名前が入ります(直せます)。画像の上の四角の横にも出ます。
-- **種類:** 変える(既定。白紙では足すが既定)/足す/そのまま残す/消す/動かす。
-- **指示(任意):** その四角で何をするか。
-- **描く文字:** 看板などに描かせる文字。指示とは分けて、そのまま渡します。
-- **参照画像:** その四角に使う画像。入力の画像かストックから選びます。入力に無い画像を選ぶと、送るときに入力の後ろに足します。
+- **Name (optional):** What the box contains (such as "the white cuff on the right hand"). A box made from a detected candidate gets the candidate's name (you can edit it). The name also appears next to the box on the image.
+- **Kind:** Change (default; on a blank canvas, Add is the default) / Add / Keep as is / Remove / Move.
+- **Instruction (optional):** What to do in that box.
+- **Text to draw:** Text to be drawn, such as on a sign. It is passed exactly as written, separately from the instruction.
+- **Reference image:** An image to use for that box. Choose it from the input images or the stock. If you choose an image that is not among the inputs, it is added after them when you send.
 
-四角の定義(位置と名前)と指示は分けて扱います。指示は無くても保存して送れます。
+The definition of a box (position and name) and its instruction are treated separately. You can save and send a box without an instruction.
 
-- 指示・描く文字・参照画像のどれも無い「変える」「足す」の四角は、**目印**になります。送る文では、場所と名前だけを示します(「四角 1(赤、右手の白いカフス): 横 10〜30%、縦 20〜40% の範囲。」)。全体のプロンプトから「四角 1 のカフスを金色にする」「白いカフスを外す」のように、番号か名前で指して使います。
-- 「そのまま残す」「消す」「動かす」は、指示が無くても種類のとおりに伝えます。
-- 保存できないのは、四角の位置が正しくないとき、「動かす」の元の位置が無いとき、文字数の上限(名前 100 文字、指示 2000 文字、描く文字 200 文字)を超えたときだけです。
+- A "Change" or "Add" box with no instruction, no text to draw, and no reference image becomes a **marker**. The text that is sent gives only its place and name ("Box 1 (red, the white cuff on the right hand): The area at x 10–30%, y 20–40% of the image."). Refer to it from the main prompt by number or name, as in "make the cuff in Box 1 gold" or "remove the white cuff".
+- "Keep as is", "Remove", and "Move" are sent according to their kind even without an instruction.
+- Saving is blocked only when a box has an invalid position, when a "Move" box has no original position, or when text exceeds its limit (name 100 characters, instruction 2000 characters, text to draw 200 characters).
 
-指示の欄の下には、出している検出の名前のチップが並びます。押すと、指示の欄のカーソル位置に入れます。
+Below the instruction field are chips with the names from the detection being shown. Press one to insert it at the cursor position in the instruction field.
 
-画像の上の名前は、近い四角どうしで重なるときは上下にずらして出します。
+When names on the image would overlap because boxes are close together, they are shifted up or down.
 
-### 動かす
+### Move
 
-種類を「動かす」にすると、今の四角が元の位置(点線)になり、横に移す先の四角(実線)ができます。矢印が元の位置から移す先を指します。どちらの四角も動かしたり大きさを変えたりできます。
+When you set the kind to "Move", the current box becomes the original position (dashed), and a target box (solid) appears beside it. An arrow points from the original position to the target. You can move and resize both boxes.
 
-## 検出
+## Detection
 
-管理者が「領域の検出」を有効にしていると、編集画面に「検出」が出ます。VLM が画像の中の物を探し、四角の候補を点線で出します。候補を押すと四角になり、札ができます(名前には候補の名前が入ります。指示は空のままでも送れます)。
+If an administrator has enabled "Region detection", "Detect" appears in the editor. A VLM looks for objects in the image and shows candidate boxes with dashed lines. Press a candidate to turn it into a box with a card (the name is filled in with the candidate's name; you can send it with the instruction left empty).
 
-- 「探す物」に言葉を入れると、それに当てはまる物を探します(「カップ」「左の人の服」など)。空なら主な物を一通り(20 個まで)挙げます。
-- 1 回に 10 秒以上かかることがあります。待っている間は「取り消す」で止められます。
-- 検出の結果は画像ごとに履歴として残ります。編集画面を開くと、いちばん新しい検出の候補が出ます。「検出の履歴」で前の検出に切り替えたり、履歴から消したりできます(消せるのは検出した人と管理者)。「候補を隠す」を選ぶと候補を出しません。検出が無効になっても、履歴は見られます。
-- 縦に長い物(鉢植え、風船の紐など)は、下の端が短く出ることがあります。四角を直してから使ってください。
-- 物の多い絵では、細かすぎる候補も混じります。使う物だけを選んでください。
+- Enter words in "What to find" to look for objects that match them (such as "cup" or "the clothes of the person on the left"). If it is empty, the main objects are listed (up to 20).
+- One detection can take more than 10 seconds. While waiting, you can stop it with "Cancel".
+- Results are kept as a history for each image. When you open the editor, the candidates from the newest detection appear. Use "Detection history" to switch to an earlier detection or delete one from the history (only the person who ran it and administrators can delete it). Choose "Hide candidates" to show none. You can still see the history after detection is disabled.
+- For tall objects (a potted plant, the string of a balloon, and so on), the bottom edge can come out too short. Adjust the box before you use it.
+- In a picture with many objects, some candidates are too fine-grained. Pick only the ones you need.
 
-検出しなくても、四角は手で描けます。
+You can always draw boxes by hand without running a detection.
 
-### 管理者の設定
+### Admin settings
 
-管理者設定の「領域の検出」で設定します。
+Set this up in "Region detection" in the admin settings.
 
-- **有効にする:** 既定は無効です。
-- **接続先とモデル名:** 「LLM の接続先」から、画像を読める接続先を選びます。既定は「既定の送り先」で、「LLM の接続先」のページで決めた組を、検出する画像が外部の画像かローカルの画像かで使い分けます(何も決めなければ OpenAI の `gpt-6-luna`。ADR-0063)。手元の VLM のサーバーも使えます([手元の VLM](#手元の-vlm))。
-  - 接続先が構造化出力(JSON のスキーマ)に対応するなら、スキーマを付けて送ります。対応しないなら、スキーマを付けずに答えの形を指示で示し、応答を緩く読みます(```json の囲み、前後の文、キー名の揺れなどを受けます)。
-  - GAKEI は、接続先の「構造化出力」が「自動」のときは、OpenAI の公式の接続先だけを対応とみなします。OpenAI 互換のプロキシ経由で OpenAI のモデルにつなぐときなどは、「LLM の接続先」でその接続先(組み込みの「OpenAI の設定」も含む)を編集し、「構造化出力」を「対応する」にしてください。
-  - 応答が答えの形(四角の一覧)でないときは、「見つからない」ではなく検出の失敗として出ます。
-  - 使えないときは、この画面に理由(接続先が無い、キーが無い)が出ます。
-- **1 時間の上限:** 利用者ごとに、直近 1 時間に検出できる数です。
+- **Enable region detection:** Disabled by default.
+- **Connection and model name:** Choose a connection from "LLM connections" that can read images. The default is "Default target", which uses the connections and models set on the "LLM connections" page: one for external images and one for local images (if nothing is set there, `gpt-6-luna` on OpenAI; ADR-0063). You can also use your own VLM server ([Your own VLM](#your-own-vlm)).
+  - If the connection supports structured outputs (a JSON schema), the schema is sent with the request. If not, the request has no schema: the instructions describe the shape of the answer, and the response is read leniently (it accepts ```json fences, text before and after, variations in key names, and so on).
+  - When "Structured outputs" on a connection is "Auto", GAKEI treats only OpenAI's official endpoint as supporting them. If you reach OpenAI models through an OpenAI-compatible proxy, for example, edit that connection in "LLM connections" (including the built-in "OpenAI settings") and set "Structured outputs" to "Supported".
+  - If the response does not have the shape of an answer (a list of boxes), it is reported as a failed detection, not as "nothing found".
+  - When detection cannot be used, this page shows the reason (no connection, or no key).
+- **Detections (per hour):** The number of detections each user can run in the last hour.
 
-検出では、画像(長辺を縮めたもの)と指示を接続先へ送り、そのたびに費用がかかります。送る前に Mod の `ai.before_send`(用途 `region_detection`)を呼びます([docs/mods.md](mods.md))。
+Detection sends the image (with its long side shrunk) and the instructions to the connection, and each one costs money. Before sending, GAKEI calls the Mod event `ai.before_send` (purpose `region_detection`) ([docs/mods.md](mods.md)).
 
-### 手元の VLM
+### Your own VLM
 
-OpenAI 互換の API を持つ手元の VLM のサーバー(四角を答えられるモデル。Qwen-VL など)で検出できます。
+You can run detection on your own VLM server with an OpenAI-compatible API (a model that can answer with boxes, such as Qwen-VL).
 
-1. 「LLM の接続先」で、そのサーバーの Base URL を登録します。API の形は **Chat Completions** を選びます(サーバーによっては、Responses の口がスキーマを黙って無視します)。
-2. サーバーが構造化出力に対応するなら、その接続先の「構造化出力」を「対応する」にします。対応しなくても使えます。
-3. 「領域の検出」で、その接続先とモデル名を選びます。
+1. Register the server's Base URL in "LLM connections". For the API style, choose **Chat Completions** (on some servers, the Responses endpoint silently ignores the schema).
+2. If the server supports structured outputs, set "Structured outputs" on that connection to "Supported". Detection works even if it does not.
+3. In "Region detection", choose that connection and the model name.
 
-- 座標は 0〜1000 で、x が先の `[x0, y0, x1, y1]` で答えさせます。
-- 出力の長さに上限を付けています。同じ候補を繰り返して上限で切れたときは、読めた分だけを使います。
-- Qwen-VL を llama.cpp のサーバーで動かすときは、起動の引数に `--image-min-tokens 1024` を付けてください。画像のトークンが少ないと、小さい画像で位置が大きくずれます。
+- The model is asked for coordinates from 0 to 1000 as `[x0, y0, x1, y1]`, with x first.
+- The output length is capped. If the model repeats the same candidates and is cut off at the cap, only the part that could be read is used.
+- When you run Qwen-VL on a llama.cpp server, add `--image-min-tokens 1024` to the startup arguments. With too few image tokens, positions are far off on small images.
 
-## 何を送るか(OpenAI)
+## What is sent (OpenAI)
 
-OpenAI の画像の API には四角を受ける項目がないため、「画像と文」で伝えます。
+OpenAI's image API has no field for boxes, so GAKEI conveys them with "an image and text".
 
-GPT Image 2.5 と 2.6 の編集では、四角を描いた画像を入力に足す代わりに、透過の印(マークアップ)として1枚目の入力に重ねて送ります(下の[印で送る](#印で送るgpt-image-25--26))。2.5・2.6 でもマスクを使うときと、白紙の土台のとき、1枚目にスケッチの線を描いたときは、ここに書いた「画像と文」で送ります(API は印とマスクを同時に受けず、印は1つしか送れないため)。
+For edits with GPT Image 2.5 and 2.6, instead of adding an image with boxes to the inputs, GAKEI sends a transparent overlay (markup) on the first input (see [Sending as markup](#sending-as-markup-gpt-image-25--26) below). Even with 2.5 and 2.6, the "image and text" method described here is used when you use a mask, when the base is blank, or when you drew sketch lines on the first image (the API does not accept markup and a mask together, and only one markup can be sent).
 
-1. 1枚目の入力に、番号と色の付いた四角だけを重ねた画像を、サーバーが作ります(種類 `regions` の画像)。「動かす」は元の位置を点線、移す先を実線で描き、矢印でつなぎます。
-2. この画像を、入力の後ろに足します。参照画像のうち入力に無いものは、その後ろに番号の順で足します。
-3. プロンプトの後ろに、四角ごとの文を足します。画面の言語に合わせます。前置きで、プロンプトの中の「四角 1」のような番号や名前が、どの四角の場所を指すかを伝えます。
-   - 指示のある四角: 「四角 2(青、帽子): 四角の中(横 50〜90%、縦 50〜90% の範囲)を変える。 指示: 赤くする」
-   - 目印(指示の無い「変える」「足す」): 「四角 1(赤、右手の白いカフス): 横 10〜30%、縦 20〜40% の範囲。」
-   - 名前が無ければ「四角 1(赤): …」です。
+1. The server makes an image of the first input with only the numbered, colored boxes on top (an image of kind `regions`). "Move" is drawn as a dashed line at the original position and a solid line at the target, joined by an arrow.
+2. This image is added after the inputs. Reference images that are not among the inputs are added after it, in number order.
+3. Text for each box is added after the prompt, in the language of the UI. An introduction explains that a number such as "Box 1" or a name in the prompt refers to the area of that box.
+   - A box with an instruction: "Box 2 (blue, hat): Change the area in the box (x 50–90%, y 50–90% of the image). Instruction: make it red"
+   - A marker ("Change" or "Add" without an instruction): "Box 1 (red, the white cuff on the right hand): The area at x 10–30%, y 20–40% of the image."
+   - Without a name: "Box 1 (red): …".
 
-四角を描いた画像には番号だけを描き、名前は描きません(名前は文で番号と並べて伝えます)。
+Only numbers are drawn on the image with boxes, not names (names are given in the text next to the numbers).
 
-- 足す画像も、入力画像の枚数の上限(16 枚)に数えます。超えるときは送信できず、理由が出ます。
-- 何を送ったかは Run に残ります。Run の詳細では、プロンプトに自分で書いた文を出し、その下の「足した文(領域の指示)」を開くと足した文が見られます。「領域の指示」には、送った四角の画像と、四角の一覧(名前・種類・指示)が出ます。入力にも四角を描いた画像が「領域」の印付きで出ます。履歴のカードには「領域 3」のように送った四角の数が出ます。
-- 「同じ設定で新規作成」では、四角(名前も)を戻し、足した画像と文を除いて、自分で書いたプロンプトと入力に戻します。パラメーターセットには四角を入れません(四角は画像ごとのもの)。
-- 四角を描いた画像は、既定ではストックに出しません(表示の設定の「スケッチ・マスク・配置・領域をストックに出す」で出せます)。系列グラフと Run の詳細からは開けます。
+- Added images count toward the limit on input images (16). If the limit is exceeded, you cannot send, and the reason is shown.
+- What was sent is kept with the run. The run details show the prompt you wrote yourself; open "Added text (region instructions)" below it to see the added text. "Region instructions" shows the image with boxes that was sent and the list of boxes (name, kind, instruction). The image with boxes also appears among the inputs, tagged "Regions". The history card shows the number of boxes sent, such as "Regions 3".
+- "Re-run with same settings" restores the boxes (including names), removes the added image and text, and brings back the prompt you wrote and your inputs. Parameter sets do not include boxes (boxes belong to a particular image).
+- By default, images with boxes do not appear in the stock (you can show them with "Show sketches, masks, arrangements, and regions in Stock" in the display settings). You can open them from the lineage graph and the run details.
 
-### 入力画像の無い生成(OpenAI)
+### Generating without input images (OpenAI)
 
-OpenAI の生成の API は画像を受けないため、入力画像の無い Run の四角は、配置図にして Edit で送ります。
+OpenAI's generation API does not accept images, so for a run without input images, the boxes are turned into a layout sketch and sent through Edit.
 
-- 白紙の大きさは出力サイズの設定の幅×高さです(`auto` のときは 1024×1024)。四角の座標は出力の大きさに対する割合です。
-- サーバーが、その大きさの白紙に四角と番号だけを描いた配置図(種類 `regions` の画像)を作り、唯一の入力(1枚目)にします。参照画像は、その後ろに番号の順で足します。
-- 足す文は入力画像のある Run と分けます。前置きで「1枚目は白紙に四角を描いた配置図で、そのとおりに物を置いて新しい画像を描く」と伝え、結びで「白地・四角・番号は描かず、画面全体を絵で埋める」と伝えます。「変える」の四角は「四角の中に描く」という文になります。
-- 選べる種類は「変える」「足す」だけです(白紙には残す物・消す物・動かす物がありません)。
-- Run は Edit(`operation = edit`)として記録します。パラメーターは生成のフォームの値をそのまま送ります。表現の制限(`moderation`)は生成だけの項目なので送りません。そのため管理者設定の値は効かず、OpenAI の既定の判定になります(普通の生成より断られやすいことがあります)。
-- 「同じ設定で新規作成」では、配置図と参照画像を入力に戻さず、入力画像の無いフォームに四角とプロンプト(足した文を除く)を戻します。
+- The blank canvas has the width × height of the output size setting (1024×1024 for `auto`). Box coordinates are fractions of the output size.
+- The server makes a layout sketch (an image of kind `regions`) with only the boxes and numbers on a blank canvas of that size, and uses it as the only input (image 1). Reference images are added after it in number order.
+- The added text differs from that of runs with input images. The introduction says "image 1 is a layout sketch with boxes on a blank canvas; create a new image that places the objects as shown", and the closing says "do not draw the blank background, boxes, or numbers; fill the whole frame with the scene". For a "Change" box, the text becomes "Draw in the box".
+- The only kinds you can choose are "Change" and "Add" (a blank canvas has nothing to keep, remove, or move).
+- The run is recorded as an Edit (`operation = edit`). Parameters are sent as set in the generation form. "Content moderation" (`moderation`) exists only for generation, so it is not sent. The value in the admin settings therefore has no effect, and OpenAI's default moderation applies (requests may be refused more often than in ordinary generation).
+- "Re-run with same settings" does not put the layout sketch or reference images back into the inputs. It restores the boxes and the prompt (without the added text) to a form with no input images.
 
-### 入力画像があって白紙の土台(OpenAI)
+### Blank base with input images (OpenAI)
 
-[土台を選ぶ](#土台を選ぶ)で白紙を選んだときです。
+This applies when you choose Blank in [Choose the base](#choose-the-base).
 
-- 配置図の大きさと描き方は入力画像の無い生成と同じです(出力サイズの幅×高さ、`auto` のときは 1024×1024)。
-- 配置図は、利用者の入力の後ろ、参照画像の前に足します。主たる入力(1枚目)は利用者の1枚目のままです。配置図も入力の枚数の上限に数えます。
-- 足す文は白紙用で、「N枚目の画像は配置図。配置図のとおりに物を置いて新しい画像を描く。ほかの画像は参考に使う」と伝えます。四角の参照画像に入力の画像を選べば、その画像の番号で指します。
-- 「同じ設定で新規作成」では、配置図と足した参照画像を外し、利用者の入力は残して、白紙の土台に四角を戻します。
+- The size and drawing style of the layout sketch are the same as when generating without input images (the width × height of the output size, or 1024×1024 for `auto`).
+- The layout sketch is added after your inputs and before the reference images. The primary input (image 1) is still your first image. The layout sketch also counts toward the limit on input images.
+- The added text is the version for a blank canvas. It says "image N is a layout sketch. Create a new image that places the objects as in the layout sketch. Use the other images as references". If you choose one of the inputs as a box's reference image, the text refers to it by its image number.
+- "Re-run with same settings" removes the layout sketch and the added reference images, keeps your inputs, and restores the boxes on a blank base.
 
-### 印で送る(GPT Image 2.5 / 2.6)
+### Sending as markup (GPT Image 2.5 / 2.6)
 
-- 四角・番号・矢印を、1枚目の入力と同じ大きさの透過の PNG に描きます(種類 `regions` の画像)。描き方は「画像と文」の四角を描いた画像と同じです。
-- この印は API の `markup` の項目で送ります。入力の画像の列には入らないので、入力画像の枚数の上限に数えません。参照画像のうち入力に無いものは、これまでどおり入力の後ろに足し、枚数に数えます。
-- 足す文の前置きは「1枚目の画像に、番号付きの色の四角の印を重ねています」になります。四角ごとの文は「画像と文」と同じです。
-- Run の詳細の入力には、印が `markup` として出ます。「同じ設定で新規作成」では、印を外して四角を戻します。
+- The boxes, numbers, and arrows are drawn on a transparent PNG of the same size as the first input (an image of kind `regions`). They are drawn the same way as on the image with boxes in the "image and text" method.
+- This overlay is sent in the API's `markup` field. It is not part of the list of input images, so it does not count toward the limit on input images. Reference images that are not among the inputs are still added after the inputs and still count.
+- The introduction of the added text becomes "image 1 has a markup overlay of numbered colored boxes". The text for each box is the same as in the "image and text" method.
+- In the inputs of the run details, the overlay appears as `markup`. "Re-run with same settings" removes the overlay and restores the boxes.
 
-## うまく伝えるには
+## Tips for clear instructions
 
-- OpenAI の画像のモデルは四角を学んだモデルではないので、指示どおりにならないことがあります。効かないときは、全体のプロンプトにも同じことを書くと伝わりやすくなります。
-- 四角は少なめにします。数が多いと、取り違えや無視が増えます。
-- 四角は目安です。物より少し大きめに囲んで構いません。
-- 動かす・足すでは、移す先・足す先の大きさを、出したい大きさに合わせます。
+- OpenAI's image models were not trained on boxes, so the result may not follow the instructions. When a box has no effect, writing the same thing in the main prompt helps.
+- Use few boxes. The more there are, the more often they are mixed up or ignored.
+- A box is only a guide. You can draw it slightly larger than the object.
+- For Move and Add, match the size of the target box to the size you want the object to be.
 
 ## ComfyUI
 
-ComfyUI 本体の Create Bounding Boxes(`CreateBoundingBoxes`)を含むワークフローでは、四角をそのノードに差し込みます(ADR-0053 6章)。四角の形をモデルごとの形(FLUX.3 Layout Prompt、MOSS-Image Layout Prompt など)に直すのは、ワークフローの中の変換ノードに任せます。
+In a workflow that contains ComfyUI's built-in Create Bounding Boxes (`CreateBoundingBoxes`), the boxes are inserted into that node (ADR-0053, section 6). Converting them to the format of each model (FLUX.3 Layout Prompt, MOSS-Image Layout Prompt, and so on) is left to the conversion nodes in the workflow.
 
-### 差し込み先
+### Where boxes are inserted
 
-- ワークフローの登録・編集画面の差し込み先に「四角(領域)」があります。出力につながる Create Bounding Boxes が1つなら、読み取りで自動で選ばれます。複数あれば、どれに差し込むかを問います。テンプレートに Create Bounding Boxes が無ければ、この行は出ません。
-- 差し込むのはそのノードの `bboxes` 入力です。`bboxes` に別のノードが配線されていても、実行のときに差し込んだ値で上書きします。
-- アシスタントの提案(ADR-0052)はこの項目を扱いません(読み取りの規則で見つけます)。
-- 差し込み先を選んだワークフローだけ、生成のフォームに「領域」が出ます。
+- The screen for registering or editing a workflow has "Boxes (regions)" among its insertion targets. If exactly one Create Bounding Boxes is connected to the output, it is chosen automatically when the workflow is read. If there are several, you are asked which one to use. If the template has no Create Bounding Boxes, this row does not appear.
+- The boxes go into the node's `bboxes` input. Even if another node is wired to `bboxes`, the inserted value overrides it at run time.
+- The assistant's suggestions (ADR-0052) do not cover this item (it is found by the rules for reading the workflow).
+- "Regions" appears in the generation form only for workflows where an insertion target is chosen.
 
-### 選べる種類
+### Available kinds
 
-- 種類は「変える」と「足す」だけです。「そのまま残す」「消す」はノードの形で表せず(送ると物を足す指示になる)、「動かす」は元の位置を持てません。
-- 四角ごとの参照画像は使えません(ノードに入口がありません)。札に参照画像の欄は出ません。
-- 種類はノードに送りません。「変える」「足す」は、ノードから見ると同じ四角です。
-- 選べない種類や参照画像の付いた四角があるまま ComfyUI のワークフローに切り替えると、四角は外れます(そのことが出ます)。何も変えずに元のモデルに戻せば、四角も戻ります。
+- The only kinds are "Change" and "Add". The node's format cannot express "Keep as is" or "Remove" (sending them would become an instruction to add an object), and "Move" cannot hold an original position.
+- Reference images for individual boxes cannot be used (the node has no input for them). The card does not show the reference image field.
+- The kind is not sent to the node. To the node, "Change" and "Add" are the same box.
+- If you switch to a ComfyUI workflow while there are boxes with an unavailable kind or a reference image, the boxes are removed (and you are told so). If you switch back to the original model without changing anything, the boxes come back.
 
-### 白紙のキャンバス
+### Blank canvas
 
-- 入力画像の無い生成では、出力の幅×高さの縦横比の白紙の上に描きます。幅・高さは、ワークフローの幅・高さの差し込み先の値(未指定ならワークフローの既定値)です。差し込み先が無いときは、四角のノードの `width` / `height` が定数か、整数の Primitive か、ComfyUI 本体の Resolution Selector への配線なら、そこから求めます。Resolution Selector の `aspect_ratio` などを公開パラメーターにしていれば、フォームで選んだ値で白紙の大きさも変わります(2026-10-22)。決められないときは、出力サイズの設定の大きさです。
-- 四角は大きさに対する割合で持つので、後から幅・高さを変えても、四角は一緒に伸び縮みします。
-- 白紙では検出は使えません(画像がありません)。
-- 白紙に描いた四角は、入力画像を足しても白紙のままです。編集のワークフロー(入力画像のある Run)では、既定では1枚目の入力画像の上に描き、[土台を選ぶ](#土台を選ぶ)で白紙を選ぶと、出力の大きさに対する割合として差し込みます。
+- When you generate without input images, you draw on a blank canvas with the aspect ratio of the output width × height. The width and height are the values for the workflow's width and height insertion targets (or the workflow's defaults if not set). If there are no such targets, they are worked out from the `width` / `height` of the box node when those are constants or are wired to an integer Primitive or to ComfyUI's built-in Resolution Selector. If inputs such as `aspect_ratio` on the Resolution Selector are exposed as public parameters, the size of the blank canvas also follows the value you choose in the form (2026-10-22). If the size cannot be determined, the output size setting is used.
+- Boxes are stored as fractions of the size, so if you change the width or height later, they stretch or shrink with it.
+- Detection is not available on a blank canvas (there is no image).
+- Boxes drawn on a blank canvas stay on it even if you add input images. In an edit workflow (a run with input images), you draw on the first input image by default. If you choose Blank in [Choose the base](#choose-the-base), the boxes are inserted as fractions of the output size.
 
-### 値の形
+### Format of the value
 
-`bboxes` には、ノードが受ける「要素」の一覧を JSON の文字列にして入れます。番号の順に並べます(ノードは背景を先、前景を後に置く想定なので、番号もその順に付けると扱いやすくなります)。
+`bboxes` receives a list of the "elements" that the node accepts, as a JSON string. They are in number order (the node expects the background first and the foreground later, so numbering the boxes in that order makes them easier to work with).
 
 ```json
 [
-  {"type": "obj", "bbox": [150, 100, 700, 450], "desc": "眠る猫"},
-  {"type": "text", "bbox": [200, 550, 500, 900], "text": "OPEN", "desc": "看板"}
+  {"type": "obj", "bbox": [150, 100, 700, 450], "desc": "sleeping cat"},
+  {"type": "text", "bbox": [200, 550, 500, 900], "text": "OPEN", "desc": "sign"}
 ]
 ```
 
-- `bbox` は `[上, 左, 下, 右]`(`[ymin, xmin, ymax, xmax]`)で、0〜1000 の整数です。GAKEI の四角(左上を原点にした `[x0, y0, x1, y1]` の割合)を 1000 倍して四捨五入し、0〜1000 に収めます。ピクセルへは、ノードが自分の `width` / `height` で直します。ノードの `width` / `height` は、出力の大きさと同じ縦横比にしておいてください。変換ノード(MOSS-Image Layout Prompt など)の `width` / `height` も同じです。幅・高さの差し込み先が latent のノードだけを指しているワークフローで出力の大きさを変えると、四角のノードと変換ノードは元の大きさのままになります。幅・高さを Primitive にして、latent・四角のノード・変換ノードの3つに配線しておくと、そろったまま変えられます。
-- `desc` は札の指示です。指示が無ければ名前、どちらも無ければ空です。
-- 描く文字のある四角は `type` を `text` にし、`text` に描く文字を入れます。無ければ `obj` です。
-- ノードの `width` / `height` が決まるときは、四角をキャンバスの値(`editor_state`)にピクセルで書き、`bboxes` と `last_incoming` は消します。実行の結果は `bboxes` に入れたときと同じで、送ったグラフがテンプレートと同じ形になります。`width` / `height` は、公開パラメーターを差し込んだ後の値で、定数、整数の Primitive(`PrimitiveInt` など)への配線、Resolution Selector の出力への配線から求めます(2026-10-22)。
-- 決められないときは、要素を `bboxes` に入れ、同じノードの `last_incoming` を空(`{"__value__": []}`。API 形式では配列を `__value__` で包みます)にします。ノードは、前に受けた値と同じ値が来るとキャンバスの値を使うためです。キャンバスの値は古い四角を残さないよう空にします。
-- 出力 PNG を ComfyUI に読み込んでも、キャンバスに四角は戻りません。ComfyUI は実行時(`execution.py` の `validate_inputs`)に `__value__` の包みを外した値をグラフに書き戻し、PNG の `prompt` にはその書き換え後のグラフが入ります。ComfyUI の画面は API 形式の読み込みで配列の値を配線とみなすので、包みの無い `editor_state` は捨てられます(ComfyUI に報告済み: https://github.com/Comfy-Org/ComfyUI/issues/17294)。四角を戻したいときは、Run の詳細の「ComfyUI に送ったグラフ(JSON)」の「JSON をダウンロード」で送ったグラフ(包みが残っています)を保存し、ComfyUI に読み込んでください(2026-10-22)。
-- 四角が1つも無い Run では差し込みません。テンプレートのキャンバスの値がそのまま使われます。
-- 差し込んだ値は、Run の詳細の「ComfyUI に送ったグラフ」(`run.params`)で確かめられます。プロンプトに文は足さず、重ねた画像も作りません。Run の詳細の「領域の指示」には、四角の一覧だけが出ます。
+- `bbox` is `[top, left, bottom, right]` (`[ymin, xmin, ymax, xmax]`) in integers from 0 to 1000. GAKEI's box (fractions `[x0, y0, x1, y1]` with the origin at the top left) is multiplied by 1000, rounded, and clamped to 0 to 1000. The node converts it to pixels with its own `width` / `height`. Keep the node's `width` / `height` at the same aspect ratio as the output size. The same goes for the `width` / `height` of conversion nodes (such as MOSS-Image Layout Prompt). If you change the output size in a workflow whose width and height targets point only to the latent node, the box node and the conversion node keep their original size. If you make the width and height Primitives and wire them to the latent, the box node, and the conversion node, all 3 stay in step when you change them.
+- `desc` is the instruction on the card. If there is no instruction, it is the name; if there is neither, it is empty.
+- For a box with text to draw, `type` is `text`, and `text` holds the text to draw. Otherwise it is `obj`.
+- When the node's `width` / `height` can be determined, the boxes are written in pixels to the canvas value (`editor_state`), and `bboxes` and `last_incoming` are removed. The result is the same as putting them in `bboxes`, and the graph that is sent keeps the same shape as the template. `width` / `height` are the values after public parameters are inserted, worked out from constants, wiring to an integer Primitive (such as `PrimitiveInt`), or wiring to an output of the Resolution Selector (2026-10-22).
+- When they cannot be determined, the elements go into `bboxes`, and `last_incoming` on the same node is set to empty (`{"__value__": []}`; the API format wraps arrays in `__value__`). This is because the node uses the canvas value when it receives the same value as last time. The canvas value is emptied so that no old boxes remain.
+- Loading the output PNG into ComfyUI does not bring the boxes back to the canvas. At run time (`validate_inputs` in `execution.py`), ComfyUI writes the value back to the graph without the `__value__` wrapper, and the PNG's `prompt` contains that rewritten graph. When the ComfyUI UI loads the API format, it treats array values as wiring, so an `editor_state` without the wrapper is discarded (reported to ComfyUI: https://github.com/Comfy-Org/ComfyUI/issues/17294). To bring the boxes back, use "Download JSON" under "Graph sent to ComfyUI (JSON)" in the run details to save the graph that was sent (it still has the wrapper), and load that into ComfyUI (2026-10-22).
+- Runs without any boxes insert nothing. The template's canvas value is used as is.
+- You can check the inserted value in "Graph sent to ComfyUI (JSON)" in the run details (`run.params`). No text is added to the prompt, and no overlay image is made. "Region instructions" in the run details shows only the list of boxes.
 
-### 形が変わったら止まる
+### Stop if the format has changed
 
-Create Bounding Boxes は本体に入って日が浅く、値の形が変わることがあります。四角を差し込む Run では、実行の前に ComfyUI の `/object_info/CreateBoundingBoxes` を見て、次を確かめます。
+Create Bounding Boxes is a recent addition to ComfyUI itself, and the format of its value may change. For a run that inserts boxes, GAKEI looks at ComfyUI's `/object_info/CreateBoundingBoxes` before running and checks that:
 
-- `CreateBoundingBoxes` のノードがあること。
-- `bboxes` 入力が文字列(`STRING`)を受けること。
+- The `CreateBoundingBoxes` node exists.
+- The `bboxes` input accepts a string (`STRING`).
 
-どちらかが違えば、ComfyUI に送らずに Run を失敗にし、理由を出します(黙って違う形で送りません)。ComfyUI に届かないときは、ほかの通信の失敗と同じく Run が失敗します。
+If either check fails, the run fails without being sent to ComfyUI, and the reason is shown (GAKEI does not silently send a different format). If ComfyUI cannot be reached, the run fails as with any other communication error.
 
-## 制限
+## Limitations
 
-- 1枚目の入力(無ければ白紙。入力画像があっても白紙を選べます)に付けます。1枚目の上の四角は、1枚目を入れ替える・外す・配置で作り直すと、位置を割合のまま新しい1枚目(または白紙)に移ります。白紙の四角は白紙のままです。選べない種類があるときだけ外れます(そのことが出ます)。
-- 四角を受けないモデルに切り替えると、四角は外れます。何も変えずに元のモデルに戻せば、四角も戻ります。
-- 四角以外の形(多角形、自由な線、楕円)と回転はありません。
-- MCP のツールは後の段です。
+- Boxes are attached to the first input (or to a blank canvas if there is none; you can also choose a blank canvas when there are input images). If you replace or remove the first image, or remake it with Arrange, the boxes on it move to the new first image (or a blank canvas) at the same relative positions. Boxes on a blank canvas stay on it. Boxes are removed only when there is a kind that cannot be used (and you are told so).
+- If you switch to a model that does not accept boxes, the boxes are removed. If you switch back to the original model without changing anything, they come back.
+- Shapes other than boxes (polygons, freehand lines, ellipses) and rotation are not available.
+- MCP tools will come at a later stage.

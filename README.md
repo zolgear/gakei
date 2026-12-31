@@ -62,9 +62,9 @@ The first run takes a few minutes to fetch dependencies and build the UI. Once s
 
 - **Updating:** run `git pull`, then `./run.sh` (`run.bat`) again. The UI is rebuilt automatically if its source has changed.
 - **Startup options:** `--port 8001`, `--data-dir <absolute path>`, `--no-browser` (don't open a browser), `--host`.
-- **Data:** generated images, SQLite, and the API key saved from Settings (`secrets.json`) live under `data/`. Back up or delete that directory as a whole. Don't delete or move image files inside it directly — the images will stop displaying. Delete images from the UI instead ([docs/configuration.md](docs/configuration.md), Japanese).
+- **Data:** generated images, SQLite, and the API key saved from Settings (`secrets.json`) live under `data/`. Back up or delete that directory as a whole. Don't delete or move image files inside it directly — the images will stop displaying. Delete images from the UI instead ([docs/configuration.md](docs/configuration.md)).
 
-Configuration through environment variables (API key, base URL, data directory, timeouts, and so on) is described in [docs/configuration.md](docs/configuration.md) (Japanese). It is not usually needed.
+Configuration through environment variables (API key, base URL, data directory, timeouts, and so on) is described in [docs/configuration.md](docs/configuration.md). It is not usually needed.
 
 ## Docker
 
@@ -112,7 +112,7 @@ docker compose up -d --build
 
 Once it's running, open `http://127.0.0.1:8000`. A `.env` at the repository root is read if present (`HOST`/`PORT`/`DATA_DIR` are overridden with the container's values).
 
-- **PostgreSQL is bundled (ADR-0027).** Without `POSTGRES_PASSWORD` in `.env`, it won't start. To keep using SQLite instead, comment out the PostgreSQL-related settings following the comments inside `compose.yaml`. Usage and migration: [docs/postgresql.md](docs/postgresql.md) (Japanese).
+- **PostgreSQL is bundled (ADR-0027).** Without `POSTGRES_PASSWORD` in `.env`, it won't start. To keep using SQLite instead, comment out the PostgreSQL-related settings following the comments inside `compose.yaml`. Usage and migration: [docs/postgresql.md](docs/postgresql.md).
 - **Updating:** `git pull && docker compose up -d --build`
 
 ### Common notes
@@ -123,10 +123,10 @@ Once it's running, open `http://127.0.0.1:8000`. A `.env` at the repository root
   ```
 - **Exposure:** defaults to `127.0.0.1` only. With `docker run`, change the `-p` mapping; with the repository's `compose.yaml`, use `GAKEI_BIND=0.0.0.0` (and `GAKEI_PORT`) to expose it to the LAN or the internet. Either way, there is no authentication by default, so if you expose it, enable OIDC authentication in the admin settings under "Authentication" ([docs/auth.md](docs/auth.md)) or put an authenticating reverse proxy in front.
 - **ComfyUI:** connect to ComfyUI running on the same host at `http://host.docker.internal:8188` (Settings → ComfyUI). With plain `docker run`, add `--add-host=host.docker.internal:host-gateway` for this to resolve (the repository's `compose.yaml` already sets this up).
-- **Images can be stored in Azure Blob Storage or S3-compatible storage (ADR-0028).** Switch with `STORAGE_BACKEND` and related environment variables. The volume (`DATA_DIR`) is still needed for avatars and `secrets.json`. Settings and migration: [docs/object-storage.md](docs/object-storage.md) (Japanese).
+- **Images can be stored in Azure Blob Storage or S3-compatible storage (ADR-0028).** Switch with `STORAGE_BACKEND` and related environment variables. The volume (`DATA_DIR`) is still needed for avatars and `secrets.json`. Settings and migration: [docs/object-storage.md](docs/object-storage.md).
 - **Run only one replica.** Jobs run inside the api process, so whether the DB is SQLite or PostgreSQL, don't share the same DB / volume across multiple containers.
 
-The version you're running is shown in Settings under "About GAKEI". See [Releases](https://github.com/zolgear/gakei/releases) on GitHub for the full list (release process: [docs/release.md](docs/release.md), Japanese).
+The version you're running is shown in Settings under "About GAKEI". See [Releases](https://github.com/zolgear/gakei/releases) on GitHub for the full list (release process: [docs/release.md](docs/release.md)).
 
 ## Notes
 
@@ -139,7 +139,7 @@ The version you're running is shown in Settings under "About GAKEI". See [Releas
 
 GAKEI is built with AI agents in [Claude Code](https://claude.com/claude-code), and we recommend Claude Code for making changes as well. [CLAUDE.md](CLAUDE.md) at the repository root describes the commands, structure, and working rules; agents read it before starting work. If you make changes by hand, read it first too.
 
-New code comments and documents are written in English. Most of the existing ones, including the design documents under `docs/`, are still in Japanese and are being translated gradually. The UI, the messages the server returns, and the launcher's output are available in both languages.
+New code comments and documents are written in English. The guides in `docs/` are available in English and Japanese. The design records under `docs/adr/` and most existing code comments are still in Japanese and are being translated gradually. The UI, the messages the server returns, and the launcher's output are available in both languages.
 
 ### Running locally
 
@@ -161,7 +161,7 @@ After changing the API, run `npm run gen:api` in `frontend/` to regenerate the T
 
 ### Localization
 
-UI strings are not written in code; they live in one JSON file per language (`frontend/src/i18n/locales/` for the UI, `backend/app/locales/` for the server). See [docs/localization.md](docs/localization.md) (Japanese) for how to add strings, fix translations, and add a language.
+UI strings are not written in code; they live in one JSON file per language (`frontend/src/i18n/locales/` for the UI, `backend/app/locales/` for the server). See [docs/localization.md](docs/localization.md) for how to add strings, fix translations, and add a language.
 
 ## License
 
