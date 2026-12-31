@@ -101,7 +101,7 @@ GAKEI runs OpenAI generations in parallel, within limits you set (ADR-0065). Set
 
 When you start with `compose.yaml`, `HOST`/`PORT`/`DATA_DIR` inside the container are fixed to `0.0.0.0`/`8000`/`/data`, and values in `.env` do not override them. To set the address and port published on the host, use these Compose-only variables instead.
 
-The same applies to the published image `ghcr.io/zolgear/gakei` (no clone needed): environment variables passed with `docker run -e` or `--env-file` work as they are. For the steps, see the Docker section of the README.
+The same applies to the published image `ghcr.io/zolgear/gakei` (no clone needed): environment variables passed with `docker run -e` or `--env-file` work as they are. For the steps, see [docker.md](docker.md).
 
 | Variable | Default | Description |
 |---|---|---|

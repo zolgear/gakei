@@ -5,7 +5,7 @@
 
 > **Amended 2026-12-31:** English becomes the primary language of the repository. Commit messages, PR titles and descriptions, and newly written code comments and documents (including ADRs) are written in English. Existing Japanese is moved to English gradually. A document is translated as a whole, without mixing two languages in one file. This replaces the part of Decision 6 that keeps ADRs, CLAUDE.md, supplementary documents, and code comments in Japanese. The UI and server text (Decisions 1 to 5) does not change; the Japanese JSON remains the source. The detailed rules are in "Language" in CLAUDE.md.
 >
-> For the user guides in `docs/*.md`, the English `docs/<name>.md` is the authoritative version, and the Japanese one is kept separately in `docs/ja/<name>.md`. When you change one, update the other in the same PR. `release.md`, `localization.md`, and the ADRs are in English only, with no Japanese version.
+> For the user guides in `docs/*.md`, the English `docs/<name>.md` is the authoritative version, and the Japanese one is kept separately in `docs/ja/<name>.md`. When you change one, update the other in the same PR. `development.md`, `release.md`, `localization.md`, and the ADRs are in English only, with no Japanese version.
 
 ## Context
 
