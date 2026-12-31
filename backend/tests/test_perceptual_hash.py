@@ -143,7 +143,9 @@ def test_thresholds_on_synthetic_scenes(name: str) -> None:
 
 
 def _screenshots() -> list[Path]:
-    return sorted(DOCS_IMAGES.glob("*-ja.webp"))
+    # demo-*.webp is the animated README tour. It is made of the same views as the screenshots,
+    # so its first frame can legitimately match one of them.
+    return sorted(p for p in DOCS_IMAGES.glob("*-ja.webp") if not p.stem.startswith("demo-"))
 
 
 @pytest.mark.skipif(not DOCS_IMAGES.is_dir(), reason="docs/images が無い")
