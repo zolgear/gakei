@@ -4,7 +4,7 @@
 
 **AI で作った画像の「どう作ったか」を記録し、見えるようにする。自分の環境で動かす画像生成ツール。**
 
-https://github.com/user-attachments/assets/48777f4d-375e-4598-b2f8-3147a3012fb8
+https://github.com/user-attachments/assets/88bace23-2f3a-4e80-b706-e12f7cce9005
 
 ## はじまりは、一軒のカフェ
 

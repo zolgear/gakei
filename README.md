@@ -4,7 +4,7 @@ English | [日本語](docs/ja/README.md)
 
 **A self-hosted studio for AI images that records how each one was made, and shows you.**
 
-https://github.com/user-attachments/assets/6f665d61-f6eb-4c41-b9c1-1f3eda1f9121
+https://github.com/user-attachments/assets/6a5f1e38-c58f-46fe-8f6a-469292c20d9b
 
 ## It starts with a café
 
