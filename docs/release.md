@@ -70,7 +70,7 @@ gh run watch "$(gh run list --workflow dev-image.yml --limit 1 --json databaseId
 ```
 
 - The `dev-image` branch is used only to trigger the build. Pushing a commit that is not in dev fails.
-- Once the workflow is in `main` (from the next release on), you can also build from Actions → Dev image → Run workflow (Branch: `dev`).
+- You can also build from Actions → Dev image → Run workflow (Branch: `dev`).
 
 - The resulting tags are `ghcr.io/zolgear/gakei:dev` (moves to the latest dev image on every run) and `ghcr.io/zolgear/gakei:dev-<first 7 characters of the SHA>`. `latest` and the numbered tags do not move.
 - `commit` in `/api/about` ("About GAKEI" on the settings screen) tells you which commit it is. `version` stays at the number of the last release.

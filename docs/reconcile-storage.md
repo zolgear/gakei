@@ -25,6 +25,12 @@ You can also use it after deleting only some of the images. It then deletes from
 
 It does not delete: settings, users, prompt sets, parameter sets, groups (they remain even when empty), tag names, ComfyUI workflows, tag dictionaries, LLM connections, and avatars. Files in the storage that are not in the database are only counted, not deleted.
 
+It also keeps the following even when the original is missing:
+
+- Locked images and the images they were made from (ADR-0060). The tool only shows how many there are.
+- IP materials and the images derived from them, and runs that have a declaration of IP use (ADR-0059)
+- Images withheld by a Mod's `deny` verdict (ADR-0051). A missing original is their normal state.
+
 Deleted images and history cannot be recovered, except from a backup.
 
 ## Steps

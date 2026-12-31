@@ -42,7 +42,7 @@ The display name of the person who ran each run (the name of the signed-in user)
 
 ## 2. Import
 
-1. In Stock (the image icon in the sidebar), press "Import lineage" below "Add image / drop", and choose the ZIP.
+1. In Stock (the image icon in the sidebar), open "⋯" (More actions), press "Import lineage", and choose the ZIP.
 2. The upload progress is shown. When the import finishes, the starting image of the imported lineage opens in the viewer.
 
 - The imported images and runs belong to **the person who imported them**. In authentication mode, only that person can see them. You can use them as input right away and continue editing.

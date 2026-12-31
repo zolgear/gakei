@@ -216,6 +216,7 @@ If a subscription uses "Wait for verdict", GAKEI calls the Mod before it writes 
 - If the verdict is `deny`, the image is never written to storage.
 - Failures and timeouts follow the Mod's "On failure" setting (section 6). With "Block", GAKEI records a "Check failed" `deny` on every image that was delivered.
 - If the webhook is set to send images, the image is sent as it is, before being saved.
+- Failed and canceled runs have no image to hold back, so their `run.finished` is sent without waiting even to these subscriptions.
 
 ### Withholding an image (cannot be undone)
 
@@ -358,7 +359,7 @@ curl -X POST "https://gakei.example.com/api/mods/$webhook_id/verdicts" \
   -H "X-Gakei-Signature: sha256=$sig" --data-binary "$body"
 ```
 
-Find the webhook id in the list of webhooks on the "Mods" page of the admin settings.
+The webhook id is not shown on the "Mods" page. Get it from `webhooks[].id` in the response of `GET /api/settings/mods` (administrators only).
 
 ## 10. Python Mods
 

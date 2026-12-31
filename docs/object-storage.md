@@ -16,7 +16,7 @@ By default GAKEI stores image originals and derived images (thumbnails, cards, p
 ## Preparation for both
 
 - **Create the container (bucket) beforehand.** GAKEI does not create it, so that it does not need permission to do so.
-- GAKEI needs permission only to read objects, write objects, and check whether an object exists (it does not delete). Checking existence means asking for the object with HEAD and getting 404 if it is not there. On AWS S3 this also requires **`s3:ListBucket` on the bucket** (without it, a missing key returns 403 instead of 404; see "S3-compatible storage" below). On Azure Blob Storage, read permission is enough to get 404.
+- GAKEI needs permission to read objects, write objects, and check whether an object exists. **It also needs delete permission if you use Mods that can return a `deny` verdict:** GAKEI then deletes the original and derived images of the denied image ([mods.md](mods.md)). Without the permission, the files stay in the storage, the failure goes to the server log, and GAKEI tries again at the next startup. Deleting an image on the screen is a logical delete and removes no objects. Checking existence means asking for the object with HEAD and getting 404 if it is not there. On AWS S3 this also requires **`s3:ListBucket` on the bucket** (without it, a missing key returns 403 instead of 404; see "S3-compatible storage" below). On Azure Blob Storage, read permission is enough to get 404.
 - At startup, GAKEI checks that it can connect to the container (bucket), read, and write. To do this it overwrites an object named `.gakei/startup-check` every time (the object is left in place). If versioning is enabled, each startup adds one version of this object. If the check fails, GAKEI shows the reason and refuses to start.
 - For S3-compatible storage, GAKEI checks two more things at startup: that looking up a missing key (`.gakei/startup-check-absent`, which is never written) returns 404 (with 403, GAKEI refuses to start because of insufficient permissions), and that conditional writes (`If-None-Match: *`) are supported (see "Objects with the same name" below).
 - GAKEI gives up after 5 seconds when connecting to the storage, and after 30 seconds when a response stalls.
@@ -71,7 +71,7 @@ AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
 ```
 
-In the AWS S3 IAM policy, allow `s3:GetObject` and `s3:PutObject` on the objects in the bucket, and also `s3:ListBucket` on the bucket. Without `s3:ListBucket`, AWS S3 answers a request for a missing key with 403 (AccessDenied) instead of 404, so GAKEI cannot tell whether an image exists. In that case the startup check reports that `s3:ListBucket` is required, and GAKEI refuses to start.
+In the AWS S3 IAM policy, allow `s3:GetObject` and `s3:PutObject` on the objects in the bucket, and also `s3:ListBucket` on the bucket. `s3:DeleteObject` on the objects is needed for `deny` verdicts from Mods and for the maintenance tools that delete derived images; leave it out if you use neither. Without `s3:ListBucket`, AWS S3 answers a request for a missing key with 403 (AccessDenied) instead of 404, so GAKEI cannot tell whether an image exists. In that case the startup check reports that `s3:ListBucket` is required, and GAKEI refuses to start.
 
 ```json
 {
@@ -79,7 +79,7 @@ In the AWS S3 IAM policy, allow `s3:GetObject` and `s3:PutObject` on the objects
   "Statement": [
     {
       "Effect": "Allow",
-      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
       "Resource": "arn:aws:s3:::gakei-images/*"
     },
     {
@@ -157,7 +157,7 @@ uv run python -m app.tools.regenerate_derivatives [--dry-run] [--prune]
 - **You can run it without stopping GAKEI.** It only reads the database, and any derived image it writes has the same content as the one GAKEI would make on display.
 - For all Assets in the database (including deleted ones), it makes the current version from the original if it does not exist. Images with the same content share derived images, so each is made only once. If the tool stops partway, run it again to continue from where it left off.
 - Images whose original is missing or unreadable are only counted and reported. They do not stop the tool. If communication with the storage fails, the tool shows the reason and stops.
-- With `--prune`, it deletes derived images of versions other than the current one (such as the old `derived/{sha256}/thumb.webp`). It does not touch originals or derived images of the current version. Old versions are not used, so GAKEI works whether or not you delete them. On object storage this needs delete permission (`s3:DeleteObject` on S3, blob deletion on Azure). GAKEI itself does not use delete permission.
+- With `--prune`, it deletes derived images of versions other than the current one (such as the old `derived/{sha256}/thumb.webp`). It does not touch originals or derived images of the current version. Old versions are not used, so GAKEI works whether or not you delete them. On object storage this needs delete permission (`s3:DeleteObject` on S3, blob deletion on Azure). GAKEI itself uses delete permission only for `deny` verdicts from Mods.
 - With `--dry-run`, it only shows how many images it would make (and, with `--prune`, how many it would delete). It writes and deletes nothing.
 
 With Docker, run it like this: `docker compose run --rm gakei python -m app.tools.regenerate_derivatives --dry-run` (you don't need to stop the running GAKEI).

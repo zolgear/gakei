@@ -42,7 +42,7 @@ GAKEI が決まった時点(イベント)で、外部のシステム(Webhook)や
 | `region_detection` | 領域の四角の検出(ADR-0053 7章)で VLM を呼ぶ前。接続先がローカルでも呼ぶ | 検出は止まり、理由が画面に出る(四角は手で描ける) |
 | `group_naming` | グループの提案のページで、名前の候補を LLM に求める前(ADR-0056)。接続先がローカルでも呼ぶ | 候補が出ないだけで、提案のページはそのまま使える |
 
-管理者設定の「接続を確認」は、検査用の固定の文しか送らないので対象にしない。MCP から作った Run も `image_run` を通る。繰り返しの実行は Run ごとに呼ぶ。
+管理者設定での接続の確認は、検査用の固定の文しか送らないので対象にしない。MCP から作った Run も `image_run` を通る。繰り返しの実行は Run ごとに呼ぶ。
 
 `asset.ingested` の取り込みの経路(`source`):
 
@@ -216,6 +216,7 @@ uv run python -m app.tools.export_mod_schema mods-schema.json   # - なら標準
 - `deny` なら、画像を一度もストレージに書かない。
 - 失敗・時間切れは、その Mod の「失敗のとき」の扱いに従う(6章)。「止める」なら、届いた画像すべてに、GAKEI が「チェックの失敗」の `deny` を記録する。
 - Webhook で画像を送る設定なら、保存前の画像をそのまま送る。
+- 失敗・取り消しの Run には止める画像が無いので、この購読にも `run.finished` を待たずに送る。
 
 ### 画像を残さない(取り消せない)
 
@@ -358,7 +359,7 @@ curl -X POST "https://gakei.example.com/api/mods/$webhook_id/verdicts" \
   -H "X-Gakei-Signature: sha256=$sig" --data-binary "$body"
 ```
 
-Webhook の id は、管理者設定の「Mod」の Webhook の一覧で確かめる。
+Webhook の id は「Mod」のページには出ない。`GET /api/settings/mods`(管理者だけ)の応答の `webhooks[].id` で確かめる。
 
 ## 10. Python の Mod
 

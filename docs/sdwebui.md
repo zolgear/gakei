@@ -61,10 +61,10 @@ With Generate (txt2img), you can draw at a lower resolution, upscale, and redraw
 
 ## Load an image's generation info into the form
 
-Images made with the WebUI (A1111 format) have the prompt and settings (`parameters`) embedded. You can load them into the SD WebUI generation form (ADR-0038, section 9). There are two ways to do this, available only when SD WebUI is enabled.
+Images made with the WebUI (A1111 format) have the prompt and settings (`parameters`) embedded. You can load them into the SD WebUI generation form (ADR-0038, section 9). There are two ways to do this. SD WebUI must be enabled.
 
-- **"Load settings from image" in Studio** (in the row of actions below the prompt field; shown whichever provider is selected): opens a dialog. Press "Choose file", drop an image onto the dialog, or paste one (Ctrl+V) while the dialog is open. Dropping onto the form and pasting into the prompt field still add an input image, as before. **The image is not saved** (it does not go into the stock either; the server reads only the generation info in memory and discards the image). The size limit is the same as for uploads.
-- **The viewer, for an image in the stock**: if the generation info is in A1111 format, "Load into SD WebUI form" appears in the section for the image's generation metadata. Press it to go to Studio and load the info.
+- **"Load settings from image" in Studio** (in the "Parameter sets" menu of the prompt field; shown whichever provider is selected): opens a dialog. The same dialog also reads images made with GAKEI and ComfyUI. Press "Choose file", drop an image onto the dialog, or paste one (Ctrl+V) while the dialog is open. Dropping onto the form and pasting into the prompt field still add an input image, as before. **The image is not saved** (it does not go into the stock either; the server reads only the generation info in memory and discards the image). The size limit is the same as for uploads.
+- **The viewer, for an image in the stock**: if the generation info is in A1111 format, "Load into SD WebUI form" appears under "Generation info embedded in the image (unverified)". Press it to go to Studio and load the info.
 
 Loading switches the provider to SD WebUI and replaces the prompt and parameters with the image's generation info. If the current prompt is not empty, GAKEI asks before replacing it.
 
@@ -75,7 +75,7 @@ Loading switches the provider to SD WebUI and replaces the prompt and parameters
 - LoRAs are loaded as they are, as `<lora:…>` in the prompt.
 - Parameters that are not in the generation info (for example, when no count or batch count is written) go back to the same initial values as a new form. **Input images are not changed** (if there is an input image, the form stays an Edit form).
 - Items that could not be loaded (`Hires resize`, `Hires checkpoint`, `Hires sampler`, and so on; `Denoising strength` or `Hires prompt` in an image made without hires; ADetailer and ControlNet items; and so on) and notes (such as a checkpoint that was not found) are listed in a notice at the top of the form. The notice also shows the source (`Version` in the generation info, which is the WebUI version). Close it with ×. "New" clears it too.
-- Not planned: loading generation info in formats other than A1111 (ComfyUI, NovelAI, and so on), and loading into img2img (like "Send to img2img" in the WebUI).
+- Not planned: loading generation info from other tools such as NovelAI, and loading into img2img (like "Send to img2img" in the WebUI).
 
 ## Redraw from an input image (img2img and inpaint)
 
@@ -119,10 +119,10 @@ When you expose the WebUI to a LAN, you can protect the API with Basic authentic
 
 1. Open Admin settings → SD WebUI (`/settings/sdwebui`).
 2. Enter the WebUI's URL (for example, `http://127.0.0.1:7860`) and press "Test connection". GAKEI shows whether it is Forge or AUTOMATIC1111, and the number of checkpoints.
-3. Save. No restart is needed. "SD WebUI" appears among the providers in the generation form.
+3. Press "Connect" ("Switch to this URL" when you are changing the URL). No restart is needed. "SD WebUI" appears among the providers in the generation form.
 
 - The environment variables `SDWEBUI_URL` and `SDWEBUI_TIMEOUT_SECONDS` are used only as initial values, as long as nothing has ever been set in the UI ([configuration.md](configuration.md)).
-- The time limit for one run is 600 seconds by default. You can change it on the same page (60 to 10800 seconds).
+- The time limit for one run is 10 minutes by default. You can change it on the same page (1 to 180 minutes).
 - After adding checkpoints or LoRAs to the WebUI, press "Reload lists" (it calls the WebUI's `refresh-checkpoints` and `refresh-loras`, and reloads GAKEI's lists too). The lists are cached for about 60 seconds.
 - While an SD WebUI run is queued or running, you cannot change the connection or the credentials (nor disable or disconnect it).
 

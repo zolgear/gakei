@@ -44,7 +44,7 @@ The URL of a link is `{PUBLIC_BASE_URL}/s/{token}`. Without `PUBLIC_BASE_URL`, G
 
 ## 3. List and revoke
 
-When the feature is enabled, "User settings" → "Share links" (`/settings/shares`) shows how many shares you have created and an "Open list" button. The button opens a dialog with your shares (starting image, scope, whether the original is allowed, when it was created, when it was last opened, and how many times it was opened). If you have no shares, the button does not appear.
+When the feature is enabled, "User settings" → "Share links" (`/settings/shares`) lists the shares you have created (starting image, scope, whether the original is allowed, when it was created, when it was last opened, and how many times it was opened).
 
 - "Copy link" copies the link again (the token is stored as is in the database).
 - "Revoke" stops the link from opening. This cannot be undone. If you share the same image again, it gets a new link.
@@ -96,7 +96,7 @@ Personal mode (`AUTH_MODE=none`) has no authentication. If you put the server on
 
 The share page does not call APIs that assume a signed-in user, such as `/api/auth/me`, so the paths above are enough to display it (confirmed with Caddy on 2026-09-30).
 
-Keep GAKEI itself listening on `127.0.0.1` as usual (do not change `HOST`). Open the UI for your own use at `http://127.0.0.1:8000`, as before. To make share links point to the outside address, set `PUBLIC_BASE_URL` to the URL that is reachable from outside (for example, `PUBLIC_BASE_URL=https://share.example.com`). In personal mode, the only other thing this changes is the MCP endpoint shown in the settings.
+Keep GAKEI itself listening on `127.0.0.1` as usual (do not change `HOST`). Open the UI for your own use at `http://127.0.0.1:8000`, as before. To make share links point to the outside address, set `PUBLIC_BASE_URL` to the URL that is reachable from outside (for example, `PUBLIC_BASE_URL=https://share.example.com`). GAKEI also uses it to decide which requests to accept: in personal mode, a request whose `Host` is a name other than `localhost`, the host in `PUBLIC_BASE_URL`, or a name in `ALLOWED_HOSTS` is refused with 421 (IP addresses are accepted). Without `PUBLIC_BASE_URL` or `ALLOWED_HOSTS`, the share page does not open under an outside host name. It also changes the MCP endpoint shown in the settings.
 
 ### Caddy example
 

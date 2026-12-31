@@ -90,7 +90,7 @@ This works the same way as the automatic titles and tags in ADR-0024.
 - **In a batch:** "Compute all" queues the images that have no vector for the active model (including ones that failed; deleted images and masks are excluded). You confirm the count before it runs. You cannot press it while there are unsaved changes.
 - **One at a time:** In the "Similar images" section of the image viewer, press "Compute" for an image that has no vector, or "Compute again" for one that failed.
 
-A worker inside the GAKEI process computes them in order. It uses the thumb (512px), not the original. The settings page shows the counts for "Images without vectors", "Queue", and "Failed".
+A worker inside the GAKEI process computes them in order. It uses a derived image, not the original: the thumbnail (512px), or the preview (2048px) for embeddinggemma-2-q8. The settings page shows the counts for "Images without vectors", "Queue", and "Failed".
 
 ### CPU and memory
 
@@ -245,7 +245,7 @@ On the MCP server (ADR-0023), `search_assets` with `mode="semantic"` searches by
 | "Did not load the embedding model … because there is not enough free memory" | Free memory is below the estimate. Choose a small model (clip-vit-b32-u8) or add memory. It is never loaded together with WD Tagger, so running an automatic tagging batch at the same time does not raise the estimate |
 | Searching in Japanese finds almost nothing | You are using a model for English (clip-vit-b32-u8, clip-vit-b32, or openai/clip-vit-base-patch32 on Infinity). Search in English, or switch to the local clip-japanese-base and compute again |
 | "Could not connect to the inference server" | The inference server is stopped, or the Base URL is wrong. Check that the machine running GAKEI can reach the Infinity URL (from inside Docker, use something like `host.docker.internal` instead of `127.0.0.1`) |
-| "The inference server returned an error (HTTP …)" | The model name differs from the one running on Infinity, the key is wrong, and so on. The start of the response body is shown; use it as a clue |
+| "The inference server returned an unexpected response. …" | The model name differs from the one running on Infinity, the key is wrong, and so on. The HTTP status and the start of the response body are in the server log; use them as a clue |
 | The similar images section stays at "Computing this image's vector…" | Many images are ahead in the queue (right after starting a batch, for example). Check the "Queue" count on the settings page. If an automatic tagging batch is running too, the models are reloaded in turn, which is slower |
 | "Semantic" in search or the similar images section does not appear | Embeddings are disabled or not usable yet (the model is not downloaded, or the remote connection or model name is missing). Images imported in the meantime are not computed, so run "Compute all" once it is usable |
 | The "Failed" count grows | Failures are not retried automatically. Fix the cause, then run "Compute all" (it includes the failed ones) or press "Compute again" in the viewer |
