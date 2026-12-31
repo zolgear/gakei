@@ -1,61 +1,61 @@
-# ADR-0002: 技術スタック(FastAPI + React SPA + PostgreSQL)
+# ADR-0002: Tech stack (FastAPI + React SPA + PostgreSQL)
 
-**Status:** Proposed(バックエンドの Python / FastAPI は決定済み)
+**Status:** Proposed (Python / FastAPI for the backend is decided)
 **Date:** 2026-09-21
 
 ## Context
 
-バックエンドは Python(FastAPI)と決めた。OpenAI SDK、画像処理(Pillow)、将来の ComfyUI 連携との相性が理由。残りはフロントエンドとデータベースの選択。
+The backend will be in Python (FastAPI). The reasons are its fit with the OpenAI SDK, image processing (Pillow), and a future ComfyUI integration. What remains is the choice of frontend and database.
 
-フロントエンドには次の要求がある。
-- 4K画像のパン/ズーム表示
-- マスクを描くキャンバス(入力画像と同寸のPNGを出力)
-- 多数のサムネイルを並べるギャラリー、世代ツリー表示
-- ジョブの進捗をリアルタイムに反映
+The frontend has these requirements.
+- Pan and zoom for 4K images
+- A canvas for painting masks (outputs a PNG with the same dimensions as the input image)
+- A gallery with many thumbnails, and a generation tree view
+- Job progress shown in real time
 
-データベースには、世代を辿る再帰クエリと、プロバイダーごとに異なるパラメータの保存が必要。
+The database needs recursive queries to trace generations, and must store parameters that differ by provider.
 
 ## Decision
 
-- **バックエンド:** Python 3.12+ / FastAPI / SQLAlchemy 2 + Alembic / OpenAI Python SDK / Pillow
-- **フロントエンド:** React + TypeScript + Vite の SPA。FastAPI が静的ファイルとして配信する(コンテナ1種類で完結)
-- **データベース:** PostgreSQL(Azure Database for PostgreSQL Flexible Server)
-- **API 形式:** REST + OpenAPI。型は OpenAPI から TypeScript に自動生成する
-- **進捗通知:** Server-Sent Events
+- **Backend:** Python 3.12+ / FastAPI / SQLAlchemy 2 + Alembic / OpenAI Python SDK / Pillow
+- **Frontend:** an SPA with React + TypeScript + Vite. FastAPI serves it as static files (a single kind of container is enough)
+- **Database:** PostgreSQL (Azure Database for PostgreSQL Flexible Server)
+- **API style:** REST + OpenAPI. TypeScript types are generated from OpenAPI
+- **Progress notifications:** Server-Sent Events
 
 ## Options Considered
 
-### フロントエンド
+### Frontend
 
-| 案 | 複雑さ | 要求への適合 | 評価 |
+| Option | Complexity | Fit with the requirements | Assessment |
 |---|---|---|---|
-| A: React SPA(Vite)(採用) | 中 | キャンバス、ビューア、ツリーのライブラリが豊富 | ビルド成果物を FastAPI から配信でき、運用が単純 |
-| B: Next.js | 中〜高 | 同上 | Node のサーバーが増える。SSR は組織内ツールに不要 |
-| C: Gradio / Streamlit | 低 | マスク描画や4Kビューア、ツリー表示の自由度が足りない | 試作には良いが Open WebUI と同種の限界に当たる |
-| D: HTMX + Jinja | 低 | キャンバス操作と状態管理が苦しい | 画像編集UIには不向き |
+| A: React SPA (Vite) (adopted) | Medium | Many libraries for canvas, viewers, and trees | FastAPI can serve the build output, so operation is simple |
+| B: Next.js | Medium to high | Same as above | Adds a Node server. SSR is unnecessary for a tool used inside an organization |
+| C: Gradio / Streamlit | Low | Not flexible enough for mask painting, a 4K viewer, and a tree view | Good for prototypes, but hits the same kind of limits as Open WebUI |
+| D: HTMX + Jinja | Low | Canvas interaction and state management are painful | Not suited to an image editing UI |
 
-### データベース
+### Database
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: PostgreSQL(採用) | 再帰CTEで世代を辿れる。JSONB でパラメータを保存できる。`SKIP LOCKED` でジョブキューも兼ねられる(ADR-0005) |
-| B: SQLite | 最も単純だが、api と worker の複数コンテナからの同時書き込みと Azure 上の永続化が難しい |
-| C: Cosmos DB | グラフや再帰の問い合わせが不得意。トランザクション境界の設計が増える |
+| A: PostgreSQL (adopted) | Recursive CTEs can trace generations. JSONB can store parameters. `SKIP LOCKED` lets it double as the job queue (ADR-0005) |
+| B: SQLite | The simplest, but concurrent writes from several containers (api and worker) and persistence on Azure are difficult |
+| C: Cosmos DB | Weak at graph and recursive queries. Adds transaction boundaries to design |
 
 ## Trade-off Analysis
 
-フロントは「作り込まない」方針と矛盾して見えるが、動機そのものが Edit のUIと4K表示であり、ここを簡易フレームワークで済ませると目的を達成できない。複雑さは SPA に閉じ込め、サーバー側は FastAPI 1種類に保つ。
+The frontend choice may look at odds with the policy of not over-building. But the edit UI and 4K display are the very reason for this tool, and a simple framework there would not achieve the goal. The complexity is confined to the SPA, and the server side stays with FastAPI alone.
 
-DB は PostgreSQL 一つに、メタデータ、世代グラフ、ジョブキュー、監査イベントを全部載せる。部品を増やさないことを優先した。
+A single PostgreSQL database holds everything: metadata, the generation graph, the job queue, and audit events. Not adding parts took priority.
 
 ## Consequences
 
-- コンテナイメージは1種類(起動コマンドで api / worker を切り替え)。
-- TypeScript / React の保守が必要になる。主要言語ではないため、UIライブラリは少数に絞る。
-- (2026-09-29 注記: 本線に先立ち、ADR-0027 でローカルMVPのセルフホスト版でも `DATABASE_URL` を指定すると PostgreSQL を選べるようになった。ジョブキューとしての `SKIP LOCKED` はまだ入っていない。)
-- 候補ライブラリ(着手時に確定): ズーム表示 `react-zoom-pan-pinch`、マスク描画は素の Canvas API、ツリー表示 `React Flow`、データ取得 `TanStack Query`。
+- There is one container image (the start command switches between api and worker).
+- TypeScript / React must be maintained. It is not our main language, so we keep the number of UI libraries small.
+- (Note 2026-09-29: ahead of the main track, ADR-0027 made it possible to choose PostgreSQL in the self-hosted local MVP too, by setting `DATABASE_URL`. `SKIP LOCKED` as a job queue is not in yet.)
+- Candidate libraries (to be settled when work starts): `react-zoom-pan-pinch` for zooming, the plain Canvas API for mask painting, `React Flow` for the tree view, `TanStack Query` for data fetching.
 
 ## Action Items
 
-1. [ ] フロントの UI コンポーネント方針を決める(素のCSS / Tailwind / 既存のコンポーネント集)
-2. [ ] OpenAPI → TypeScript の型生成を CI に組み込む
+1. [ ] Decide the approach to frontend UI components (plain CSS / Tailwind / an existing component library)
+2. [ ] Add OpenAPI → TypeScript type generation to CI

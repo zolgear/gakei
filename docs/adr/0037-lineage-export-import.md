@@ -1,111 +1,111 @@
-# ADR-0037: 系列の持ち出し(エクスポート)と取り込み(インポート)
+# ADR-0037: Lineage export and import
 
 **Status:** Proposed
 **Date:** 2026-10-07
 
 ## Context
 
-ある画像の系列(祖先の Asset と Run、プロンプト、パラメーター)を、ファイルにまとめて持ち出す手段がない。今あるのは次の2つで、どちらも系列の画像そのものは渡せない。
+There is no way to take out the lineage of an image (its ancestor Assets and Runs, prompts, and parameters) packed into a file. Today there are the following two means, and neither can hand over the images of the lineage themselves.
 
-- ダウンロードした PNG への系列情報の埋め込み(ADR-0014)。祖先の記録は入るが、祖先の画像は入らない。取り込んだ側では「埋め込み(未検証)」のノードとして見える。
-- 共有リンク(ADR-0029)。ログイン不要で見せるだけで、相手の GAKEI には取り込めない。
+- Embedding lineage in downloaded PNGs (ADR-0014). It includes the records of the ancestors, but not the ancestor images. On the side that imports it, they appear as "Embedded (unverified)" nodes.
+- Share links (ADR-0029). They only show things without sign-in, and cannot be imported into the other person's GAKEI.
 
-利用者からの要望(Issue #87、2026-10-07):
+Requests from users (Issue #87, 2026-10-07):
 
-- 系列を ZIP で持ち出す。範囲は共有リンクと同じく「この画像と祖先」か「系列全体(子孫も)」(2026-10-07 追記: 書き出しだけに「この画像と子孫」を足した。1 章)。中身は原本の画像と Run の記録(JSON)。
-- **別の利用者が出力した系列を、自分の GAKEI(同じインスタンスの別の利用者、または別のインスタンス)にコピーして、続きの Edit ができるようにしたい。**
+- Export a lineage as a ZIP. As with share links, the scope is "this image and ancestors" or "whole lineage (descendants too)" (added 2026-10-07: "this image and descendants" was added for export only; section 1). The contents are the original images and the Run records (JSON).
+- **Copy a lineage made by another user into one's own GAKEI (as another user of the same instance, or on another instance) and continue editing from it.**
 
-取り込みは、この GAKEI で実行していない Run の記録を DB に書くことになる。Run の来歴は「この GAKEI で実際に API を呼んだ証跡」(ADR-0003)なので、取り込んだ記録と見分けがつかなくなってはいけない。
+Importing means writing to the DB records of Runs that were not executed on this GAKEI. The provenance of a Run is "evidence that this GAKEI actually called the API" (ADR-0003), so imported records must not become indistinguishable from it.
 
 ## Decision
 
-### 1. 持ち出し
-- Asset の画面(ビューアの操作、系列グラフのノードのメニュー)から「系列を書き出す」。範囲は **「この画像と祖先」/「この画像と子孫」/「系列全体」** から選ぶ。範囲の計算は共有リンクと同じ `shares.collect_scope`(`ancestors` / `descendants` / `lineage`)を使う。見える範囲(ADR-0025)、論理削除済みを含めないこと、ノード数の上限(1000)も共有リンクと同じ。
-- **「この画像と子孫」(`descendants`)は 2026-10-07 追記。子孫だけの範囲を追加し、共有リンクには足さない**(ADR-0029 の範囲は `single` / `ancestors` / `lineage` のまま。`collect_scope` は共有の型より広い型で受ける)。起点と、起点から子の方向にたどって現れる Asset だけを含め、祖先は含めない。用途は、依頼元から受け取った素材などを起点に、そこから作った画像を証跡として渡すこと(4 章)。
-  - 起点を生んだ Run は含めない(起点の祖先の側は範囲の外)。起点の `produced_by_run_id` と出力の順番は null にする(範囲の外の ID を出さない)。起点が生成画像でも種類は `generated` のまま書く。
-  - 取り込みでは、範囲が `descendants` の起点で Run の無い生成画像に限って受け付け、**アップロードとして取り込む**。Run はこしらえない(証跡にない記録を作らない)。生成画像のまま Run 無しにもしない(生成画像には生んだ Run がある、という前提を崩さない)。起点以外や、ほかの範囲で Run の無い生成画像は、従来どおり ZIP 全体を断る。
-- **書き出し前の系列のプレビュー(2026-10-07 追記):** 書き出しの画面の「系列をプレビュー」で、選んだ範囲の ZIP に入る Asset と Run だけを、系列グラフと同じ見た目(ノードと辺の描画、倍率の決め方。ADR-0009)でダイアログの中に描く。データは書き出しの確認の API(`GET /api/assets/{id}/export/preview`)に `include_graph=true` を付けたときだけ返す、系列グラフの応答と同じ形のグラフ。ZIP と同じ計算(`build_export`)から作り、ノードは manifest の Asset と Run、辺は manifest に書く来歴(入力・出力・スケッチの下地)と一致させる。範囲の外の入力はノードにせず、数(`omitted_input_count`)だけを返す。読み取り専用で、ノードを押しても移動しない。
-- 範囲の Asset を生んだ Run(`produced_by_run_id`)と、その Run の入力の対応を含める。入力のうち範囲に入らない Asset(見えない、削除済み)は、ID を出さず「含めていない入力」として数だけ書く。
-- ZIP の中身:
-  - `manifest.json`: 形式名と版(`gakei.lineage-export/1`)、書き出した日時、GAKEI の版、範囲、起点の Asset ID、Asset の一覧、Run の一覧。
-    - Asset: ID、sha256、種類(upload / generated / mask / sketch)、MIME、寸法、バイト数、作成日時、生んだ Run の ID と出力の順番、スケッチの下地(`source_asset_id`)、ZIP の中のファイル名。
-    - Run: ID、プロバイダー、モデル、操作、プロンプト、`params`(API に送った値そのまま。ただし ComfyUI の Run は、共有リンク(ADR-0029)と同じく秘密に見える値を `***` に置き換える。2026-10-07 実装時に決定)、状態、エラー、usage、作成・終了日時、実行者の表示名、入力(Asset ID、役割、位置)。
-  - `assets/{asset_id}.{拡張子}`: 原本。**保存しているバイト列のまま**(系列情報を埋め込まない。sha256 で照合できるように)。
-- 失敗した Run も、範囲の Asset に関わるものは含める(失敗も証跡。ADR-0005)。範囲の Asset を生んでいない失敗の Run は含めない。
-- タイトル・タグ・グループ・埋め込みベクトルは含めない(証跡ではなく、取り込んだ側で付け直せる)。
-- 書き出しはサーバーで ZIP を作ってダウンロードさせる(大きいときはストリーミング)。
+### 1. Export
+- "Export lineage" is available from the Asset screens (the actions in the viewer, and the node menu in the lineage graph). The scope is chosen from **"This image and ancestors" / "This image and descendants" / "Whole lineage"**. The scope is computed with the same `shares.collect_scope` as share links (`ancestors` / `descendants` / `lineage`). The visibility (ADR-0025), leaving out soft-deleted items, and the limit on the number of nodes (1000) are also the same as for share links.
+- **"This image and descendants" (`descendants`) was added 2026-10-07. This scope with only descendants is added here and not to share links** (the scopes in ADR-0029 stay `single` / `ancestors` / `lineage`. `collect_scope` accepts a wider type than the one for shares). It includes only the starting point and the Assets found by following from it toward the children, and no ancestors. It is for handing over, as a record, the images made from a starting point such as material received from a client (section 4).
+  - The Run that produced the starting point is not included (the ancestor side of the starting point is outside the scope). The `produced_by_run_id` and output order of the starting point are set to null (IDs outside the scope are not revealed). Even if the starting point is a generated image, its kind is written as `generated`, unchanged.
+  - On import, a generated image without a Run is accepted only when it is the starting point of a `descendants` scope, and it is **imported as an upload**. No Run is made up (no record is created that is not in the evidence). It is not left as a generated image without a Run either (so as not to break the premise that a generated image has a Run that produced it). Generated images without a Run that are not the starting point, or that are in another scope, cause the whole ZIP to be refused, as before.
+- **Previewing the lineage before export (added 2026-10-07):** "Preview lineage" on the export screen draws, inside the dialog, only the Assets and Runs that go into the ZIP for the chosen scope, with the same look as the lineage graph (how nodes and edges are drawn and how the zoom level is decided. ADR-0009). The data is a graph of the same shape as the lineage graph response, returned only when `include_graph=true` is passed to the export confirmation API (`GET /api/assets/{id}/export/preview`). It is made by the same computation as the ZIP (`build_export`), so the nodes match the Assets and Runs of the manifest, and the edges match the provenance written to the manifest (inputs, outputs, and sketch bases). Inputs outside the scope do not become nodes; only their number (`omitted_input_count`) is returned. The preview is read-only, and pressing a node does not navigate.
+- The export includes the Runs that produced the Assets in the scope (`produced_by_run_id`) and how the inputs of those Runs correspond. For inputs that are not in the scope (not visible, or deleted), no ID is given; only their number is written, as "inputs not included".
+- Contents of the ZIP:
+  - `manifest.json`: the format name and version (`gakei.lineage-export/1`), the export date and time, the GAKEI version, the scope, the starting Asset ID, the list of Assets, and the list of Runs.
+    - Asset: ID, sha256, kind (upload / generated / mask / sketch), MIME type, dimensions, number of bytes, creation date and time, the ID of the Run that produced it and its output order, the base of a sketch (`source_asset_id`), and the file name inside the ZIP.
+    - Run: ID, provider, model, operation, prompt, `params` (the values sent to the API as they are. However, for ComfyUI Runs, values that look secret are replaced with `***`, as in share links (ADR-0029). Decided during implementation, 2026-10-07), state, error, usage, creation and finish date and time, the display name of the person who ran it, and inputs (Asset ID, role, position).
+  - `assets/{asset_id}.{extension}`: the originals, **byte for byte as stored** (lineage is not embedded, so that they can be checked against the sha256).
+- Failed Runs that are related to the Assets in the scope are included too (failures are also evidence. ADR-0005). Failed Runs that did not produce an Asset in the scope are not included.
+- Titles, tags, groups, and embedding vectors are not included (they are not provenance and can be added again on the importing side).
+- For export, the server creates the ZIP and lets the user download it (streamed when it is large).
 
-### 2. 取り込み
-- ストックのアップロードの近くに「系列を取り込む」を置き、ZIP を選ぶ。取り込んだ Asset と Run の持ち主は **取り込んだ利用者** になる(ADR-0025 の見える範囲もその人のもの)。同じインスタンスの別の利用者の系列も、取り込めば自分のものとして見え、続きの Edit ができる。
-- 画像: 各原本を通常の取り込み(`ingest`)で Asset にする。ZIP の sha256 とファイルの中身が一致しなければ、その ZIP 全体を断る。同じ利用者がすでに同じ内容の Asset を持っていれば、それを使う(今のアップロードと同じ。ADR-0025 で他人の Asset は再利用しない)。
-- Run: **新しい Run の行を作り、取り込んだものだと分かるようにする。**
-  - `run.origin = 'import'`。状態は書き出し時のもの(成功・失敗)をそのまま入れ、キューには載せない(実行しない)。`created_by_user_id` は取り込んだ利用者。
-  - 元の記録は、新しい表 `run_import`(run_id、書き出し元の Run ID、元の実行者の表示名、元の作成・終了日時、書き出した GAKEI の版、取り込んだ日時)に置く。来歴の列なので追記のみ(ADR-0003)。
-  - `provider` / `model` / `params` / `prompt` は書き出し時の値をそのまま入れる。この GAKEI に無いプロバイダーやモデルでもよい(実行しないため)。
-  - 入力(`run_input`)は、取り込んだ Asset に付け替える。ZIP に含まれていない入力は付けない(主たる親が欠けることがある)。
-- 画面: Run の詳細と系列グラフで、取り込んだ Run に「取り込み」の印を付け、元の実行者と日時を出す。**検証していない記録である**ことを説明に書く(ZIP は書き換えられるため)。
-- 取り込んだ Run は、MCP の生成の上限(ADR-0023 5章)、料金の集計、実行中・待機中の件数に数えない。
-- 同じ ZIP を同じ利用者がもう一度取り込んだときは、`run_import` の書き出し元の Run ID で見つけて、新しい Run を作らない(Asset も内容で再利用されるので、何も増えない)。別の利用者が取り込めば、その人の分が別に作られる。
-- 上限: ZIP の大きさ(既定 1 GiB、管理者設定は作らず定数)、ファイル数(Asset 1000 件)、1 ファイル 50 MB(アップロードと同じ)、展開後の合計。超えたら中身を読まずに断る。ZIP のパスはファイル名として使わない(展開してディスクに書かない)。
-- 取り込みは 1 回の要求で行い、途中で失敗したら何も残さない(DB は1つのトランザクション。保存先に書いた原本は、内容で共有するので残っても害はない)。
+### 2. Import
+- "Import lineage" is placed near the upload in the stock, and the user chooses a ZIP. The owner of the imported Assets and Runs is **the user who imported them** (the visibility of ADR-0025 is that person's too). Even the lineage of another user of the same instance becomes visible as one's own once imported, and editing can continue from it.
+- Images: each original becomes an Asset through the normal ingestion (`ingest`). If the sha256 in the ZIP does not match the contents of a file, the whole ZIP is refused. If the same user already has an Asset with the same content, that one is used (the same as uploads today. Under ADR-0025, other people's Assets are not reused).
+- Runs: **a new Run row is created, in a way that shows it was imported.**
+  - `run.origin = 'import'`. The state at the time of export (succeeded or failed) is entered as it is, and the Run is not put in the queue (it is not executed). `created_by_user_id` is the user who imported it.
+  - The original record is kept in a new table, `run_import` (run_id, the Run ID at the source, the display name of the original runner, the original creation and finish date and time, the version of the GAKEI that exported it, and the import date and time). These are provenance columns, so they are append-only (ADR-0003).
+  - `provider` / `model` / `params` / `prompt` are entered with their values at the time of export. Providers and models that this GAKEI does not have are fine (because the Run is not executed).
+  - Inputs (`run_input`) are re-linked to the imported Assets. Inputs not included in the ZIP are not attached (the primary parent may be missing).
+- Screens: the run details and the lineage graph put an "Imported" mark on imported Runs and show the original runner and the dates and times. The description says that **the record is unverified** (because a ZIP can be rewritten).
+- Imported Runs are not counted in the MCP generation limit (ADR-0023, section 5), in cost totals, or in the number of running and waiting Runs.
+- When the same user imports the same ZIP again, it is found by the source Run ID in `run_import`, and no new Runs are created (Assets are reused by content too, so nothing is added). If a different user imports it, a separate copy is made for that person.
+- Limits: the size of the ZIP (1 GiB by default; a constant, with no admin setting), the number of files (1000 Assets), 50 MB per file (the same as uploads), and the total size after extraction. If a limit is exceeded, the ZIP is refused without reading its contents. Paths in the ZIP are not used as file names (nothing is extracted to disk).
+- An import is done in one request, and if it fails partway, nothing is left (the DB uses a single transaction. Originals already written to storage are shared by content, so leaving them does no harm).
 
-### 4. 納品モード(GAKEI を使わない相手への提出。2026-10-07 追記)
+### 4. Delivery mode (for people who do not use GAKEI. Added 2026-10-07)
 
-GAKEI を使っていない納品先に、主画像の証跡として系列を渡せるようにする。主画像とは、納品する生成物(その祖先が証跡になる)、または生成に使った素材(その子孫が証跡になる。範囲は「この画像と子孫」か「系列全体」。「この画像と子孫」は 2026-10-07 追記)のこと。
+Make it possible to hand over a lineage, as the record of a main image, to a client who does not use GAKEI. The main image is either the generated image being delivered (its ancestors are the record), or a source material used for generation (its descendants are the record. The scope is "this image and descendants" or "whole lineage". "This image and descendants" was added 2026-10-07).
 
-- **範囲と目的の対応(2026-10-07 追記):** 「この画像と祖先」は、納品する生成物(主画像)が **どう作られたか** を示す。「この画像と子孫」は、素材(主画像)を **何に使ったか** を示す。「系列全体」はその両方。書き出しの画面の範囲の説明と、`index.html` の冒頭(範囲ごとの1文。「この画像と子孫」では主画像の欄を「主画像(素材)」と呼ぶ)で、この目的を明示する。
-- 書き出しの画面で **「GAKEI に取り込む」/「納品用」** を選ぶ。範囲の選び方(この画像と祖先 / この画像と子孫 / 系列全体)と、範囲の計算・見える範囲・削除済みの扱いは 1 章と同じ。
-- 納品用の ZIP の中身(1 章の中身に加える):
-  - `index.html`: ZIP を展開してブラウザで開くと見られる 1 枚のページ。**オフラインで動く**(外部の CSS・JS・フォントを読まない。画像は同じ ZIP の `assets/` を相対パスで参照する)。次を載せる。
-    - 範囲に応じた記録の目的の1文(上の対応)、主画像(起点)と、その系列の図(Asset と生成の実行の二部グラフ。主画像を強調する)。図はサーバーで SVG として作り、JS が無くても見られる。
-    - 画像ごとに: 縮小表示、ファイル名、sha256、寸法、形式、作成日時、種類(アップロード / 生成 / マスク / スケッチ)。
-    - 生成の実行ごとに: プロバイダーとモデル、操作(生成 / 編集)、プロンプト、主なパラメーター、入力と出力、状態、日時。ComfyUI の秘密に見える値は伏せる(1 章と同じ)。取り込んだ記録(2 章)は「取り込み・未検証」と明示する。
-    - 書き出した日時、GAKEI の版、範囲、この ZIP が改ざんの検出や署名を伴わないこと(sha256 は manifest と HTML に載せるので、画像が差し替わっていないかは確かめられる)。
-  - `README.txt`: GAKEI の簡単な説明(セルフホストの画像生成ツールであること、リポジトリ `https://github.com/zolgear/gakei`)と、この ZIP の中身(`index.html`、`assets/`、`manifest.json`)の説明。日本語と英語を併記する。
-  - `manifest.json` と `assets/` は 1 章と同じ(納品用の ZIP も GAKEI に取り込める)。
-- **実行者の名前は、書き出すときに含めるかを選ぶ(既定は含めない)。** 含めないときは、HTML にも manifest にも名前を書かない(manifest の `created_by_name` は null)。
-- HTML と README の言語は、書き出した利用者の表示言語(ADR-0015)に合わせる。README は常に日英併記。
-- 失敗した実行は、1 章と同じ規則(範囲の画像を生んだものだけ)で、追加では載せない。
+- **How scopes correspond to purposes (added 2026-10-07):** "This image and ancestors" shows **how the delivered image (the main image) was made**. "This image and descendants" shows **what a source material (the main image) was used for**. "Whole lineage" shows both. This purpose is stated in the description of the scopes on the export screen and at the top of `index.html` (one sentence per scope. For "This image and descendants", the main image field is called "Main image (source asset)").
+- On the export screen, choose **"Import into GAKEI" / "For delivery"**. How the scope is chosen (this image and ancestors / this image and descendants / whole lineage), how it is computed, the visibility, and the handling of deleted items are the same as in section 1.
+- Contents of the delivery ZIP (added to the contents in section 1):
+  - `index.html`: a single page that can be viewed by extracting the ZIP and opening it in a browser. **It works offline** (it loads no external CSS, JS, or fonts. Images refer to `assets/` in the same ZIP by relative path). It contains the following.
+    - One sentence on the purpose of the record for the scope (the correspondence above), the main image (the starting point), and a diagram of its lineage (a bipartite graph of Assets and generation runs, with the main image highlighted). The diagram is made as SVG on the server and can be viewed without JS.
+    - For each image: a reduced view, file name, sha256, dimensions, format, creation date and time, and kind (upload / generated / mask / sketch).
+    - For each generation run: provider and model, operation (generate / edit), prompt, main parameters, inputs and outputs, state, and date and time. ComfyUI values that look secret are masked (as in section 1). Imported records (section 2) are clearly marked "Imported, unverified".
+    - The export date and time, the GAKEI version, the scope, and a statement that this ZIP comes with no tamper detection or signature (the sha256 values are in the manifest and the HTML, so it can be checked whether an image has been replaced).
+  - `README.txt`: a short description of GAKEI (that it is a self-hosted image generation tool, and the repository `https://github.com/zolgear/gakei`) and of the contents of this ZIP (`index.html`, `assets/`, `manifest.json`). It is written in both Japanese and English.
+  - `manifest.json` and `assets/` are the same as in section 1 (a delivery ZIP can also be imported into GAKEI).
+- **Whether to include the names of the people who ran the generations is chosen when exporting (not included by default).** When they are not included, the names are written neither in the HTML nor in the manifest (`created_by_name` in the manifest is null).
+- The language of the HTML and the README follows the display language of the user who exported (ADR-0015). The README is always in both Japanese and English.
+- Failed runs follow the same rule as section 1 (only those that produced an image in the scope) and are not added beyond that.
 
-### 3. 作らないもの
-- MCP のツール(持ち出し・取り込み)。必要になったら決める。
-- 書き出しへの署名、取り込んだ記録の検証(C2PA と同じく非ゴール。ADR-0001)。
-- タイトル・タグ・グループの持ち出し。
+### 3. What is not built
+- MCP tools (export and import). To be decided when they become necessary.
+- Signing exports, and verifying imported records (a non-goal, like C2PA. ADR-0001).
+- Exporting titles, tags, and groups.
 
-### 5. IP 素材(2026-11-01 追記)
+### 5. IP materials (added 2026-11-01)
 
-IP 素材とその派生物(ADR-0059)を含む系列も、見える人なら書き出せる(原本の持ち出しは止めず、記録する)。含まれる IP ごとに証跡(`export.lineage`)を残す。manifest に IP の情報は入れない(必要になったら足す)。
+A lineage that contains IP materials or their derivatives (ADR-0059) can also be exported by anyone who can see it (taking originals out is not stopped, but recorded). An audit log entry (`export.lineage`) is left for each IP contained. IP information is not put in the manifest (it will be added if it becomes necessary).
 
 ## Options Considered
 
-### 取り込んだ Run の扱い
+### How to handle imported Runs
 
-#### A. `origin = 'import'` の Run を作り、元の記録を `run_import` に置く(採用)
-**Pros:** 系列グラフ・Run の詳細・続きの Edit が、今の仕組みのまま使える。取り込んだものは印で見分けられる。
-**Cons:** 実行していない Run の行が増える。集計などで `origin` を見て除く必要がある。
+#### A. Create a Run with `origin = 'import'` and keep the original record in `run_import` (adopted)
+**Pros:** The lineage graph, the run details, and continued editing all work with today's mechanisms. Imported items can be told apart by a mark.
+**Cons:** There are more rows for Runs that were not executed. Totals and similar processing have to look at `origin` and exclude them.
 
-#### B. 画像だけ取り込み、記録は埋め込み(未検証)ノードとして見せる(ADR-0014 と同じ)
-**Pros:** Run の表に手を入れない。
-**Cons:** 祖先の画像を Asset にしても、Run でつながらないので系列グラフがつながらない。続きの Edit の親子は付くが、祖先は「未検証の埋め込み」としてしか見えず、要望(系列ごとコピー)に合わない。
+#### B. Import only the images, and show the records as embedded (unverified) nodes (the same as ADR-0014)
+**Pros:** The Run table is not touched.
+**Cons:** Even if ancestor images become Assets, they are not connected by Runs, so the lineage graph is not connected. The parent-child links of continued edits are made, but ancestors are visible only as "unverified embedded" items, which does not meet the request (copying the whole lineage).
 
-#### C. 元の Run ID のまま行を作る
-**Cons:** 別のインスタンスや同じインスタンスで ID が衝突する。同じインスタンスの他人の Run と同じ ID を持つと、見える範囲(ADR-0025)の判定が混乱する。
+#### C. Create rows with the original Run IDs
+**Cons:** IDs collide, on another instance or on the same one. Having the same ID as another person's Run on the same instance would confuse the visibility decision (ADR-0025).
 
 ## Trade-off Analysis
 
-要望の中心は「他人の系列を自分の系列として続けたい」ことで、系列グラフがつながらない B では満たせない。A は来歴の表に「実行していない Run」を加えるが、`origin` と `run_import` で区別でき、追記のみの規則も守れる。取り込んだ記録は ZIP を信じるしかないので、画面で未検証であることを明示する。
+The core of the request is "to continue someone else's lineage as one's own", and B, where the lineage graph is not connected, cannot meet it. A adds "Runs that were not executed" to the provenance table, but `origin` and `run_import` distinguish them, and the append-only rule is kept. There is no choice but to trust the ZIP for imported records, so the screen states clearly that they are unverified.
 
 ## Consequences
 
-- Run に `origin = 'import'` が加わる。Run を数える処理(上限、料金、実行中の件数、履歴の絞り込み)は、取り込みを数えるかを決める必要がある(数えないのを既定にする)。
-- 新しい表 `run_import`。
-- 同じインスタンスの他人の系列も、ZIP を介せば自分のものとしてコピーできる(見える範囲の原則は変えない。見せたい側が書き出して渡す操作が要る)。
+- Runs gain `origin = 'import'`. Processing that counts Runs (limits, costs, the number running, history filters) has to decide whether to count imports (not counting them is the default).
+- A new table, `run_import`.
+- Another person's lineage on the same instance can also be copied as one's own by way of a ZIP (the principle of visibility does not change. The side that wants to show it has to export it and hand it over).
 
 ## Action Items
 
-1. [x] 持ち出し: `manifest.json` の形式、ZIP のストリーミング、画面(ビューア・系列グラフ)
-2. [x] 取り込み: 検証(大きさ、sha256、形式の版)、Asset と Run の作成、`run_import`、二重取り込みの扱い、画面
-3. [x] 取り込んだ Run の表示(印、元の実行者と日時、未検証の説明)と、数える処理からの除外
-4. [x] ADR-0001 の非ゴール表と ADR-0003 に、この ADR への注記
-5. [x] 4 章(納品モード: `index.html`、`README.txt`、実行者名の選択)
-6. [x] 1 章の範囲「この画像と子孫」(`descendants`。書き出しだけ、共有リンクには足さない。2026-10-07)
+1. [x] Export: the format of `manifest.json`, streaming the ZIP, screens (viewer, lineage graph)
+2. [x] Import: validation (size, sha256, format version), creating Assets and Runs, `run_import`, handling of repeated imports, screens
+3. [x] Displaying imported Runs (the mark, the original runner and dates and times, the explanation that they are unverified), and excluding them from processing that counts
+4. [x] Notes pointing to this ADR in the non-goals table of ADR-0001 and in ADR-0003
+5. [x] Section 4 (delivery mode: `index.html`, `README.txt`, choosing whether to include the names of the people who ran the generations)
+6. [x] The scope "This image and descendants" in section 1 (`descendants`. Export only, not added to share links. 2026-10-07)

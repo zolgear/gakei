@@ -1,164 +1,164 @@
-# ADR-0056: グループの提案(画像の埋め込みで集まりを見つけ、グループにする案を出す)
+# ADR-0056: Group suggestions (find clusters with image embeddings and propose them as groups)
 
 **Status:** Proposed
 **Date:** 2026-10-24
 
 ## Context
 
-グループ(ADR-0022)は手で作る入れものである。生成と取り込みを重ねると、どのグループにも入っていない画像が数百枚たまり、手で振り分けるのは手間がかかる。ADR-0022 は入り口の (c) として「種類ごとに自動で分類する」を後続に置き、ADR-0033 1章は「埋め込みをもとにしたグループへの自動振り分け」を今回作らないものに挙げていた。
+Groups (ADR-0022) are containers made by hand. As generation and imports pile up, hundreds of images that are in no group accumulate, and sorting them by hand takes effort. ADR-0022 left "classify automatically by type" for later as entry point (c), and ADR-0033 section 1 listed "automatic sorting into groups based on embeddings" among the things not built this time.
 
-利用者から、画像の埋め込み(ADR-0033、ADR-0044)で似た画像の集まりを見つけ、グループにする案を出してほしいと求められた。決めるのは人で、案を見て受け入れたものだけをグループにする。
+A user asked for GAKEI to find clusters of similar images with image embeddings (ADR-0033, ADR-0044) and propose them as groups. A person decides: only the proposals they look at and accept become groups.
 
-関連する決まり:
+Related rules:
 
-- ADR-0001: 非ゴールに「自動品質採点」と「汎用 DAM(フォルダ階層)」がある。
-- ADR-0022: 1つの Asset が属するグループは1つだけ。グループに入れる操作は常に「移す」。グループは証跡ではない。
-- ADR-0025: 認証モードでは本人のものだけを見せる。一覧は `asset_visible` / `group_visible` を通す。
-- ADR-0033: 埋め込みは `model_key` ごとに保存し、使うのは管理者が選んだ1つ。無効・使えないときの API は 409。
-- ADR-0041: タグ辞書(タグのカテゴリーと訳)。
-- ADR-0051: 外部の AI へ送る処理は `ai.before_send` を通す。
-- ADR-0054: 履歴の似た画像の順。球面 k-means と、プロセス内のキャッシュ。
+- ADR-0001: The non-goals include "automatic quality scoring" and "general-purpose DAM (folder hierarchy)".
+- ADR-0022: An Asset belongs to only one group. Putting it into a group is always a "move". Groups are not provenance.
+- ADR-0025: In authentication mode, users see only their own images. Lists go through `asset_visible` / `group_visible`.
+- ADR-0033: Embeddings are stored per `model_key`, and only the one the administrator chose is used. When embeddings are disabled or unusable, the API returns 409.
+- ADR-0041: Tag dictionaries (tag categories and translations).
+- ADR-0051: Processing that sends anything to an external AI goes through `ai.before_send`.
+- ADR-0054: The similar-images order in the history. Spherical k-means and an in-process cache.
 
 ## Decision
 
-### 1. 範囲
+### 1. Scope
 
-- **自動では何も保存しない。** 提案は表示のたびに計算するだけで、DB に書かない。グループを作る・画像を入れるのは、人が提案を見て「グループにする」「(グループ名)に追加」を押したときだけ。
-- 提案はグループの名前を付けない(名前の欄は空で、人が入力する)。管理者が有効にしていれば、LLM による名前の候補を名前の欄の下に出す(6章。人が選ぶ)。
-- 対象は似た画像・重複と同じ(`AssetFilter`。見える、削除されていない、マスクと領域の四角でない、画像を残さなかったものでない Asset)で、使うモデルのベクトルがあるもの。種類(生成・アップロード・スケッチ・合成)は問わない。
-- 画像の良し悪しは判定しない。似ているものを集めるだけで、ADR-0001 の非ゴール「自動品質採点」には当たらない。グループは階層を持たないままで、「汎用 DAM」にも当たらない。
+- **Nothing is saved automatically.** Suggestions are only computed each time they are displayed, and are not written to the DB. A group is created, or images are added, only when a person looks at a suggestion and presses "Create group" or "Add to (group name)".
+- Suggestions do not name the group (the name field is empty, and a person fills it in). If the administrator has enabled it, name candidates from an LLM appear below the name field (section 6. A person chooses).
+- The images covered are the same as for similar images and duplicates (`AssetFilter`: Assets that are visible, not deleted, not masks or region boxes, and not ones whose image was withheld) and must have a vector of the model in use. The kind (generated, upload, sketch, composite) does not matter.
+- Whether an image is good or bad is not judged. This only gathers similar things, so it does not fall under the "automatic quality scoring" non-goal of ADR-0001. Groups still have no hierarchy, so it does not fall under "general-purpose DAM" either.
 
-### 2. 集め方
+### 2. How images are clustered
 
-検証(208 枚の実データ。Options Considered)で決めた方式。
+This method was decided by testing (208 images of real data. See Options Considered).
 
-1. 使うモデルのベクトルを L2 正規化する。
-2. **HDBSCAN**(scikit-learn の `sklearn.cluster.HDBSCAN`)で集める。`metric=cosine`、`min_cluster_size=5`、`min_samples=2`。
-   - **3000 件を超えたら**、メモリを守るため PCA で 50 次元に落とし、ユークリッド距離で集める。コサインの全組の距離(3000 件で約 72MB)を作らないため。正規化したベクトルなので、ユークリッド距離の順はコサインとほぼ同じになる。
-3. **外れ値はそのまま外れ値として残す。** どの集まりにも入れない。HDBSCAN は全体を1つの集まりにはしない(`allow_single_cluster` は既定の false のまま)。対象の画像がどれも似ていて1つの塊にしか見えないときは、提案は出ず、すべて未分類になる。
-4. **細かく分ける(選んだときだけ):** 対象全体の 20% を超える大きな集まりは、球面 k-means(k は 2〜6 からシルエット係数(コサイン)で選ぶ)で割る。割った各片が `min_cluster_size` に満たない k は選ばない。どの k も満たさなければ割らない。検証では、大きな集まりが意味のある細分に分かれた。既定は「標準」(割らない)。
-5. 集まりの中の画像は、集まりの重心(正規化した平均)に近い順に並べる。先頭 12 枚を表紙にする。
+1. L2-normalize the vectors of the model in use.
+2. Cluster them with **HDBSCAN** (`sklearn.cluster.HDBSCAN` in scikit-learn), with `metric=cosine`, `min_cluster_size=5`, and `min_samples=2`.
+   - **Above 3000 images**, to protect memory, reduce to 50 dimensions with PCA and cluster by Euclidean distance. This avoids building the cosine distances of all pairs (about 72MB for 3000 images). The vectors are normalized, so the order by Euclidean distance is almost the same as by cosine.
+3. **Outliers stay outliers.** They are not put into any cluster. HDBSCAN does not make everything into a single cluster (`allow_single_cluster` stays at its default of false). When all the images covered are similar and look like only one cluster, there are no suggestions and everything is unclassified.
+4. **Finer splitting (only when selected):** A large cluster that exceeds 20% of all the images covered is split with spherical k-means (k is chosen from 2 to 6 by the silhouette coefficient (cosine)). A k that produces a piece smaller than `min_cluster_size` is not chosen. If no k qualifies, the cluster is not split. In testing, large clusters split into meaningful subdivisions. The default is "Normal" (no splitting).
+5. Images in a cluster are ordered by closeness to the cluster's centroid (the normalized mean). The first 12 are the cover.
 
-**集める計算は、対象(1章)の全件で行う。** 既存のグループに入っている画像も含める。グループに入っている画像は、集まりの手がかり(どのグループに近いか)と、追加先の候補(4章)に使う。
+**Clustering runs on all the images covered (section 1).** This includes images that are already in a group. Images in a group serve as clues for the clusters (which group a cluster is close to) and for choosing where to add images (section 4).
 
-### 3. 対象の範囲(既定は「グループ外だけ」)
+### 3. Which images are suggested (default: "Ungrouped only")
 
-- **グループ外だけ(既定、`scope=ungrouped`):** 提案に入れるのは、削除されていないどのグループにも入っていない画像だけ(ストックの「グループなし」と同じ定義)。グループに入っている画像は提案に入れないので、受け入れても**別のグループから移ることは起きない**。
-- **すべて(`scope=all`):** グループに入っている画像も提案に入れる。受け入れると、ADR-0022 の規則で元のグループから移る。提案に `moving_count`(別のグループから移る枚数)を付け、1枚以上あれば画面は受け入れる前に確認する。
-- 見えないグループ(認証モードで他人のもの)に入っている画像は、どちらの範囲でも提案に入れない(見えないところから黙って移さない)。
+- **Ungrouped only (default, `scope=ungrouped`):** Suggestions contain only images that are not in any group that has not been deleted (the same definition as "Ungrouped" in the stock). Images in a group are not put into suggestions, so accepting one **never moves an image out of another group**.
+- **All (`scope=all`):** Suggestions also contain images that are in a group. On acceptance, they move from their original group under the rules of ADR-0022. The suggestion carries `moving_count` (the number of images that move from another group), and if it is 1 or more, the UI asks for confirmation before accepting.
+- Images in a group the user cannot see (someone else's, in authentication mode) are not put into suggestions in either scope (images are not silently moved from somewhere out of sight).
 
-### 4. 既存のグループとの重なり
+### 4. Overlap with existing groups
 
-- 集まりの画像のうち **50% 以上が同じ既存のグループ**(見える、削除されていない)に入っていれば、その集まりは「(グループ名)に n 枚を追加」の提案にする(`target_group`)。提案の画像は、まだそのグループに入っていないもの(範囲の規則に従う)。追加する画像が無ければ、提案にしない。
-- それ以外は「新しいグループにする」の提案。新しいグループの提案は、提案に入る画像が `min_cluster_size`(5)枚以上のときだけにする(大半が既存のグループに入っている集まりの残り数枚を、新しいグループにしない)。
-- 提案に入らなかった、どのグループにも入っていない画像(外れ値と、上の規則で提案から落ちた画像)は「未分類」(`outlier_ids`)として返す。グループに入っている画像は、置き場所があるので未分類にしない。画面は最後に畳んで1つ出す。
+- If **50% or more** of the images in a cluster are **in the same existing group** (visible, not deleted), the cluster becomes a suggestion to "add n images to (group name)" (`target_group`). The images in the suggestion are those not yet in that group (subject to the scope rules). If there are no images to add, there is no suggestion.
+- Otherwise, it is a suggestion to "make a new group". A new group is suggested only when the suggestion contains at least `min_cluster_size` (5) images (so that the last few images of a cluster that is mostly in existing groups do not become a new group).
+- Images that did not make it into a suggestion and are in no group (outliers, and images dropped from suggestions by the rules above) are returned as "Unclassified" (`outlier_ids`). Images in a group already have a place, so they are not unclassified. The UI shows them last, as one collapsed section.
 
-### 5. 特徴的なタグと作品
+### 5. Characteristic tags and works
 
-名前は付けないが、何の集まりかの手がかりとして提案のカードに出す。
+These do not name the group, but appear on the suggestion card as a clue to what the cluster is.
 
-- **タグ:** 英語のタグ(ASCII の名前。WD Tagger などの元のタグで、訳したタグは数えない)を、画像ごとに数える(人が消したタグは数えない)。
-  - informative Dirichlet prior 付きの log-odds(事前分布は対象全体での出現数)で、集まりとそれ以外を比べ、集まりに偏るタグを選ぶ。
-  - 条件は z > 1.5、集まりでの出現率 25% 以上、対象全体での出現率 50% 以下。全体に広いタグ(1girl、solo など)は全体の出現率の上限で落ちる。
-  - z の大きい順に最大 8 個。表示はタグ辞書の訳(あれば)で、無ければタグのまま。訳を出すのは、ほかのタグの表示と同じく、画面の言語が日本語で訳を出す設定のときだけ(ADR-0041)。
-- **作品:** 次のどちらかを、画像ごとに作品の名前として数える(1枚の画像は同じ作品を1回だけ数える)。
-  - 有効なタグ辞書(体系が `danbooru`)のカテゴリーが 3(作品)のタグは、その名前。
-  - カテゴリーが 4(キャラクター)のタグ、または辞書に無いタグで、末尾が括弧書き(`aru (blue archive)`)なら、括弧の中(`blue archive`)。`cosplay` は除く。辞書に無いタグを括弧書きだけで数えるときは、一般のタグの括弧書き(`star (sky)` など)を作品と取り違えないよう、よく出る一般の括弧書き(sky、object、weapon など)も除く。
-  - 辞書に載っていて、カテゴリーが 3・4 以外のタグは数えない。
-  - 最も多い作品と、その割合(集まりの枚数に対する)を出す。2枚以上かつ 25% 以上のときだけ。訳があれば添える。
+- **Tags:** English tags (ASCII names. The original tags from WD Tagger and the like. Translated tags are not counted) are counted per image (tags removed by a person are not counted).
+  - The cluster is compared with everything else by log-odds with an informative Dirichlet prior (the prior is the number of occurrences across all the images covered), and tags skewed toward the cluster are chosen.
+  - The conditions are z > 1.5, an occurrence rate of at least 25% in the cluster, and an occurrence rate of at most 50% across all the images covered. Tags common to everything (1girl, solo, and so on) drop out because of the cap on the overall rate.
+  - Up to 8 tags, in descending order of z. They are displayed with the translation in the tag dictionary if there is one, and otherwise as the tag itself. As with other tags, translations are shown only when the display language is Japanese and the setting to show translations is on (ADR-0041).
+- **Works:** Either of the following is counted per image as the name of a work (one image counts the same work only once).
+  - For a tag whose category in an enabled tag dictionary (scheme `danbooru`) is 3 (work), its name.
+  - For a tag of category 4 (character), or a tag not in the dictionary, that ends in parentheses (`aru (blue archive)`), the part inside the parentheses (`blue archive`). `cosplay` is excluded. When a tag not in the dictionary is counted by its parentheses alone, common general qualifiers (sky, object, weapon, and so on) are also excluded, so that parentheses on general tags (such as `star (sky)`) are not mistaken for works.
+  - Tags that are in the dictionary with a category other than 3 or 4 are not counted.
+  - The most common work and its share (of the images in the cluster) are shown, only when it has at least 2 images and at least 25%. A translation is added if there is one.
 
-### 6. 名前の候補(LLM)
+### 6. Name candidates (LLM)
 
-> 2026-11-06 注記(ADR-0063): 名前の候補の接続先とモデル名は任意の上書きになった。上書きが無ければ、名前を付ける集まりにローカルの画像が1枚でもあればローカル、無ければ外部の既定の送り先を使う。
+> Note 2026-11-06 (ADR-0063): The connection and model name for name candidates became an optional override. Without an override, the local default target is used if the clusters to be named contain even one local image, and otherwise the external default target is used.
 
-2026-10-24 に追記。提案の名前の欄に、LLM が考えた名前の候補を出す。
+Added on 2026-10-24. Name candidates thought up by an LLM appear at the name field of a suggestion.
 
-- **人が選ぶ前提。** 候補は名前の欄の下にチップで出し、押すと欄に入る(直してから「グループにする」を押す)。自動では確定しない。提案の一覧の応答の `name` は今も null のまま。
-- **使う接続先:** 管理者設定の「グループ名の候補」で、LLM の接続先(ADR-0032)とモデルを選び、有効にする。既定は無効で、無効・使えない間は候補を取りに行かず、提案のページにも何も出さない。接続先は Structured Outputs に対応するものを選ぶ(領域の検出(ADR-0053)と同じ判定)。
-- **1回にまとめる:** 提案のページを開いた後、表示中の提案のうち新しいグループの提案(`target_group` の無いもの)を1回の呼び出しにまとめて送り、集まりごとに候補を3つ返させる。まとめて送るのは、集まり同士を見分けられる名前にさせるため。既存のグループへの追加の提案は名前が要らないので送らない。提案の計算とは別のリクエストにし、候補が遅れても、失敗しても、提案のページはそのまま使える。
-- **送るのはタグだけ:** 集まりごとの特徴的なタグ(5章と同じ方法で、上位 15 個。英語の元の表記)と、集まりの中・対象全体での出現率、タグ辞書で作品・キャラクターと分かるタグの印、作品の集計(5章と同じ数え方で、10% 以上の上位3つ)。画像、プロンプト、自動タイトル、既存のグループの名前は送らない。
-  - 自動タイトル(ADR-0024)は自由文で、何が書いてあるかを語の単位で選り分けられないので送らない。
-- **外部の接続先へはセンシティブなタグを送らない:** 接続先(ADR-0051 3章の `locality`)が `external` のとき、性的な内容を表すタグを外してから送る。基準は、レーティングの引き上げの表(ADR-0049)の x 以上のタグと、同じ系統の語を含むタグ。語の単位で判定し、一部に含むだけの語は外さない。r 段階のタグ(水着など)は外さない。外した分は次のタグで埋める。作品の集計も、外したタグからは数えない。判定は `app/domain/sensitive_tags.py` に置き、ほかの機能からも使える形にする。
-  - `local` の接続先へは制限なく送る(組織の中で閉じるため)。
-- **`ai.before_send`:** 目的 `group_naming` を足して通す(ADR-0051 の 2026-10-24 追記)。本文は、フィルターの後の、実際に送る文面。拒否されたら候補を出さない。
-- **FAKE_PROVIDER=1:** ダミーの候補を返す。
+- **A person chooses.** Candidates appear as chips below the name field, and pressing one puts it into the field (the user can edit it before pressing "Create group"). Nothing is confirmed automatically. `name` in the response of the suggestion list is still null.
+- **Connection used:** In "Group name suggestions" in the admin settings, choose an LLM connection (ADR-0032) and a model, and enable it. It is disabled by default. While it is disabled or unusable, candidates are not requested and nothing about them is shown on the suggestions page. The connection must support Structured Outputs (the same check as region detection (ADR-0053)).
+- **One combined call:** After the suggestions page opens, the displayed suggestions for new groups (those without `target_group`) are sent together in one call, which returns 3 candidates per cluster. They are sent together so that the names distinguish the clusters from each other. Suggestions to add to an existing group need no name and are not sent. This is a separate request from computing the suggestions, so the suggestions page stays usable even if the candidates are late or fail.
+- **Only tags are sent:** The characteristic tags of each cluster (the same method as section 5, the top 15, in the original English form), their occurrence rates in the cluster and across all the images covered, marks on tags that the tag dictionary identifies as works or characters, and the tally of works (counted the same way as section 5, the top 3 at 10% or more). Images, prompts, automatic titles, and the names of existing groups are not sent.
+  - Automatic titles (ADR-0024) are free text, and what they say cannot be screened word by word, so they are not sent.
+- **Sensitive tags are not sent to external connections:** When the connection (`locality` in ADR-0051 section 3) is `external`, tags that express sexual content are removed before sending. The tags removed are those at x or above in the table of tags that raise the rating (ADR-0049), and those that contain a word of the same family. Matching is by whole word, and words that merely contain such a word as a part are not removed. Tags at the r level (swimsuits and so on) are not removed. The gaps are filled with the next tags. Removed tags are not counted in the tally of works either. The check lives in `app/domain/sensitive_tags.py`, in a form that other features can use.
+  - Everything is sent to `local` connections without restriction (because it stays within the organization).
+- **`ai.before_send`:** The purpose `group_naming` is added and calls go through it (the 2026-10-24 addition to ADR-0051). The body is the text actually sent, after filtering. If it is denied, no candidates are shown.
+- **FAKE_PROVIDER=1:** Returns dummy candidates.
 
 ### 7. API
 
-すべて `require_user`。
+All of them use `require_user`.
 
-| メソッド | パス | 内容 |
+| Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/asset-groups/suggestions?scope=ungrouped\|all&granularity=normal\|fine` | 提案の一覧。埋め込みが無効・使えなければ 409(`embeddings_unavailable`) |
-| `POST` | `/api/asset-groups/suggestions/accept` | `{name?, target_group_id?, asset_ids}` のどちらか一方。名前なら新しいグループを作って入れ、`target_group_id` ならそのグループへ移す。1回のトランザクションで行い、更新後のグループの行を返す |
-| `POST` | `/api/asset-groups/suggestions/names` | `{scope, granularity, suggestion_ids?}`。提案を同じ条件で計算し直し、新しいグループの提案に名前の候補を3つずつ付ける(6章)。応答は `{model, items: [{suggestion_id, candidates}]}` |
-| `GET` / `PATCH` | `/api/settings/group-naming` | 名前の候補の設定(`enabled`、`connection_id`、`model`)と、使えるか(`usable`)。読むのは全ログイン者、変えるのは管理者だけ |
+| `GET` | `/api/asset-groups/suggestions?scope=ungrouped\|all&granularity=normal\|fine` | List of suggestions. 409 (`embeddings_unavailable`) if embeddings are disabled or unusable |
+| `POST` | `/api/asset-groups/suggestions/accept` | `{name?, target_group_id?, asset_ids}`, with exactly one of the first two. With a name, creates a new group and adds the images. With `target_group_id`, moves them to that group. Done in one transaction, and returns the updated group row |
+| `POST` | `/api/asset-groups/suggestions/names` | `{scope, granularity, suggestion_ids?}`. Recomputes the suggestions under the same conditions, and gives each suggestion for a new group 3 name candidates (section 6). The response is `{model, items: [{suggestion_id, candidates}]}` |
+| `GET` / `PATCH` | `/api/settings/group-naming` | Settings for name candidates (`enabled`, `connection_id`, `model`) and whether they are usable (`usable`). All signed-in users can read, and only administrators can change |
 
-- 応答は `{model_key, scope, granularity, scanned, truncated, suggestions: [...], outlier_ids, assets: [...]}`。
-  - 提案の各項目: `id`(提案の画像の id を並べた sha256 の先頭。同じ入力なら同じ)、`size`、`member_ids`(重心に近い順)、`cover_ids`(先頭 12)、`top_tags: [{tag, label, rate, global_rate}]`、`franchise: {name, label, rate} | null`、`target_group: {id, name, overlap} | null`、`moving_count` と `moving_ids`(別のグループから移る画像)、`name: null`(名前の候補は別のリクエスト。6章)。
-  - `assets` は提案と未分類に出る画像のサムネイルに要る項目(種類、焦点、レーティング(ADR-0049)など。`AssetSummary`)。
-- 受け入れは既存の作成(`POST /api/asset-groups`)とメンバーの追加(`POST /api/asset-groups/{id}/assets`、1〜200件)でもできるが、提案は 200 枚を超えうるので、作成と追加を1回で行う受け入れの API を足す(上限 5000 件)。可視性は既存の関数(`get_visible_group`、`add_members` の `asset_visible`)を通す。見えない・削除済みの画像を含めば 404 で全体を拒む。
-- 新しいグループは既存の作成と同じく先頭に入る。
-- 一度に見る画像は新しい順に 10000 件まで。超えたら古い画像を見ず、`truncated` を立てる。
-- MCP には今は足さない(Action Items)。
+- The response is `{model_key, scope, granularity, scanned, truncated, suggestions: [...], outlier_ids, assets: [...]}`.
+  - Fields of each suggestion: `id` (the beginning of the sha256 over the sorted ids of the suggestion's images. The same input gives the same id), `size`, `member_ids` (in order of closeness to the centroid), `cover_ids` (the first 12), `top_tags: [{tag, label, rate, global_rate}]`, `franchise: {name, label, rate} | null`, `target_group: {id, name, overlap} | null`, `moving_count` and `moving_ids` (images that move from another group), and `name: null` (name candidates are a separate request. Section 6).
+  - `assets` has the fields needed for the thumbnails of images in suggestions and in unclassified (kind, focal point, rating (ADR-0049), and so on. `AssetSummary`).
+- Accepting could also be done with the existing calls to create a group (`POST /api/asset-groups`) and add members (`POST /api/asset-groups/{id}/assets`, 1 to 200 items). But a suggestion can exceed 200 images, so an accept API that creates and adds in one call is added (up to 5000 items). Visibility goes through the existing functions (`get_visible_group`, and `asset_visible` in `add_members`). If any image is not visible or is deleted, the whole request is rejected with 404.
+- A new group goes to the top, the same as with the existing creation.
+- At most 10000 images are looked at in one go, newest first. Above that, older images are not looked at and `truncated` is set.
+- Nothing is added to MCP for now (Action Items).
 
-### 8. 計算のコストとキャッシュ
+### 8. Computation cost and cache
 
-- **コスト:** HDBSCAN(コサイン)は全組の距離を作るので、3000 件で約 0.5 秒・約 72MB。3000 件を超えたら PCA 50 次元のユークリッドにする。1万件で約 6 秒(一般的な VM の CPU)。タグの集計は画像とタグの行を1回読むだけ。
-- **キャッシュ:** 集めた結果(集まりごとの画像の並びと外れ値)をプロセス内の LRU に直近 8 件持つ。鍵は `model_key`、埋め込みの版(`Embedder.version`。ベクトルを書くたびに上がる)、対象の asset_id の集合の要約(sha256)、パラメーター(粒度と HDBSCAN の設定)。永続化しない(再起動で消える)。
-  - 範囲(`scope`)と、グループの所属・タグは鍵に入れない。集めた結果に後から当てはめるので、提案を受け入れてグループが変わっても、集め直さずに次の提案を返せる。
-  - 画像の追加・削除や埋め込みの更新で鍵が変わり、集め直す。
+- **Cost:** HDBSCAN (cosine) builds the distances of all pairs, so 3000 images take about 0.5 seconds and about 72MB. Above 3000, it switches to Euclidean distance on 50 PCA dimensions. 10,000 images take about 6 seconds (on the CPU of an ordinary VM). Tallying tags only reads the image and tag rows once.
+- **Cache:** The clustering results (the order of images in each cluster, and the outliers) are held in an in-process LRU for the most recent 8 entries. The key is the `model_key`, the embedding version (`Embedder.version`, which goes up each time a vector is written), a digest of the set of asset_ids covered (sha256), and the parameters (granularity and the HDBSCAN settings). It is not persisted (it is lost on restart).
+  - The scope (`scope`), group membership, and tags are not in the key. They are applied to the clustering results afterwards, so even when accepting a suggestion changes the groups, the next suggestions can be returned without clustering again.
+  - Adding or deleting images or updating embeddings changes the key, and the images are clustered again.
 
-### 9. 画面
+### 9. UI
 
-- ストックの見出しの「⋯」に「グループの提案」を足す。埋め込みが使えるときだけ出す(重複の候補と同じ条件)。ページは `/stock/group-suggestions`。
-- 上に「対象: グループ外だけ / すべて」と「粒度: 標準 / 細かく」の切り替え。説明文は置かない。
-- 提案のカード: サムネイル(最大 12、多ければ「+n」で残りも開く)、枚数、特徴的なタグのチップ、作品、名前の入力欄(空。名前の候補があれば、その下にチップで出す。6章)、「グループにする」のボタン。既存のグループへの追加の提案では、名前の欄の代わりに「(グループ名)に追加」のボタン。
-- カードの画像は押すと提案から外せる(もう一度押すと戻す)。外した画像は受け入れの対象にしない。
-- 受け入れたら、そのカードを畳んで結果(作ったグループ)を出す。ストックと履歴の一覧を取り直す。
-- 最後に「未分類」の枠を1つ、畳んで出す。
-- サムネイルはレーティングのマスク(ADR-0049)を既存の部品(`AssetThumb`)で守る。768px 未満でも使えること(ADR-0009)。
+- Add "Group suggestions" to "⋯" in the stock heading. It is shown only when embeddings are usable (the same condition as duplicate candidates). The page is `/stock/group-suggestions`.
+- At the top are the switches "Images: Ungrouped only / All" and "Granularity: Normal / Fine". There is no explanatory text.
+- Suggestion card: thumbnails (up to 12, and if there are more, "+n" opens the rest), the number of images, chips for the characteristic tags, the work, a name field (empty. Name candidates, if any, appear as chips below it. Section 6), and a "Create group" button. A suggestion to add to an existing group has an "Add to (group name)" button in place of the name field.
+- Pressing an image on a card removes it from the suggestion (pressing it again puts it back). Removed images are not included when accepting.
+- After acceptance, the card collapses and shows the result (the group that was created). The stock and history lists are fetched again.
+- At the end there is one "Unclassified" section, collapsed.
+- Thumbnails respect the rating mask (ADR-0049) through the existing component (`AssetThumb`). The page must also be usable under 768px (ADR-0009).
 
 ## Options Considered
 
-### 集め方
+### How to cluster
 
-検証は、管理者が選んだ埋め込みのモデルで 208 枚の実データを集め、利用者が手で作ったグループとの一致度(ARI)で比べた。
+In the test, 208 images of real data were clustered with the embedding model the administrator had chosen, and the options were compared by agreement (ARI) with the groups a user had made by hand.
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. HDBSCAN(コサイン)(採用) | ARI 0.82。枚数を決めずに済み、外れ値を外れ値として残せる。20 枚の手作りのグループは1つの集まりにまとまり、グループ外の同種の画像 13 枚も同じ集まりに入った。7 枚の別のグループは、ちょうどその 7 枚の集まりになった |
-| B. k-means(球面) | k を決める必要がある。外れ値もどこかの集まりに入れるので、まとまりの無い画像が提案に混ざる。大きな集まりを割る用途(2章の「細かく分ける」)には使う |
-| C. 凝集型(平均連結など) | しきい値か枚数を決める必要がある。全組の距離が要り、1万件では重い。外れ値は小さな集まりとして残り、見分けにくい |
-| D. UMAP で次元を落としてから HDBSCAN | まとまりははっきりするが、umap-learn と numba の依存が増える(サーバーに重い依存。ADR-0054 の案 C と同じ理由)。乱数で結果が揺れる。A で足りた |
-| E. プロンプトの埋め込み(ADR-0045)と組み合わせる | プロンプトのある生成画像にしか使えず、アップロードには効かない。同じプロンプトで違う絵になる・違うプロンプトで同じ系統の絵になることもある。画像だけで ARI 0.82 が出たので、今回は組み合わせない |
+| A. HDBSCAN (cosine) (adopted) | ARI 0.82. The number of clusters does not have to be decided, and outliers can stay outliers. A handmade group of 20 images came together as one cluster, and 13 ungrouped images of the same kind joined that cluster. Another group, of 7 images, became a cluster of exactly those 7 |
+| B. k-means (spherical) | k has to be decided. Outliers are also put into some cluster, so unrelated images get mixed into suggestions. It is used to split large clusters ("Finer splitting" in section 2) |
+| C. Agglomerative (average linkage and others) | A threshold or a number of clusters has to be decided. It needs the distances of all pairs, which is heavy for 10,000 images. Outliers remain as small clusters and are hard to recognize |
+| D. Reduce dimensions with UMAP, then HDBSCAN | Clusters become distinct, but it adds umap-learn and numba as dependencies (heavy dependencies on the server. The same reason as option C in ADR-0054). Results vary with the random numbers. A was enough |
+| E. Combine with prompt embeddings (ADR-0045) | Works only for generated images that have a prompt, and not for uploads. The same prompt can give different pictures, and different prompts can give pictures of the same family. Images alone reached ARI 0.82, so they are not combined this time |
 
-### 受け入れの API
+### API for accepting
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. 作成と追加を1回で行う API を足す(採用) | 200 枚を超える提案も1回で、途中で失敗して空のグループだけが残ることが無い |
-| B. 既存の作成と追加(200 件ずつ)を画面から呼ぶ | API は増えないが、呼び出しが分かれ、途中で失敗すると半端な状態が残る |
+| A. Add an API that creates and adds in one call (adopted) | One call even for suggestions of over 200 images, and a failure partway never leaves just an empty group behind |
+| B. Call the existing create and add (200 at a time) from the UI | No new API, but the calls are split, and a failure partway leaves things half done |
 
 ## Trade-off Analysis
 
-依存に scikit-learn(BSD-3-Clause)を足す。scipy、joblib、threadpoolctl(どれも BSD-3-Clause)、narwhals(MIT)、cloudpickle(BSD-3-Clause)が一緒に入る。HDBSCAN を自前で書くより、検証した実装をそのまま使う方が確かである。主要な環境(Linux の x86_64 / aarch64、Windows、macOS)には wheel があり、Docker イメージも `uv sync --frozen` で入る。第三者ライセンス表記(ADR-0021)は起動している環境の配布物から作るので、自動で載る。ただし scikit-learn は Metadata 2.4(PEP 639)で、`License-File` が `.dist-info/licenses/` からの相対のパスなので、ライセンスの本文が載っていなかった。`licenses/` の下も読むように直した(同じ形の既存の依存の本文も載るようになる)。
+scikit-learn (BSD-3-Clause) is added as a dependency. scipy, joblib, threadpoolctl (all BSD-3-Clause), narwhals (MIT), and cloudpickle (BSD-3-Clause) come with it. Using the implementation that was tested as it is is more reliable than writing our own HDBSCAN. Wheels exist for the main environments (Linux x86_64 / aarch64, Windows, macOS), and `uv sync --frozen` installs it in the Docker image too. The third-party license notices (ADR-0021) are made from the distributions in the running environment, so it appears automatically. However, scikit-learn uses Metadata 2.4 (PEP 639), where `License-File` is a path relative to `.dist-info/licenses/`, so its license text was missing. This was fixed to read under `licenses/` as well (the license texts of existing dependencies of the same form now appear too).
 
-提案を保存しないので、表示のたびに計算する。キャッシュが効く間(画像とベクトルが変わらない間)は速いが、生成のたびに集め直しになる。目安の規模(1万枚)なら数秒で、集め直すのは提案のページを開いたときだけ。
+Suggestions are not saved, so they are computed each time they are displayed. This is fast while the cache is valid (while the images and vectors do not change), but every generation means clustering again. At the assumed scale (10,000 images) that takes a few seconds, and it happens only when the suggestions page is opened.
 
-既定を「グループ外だけ」にしたので、利用者が手で整理したグループは提案で崩れない。グループに入っている画像も集める計算には使うので、手作りのグループに近い画像は、そのグループへの追加の提案として出る。
+With "Ungrouped only" as the default, suggestions do not break up the groups users organized by hand. Images in a group are also used in the clustering, so images close to a handmade group appear as suggestions to add to that group.
 
 ## Consequences
 
-- 依存に scikit-learn が増える。イメージが大きくなる(scipy を含めて数十 MB)。
-- 新しいエンドポイント `GET /api/asset-groups/suggestions` と `POST /api/asset-groups/suggestions/accept`、`POST /api/asset-groups/suggestions/names`、`/api/settings/group-naming`、応答の型が増える。管理者設定に「グループ名の候補」のページが増える。`npm run gen:api` が要る。
-- ストックの「⋯」の項目と、`/stock/group-suggestions` のページが増える。
-- ADR-0022 の入り口 (c)(自動の分類)は、自動で入れるのではなく、提案を人が受け入れる形で作る。ADR-0022 にその旨を追記する。ADR-0033 1章の「自動振り分けは作らない」は変わらない(提案は自動で振り分けない)。
+- scikit-learn is added as a dependency. The image gets larger (tens of MB including scipy).
+- New endpoints `GET /api/asset-groups/suggestions`, `POST /api/asset-groups/suggestions/accept`, `POST /api/asset-groups/suggestions/names`, and `/api/settings/group-naming`, and their response types, are added. The admin settings gain a "Group name suggestions" page. `npm run gen:api` is needed.
+- An item in "⋯" in the stock and the `/stock/group-suggestions` page are added.
+- Entry point (c) of ADR-0022 (automatic classification) is built not as automatic placement but as suggestions that a person accepts. A note to that effect is added to ADR-0022. "Automatic sorting is not built" in ADR-0033 section 1 does not change (suggestions do not sort automatically).
 
 ## Action Items
 
-1. [x] バックエンド: `domain/group_suggestions.py`(集め方、特徴的なタグ、作品、既存のグループとの重なり、キャッシュ)、API、テスト。
-2. [x] フロント: ストックの「⋯」の項目、提案のページ、文言(ja / en)。
-3. [x] 名前の候補(LLM。タグだけを送り、外部の接続先へはセンシティブなタグを外す。`ai.before_send` の目的 `group_naming`)。
-4. [ ] MCP のツール(提案の一覧と受け入れ)。必要になったら決める。
-5. [ ] 提案の中の画像を別の提案へ移す操作。要望があれば検討する。
+1. [x] Backend: `domain/group_suggestions.py` (clustering, characteristic tags, works, overlap with existing groups, cache), API, tests.
+2. [x] Frontend: the item in "⋯" in the stock, the suggestions page, strings (ja / en).
+3. [x] Name candidates (LLM. Sends only tags, and removes sensitive tags for external connections. The purpose `group_naming` of `ai.before_send`).
+4. [ ] MCP tools (listing and accepting suggestions). To be decided when needed.
+5. [ ] Moving an image in one suggestion to another suggestion. To be considered if requested.

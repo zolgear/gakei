@@ -1,18 +1,18 @@
-# ADR-0007: ホスティング(Azure 日本リージョン)
+# ADR-0007: Hosting (Azure, Japan regions)
 
-**Status:** Proposed(本文は未作成。Azure でホスティングすることだけは決定済み)
+**Status:** Proposed (the body is not written yet. Only hosting on Azure is decided)
 **Date:** 2026-09-21
 
 ## Context
 
-本線(ADR-0002〜0006)は Azure(Container Apps または App Service、Azure OpenAI、Blob Storage、PostgreSQL、Entra ID の Easy Auth)を前提にしている。当初の検討(HANDOFF.md)でホスティング先は Azure の日本リージョンと決めたが、構成の詳細(サービスの選択、Bicep の構成、リージョン、コスト)は書き起こしていない。
+The main track (ADR-0002 to 0006) assumes Azure (Container Apps or App Service, Azure OpenAI, Blob Storage, PostgreSQL, and Easy Auth with Entra ID). The initial study (HANDOFF.md) settled on Azure's Japan regions for hosting, but the details of the setup (choice of services, Bicep structure, region, cost) have not been written up.
 
 ## Decision
 
-- ホスティング先は Azure。リージョンは日本(Japan East / Japan West)。
-- 詳細は本線に着手するときに、この ADR を書き直して決める。着手前の未解決事項は gpt-image-2.5 の日本リージョンでの提供可否、閲覧範囲、保存期間、想定利用量(CLAUDE.md)。
+- Host on Azure. The region is in Japan (Japan East / Japan West).
+- The details will be decided by rewriting this ADR when work on the main track starts. The open questions before then are whether gpt-image-2.5 is available in the Japan regions, the visibility, the retention period, and the expected usage (CLAUDE.md).
 
 ## Consequences
 
-- ローカルMVP(ADR-0008)と Docker(ADR-0016)は、この ADR とは独立に動く。
-- 認証はローカル線では ADR-0019(OIDC)、Azure 線では ADR-0006(Easy Auth)を想定する。両立の方法は本線に着手するときに決める。
+- The local MVP (ADR-0008) and Docker (ADR-0016) work independently of this ADR.
+- For authentication, the local track assumes ADR-0019 (OIDC) and the Azure track assumes ADR-0006 (Easy Auth). How to support both will be decided when work on the main track starts.

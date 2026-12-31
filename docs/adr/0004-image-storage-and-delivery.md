@@ -1,63 +1,63 @@
-# ADR-0004: 画像の保存と配信(4K対応)
+# ADR-0004: Image storage and delivery (4K support)
 
 **Status:** Proposed
 **Date:** 2026-09-21
 
 ## Context
 
-本ツールを作る直接の動機は、Open WebUI のようなチャット型の UI で4K以上の画像が表示できないことにある。原因は、画像を base64 のままメッセージ本文(Markdown)に載せる構造にある。4KのPNGは十数MB以上になり、base64 では更に約1.33倍になる。
+The direct motivation for building this tool is that chat-style UIs such as Open WebUI cannot display images of 4K and above. The cause is a structure that puts images into the message body (Markdown) as base64. A 4K PNG is a dozen MB or more, and base64 makes it about 1.33 times larger again.
 
-また、API のレスポンスは `b64_json` で返るため、誰かがデコードして保存しなければ成果物は残らない。入力画像は1枚最大50MBまでありうる。
+The API also returns its response as `b64_json`, so unless someone decodes and saves it, no result remains. Input images can be up to 50 MB each.
 
 ## Decision
 
-1. **画像は必ずバックエンドでデコードして Azure Blob Storage に保存する。base64 をブラウザに渡さない。DBにも入れない。**
-2. Blob のキーは内容のハッシュから作る: `assets/{sha256の先頭2文字}/{sha256}.{拡張子}`。同じ内容は1つだけ保存される。
-   - 注記(2026-09-29): ローカルFS(`LocalFsStore`)のキー規則は [ADR-0026](0026-storage-directory-hierarchy.md) で改めた(プロバイダー・モデル別、月別のフォルダに日時_短ID のファイル名で保存し、同じ内容は DB で探して最初のファイルを共有する)。既存の原本はこのキーのまま読み出す。本線(Azure Blob)のキー規則は本線の着手時に改めて決める。
-   - 注記(2026-09-30): [ADR-0028](0028-object-storage-option.md) で、Azure Blob Storage と S3 互換ストレージも保存先に選べるようにし、キー規則はローカルFSと同じ(ADR-0026)と決めた。
-3. 原本は不変。上書きも変換もしない(証跡の正本)。ただし `download=1` で PNG の原本をダウンロードするときは、応答にだけ GAKEI の系列情報(iTXt チャンク `gakei`)を加える。保存している原本は変えない(2026-09-24 追記、ADR-0014)。
-   - 注記(2026-11-05): [ADR-0061](0061-animated-gif-output.md) で、生成の結果に限ってアニメーション GIF も原本にした。派生は1コマ目から作り、ビューアは GIF のときだけ最初から原本を出す。
-   - 注記(2026-11-05): [ADR-0062](0062-svg-output.md) で、生成の結果に限って SVG も原本にした。取り込みで無害化し、派生は描いた画像から作る。ビューアは SVG のときも最初から原本を出す。
-4. 保存時に worker が派生画像を作る。
-   - サムネイル: 長辺 512px, WebP(ギャラリー用)
-   - プレビュー: 長辺 2048px, WebP(詳細画面の初期表示用)
-   - 原本: ズーム時とダウンロード時のみ読み込む
-   - 注記(2026-10-06): [ADR-0036](0036-derived-image-version.md) で、派生の作り方に版を持たせた。版ごとにキーを分け(版 1 は今のキー)、今の版の派生が無ければ読むときに原本から作る。配信の `ETag` と画面の URL にも版を含める。
-   - 追記(2026-10-23): 3つ目の派生 **カード**(`card`、長辺 1024px, WebP)を足した。品質と透過の扱いはサムネイルと同じ。履歴の詳細のカード、石積み・行揃えのギャラリー、サイドバーのストックのタイルで、画面は `srcset` でサムネイルとカードのどちらかをブラウザに選ばせる(表示する幅と画面の拡大率から)。詳細は [ADR-0036](0036-derived-image-version.md) の追記。
-5. 配信は API 経由のストリーミングとする(`GET /api/assets/{id}/content?variant=thumb|preview|original`。2026-10-23 に `card` を追加)。認可チェックを通し、`ETag` と `Cache-Control: private, immutable` を付ける。
-6. ビューアは通常の `<img>` とパン/ズームで実装する。タイル分割(Deep Zoom)は行わない。
-7. アップロードは API に multipart で送る。上限は 50MB(API の入力上限に合わせる)。
+1. **The backend always decodes images and saves them to Azure Blob Storage. It never passes base64 to the browser, and never puts it in the DB.**
+2. The blob key is made from the hash of the content: `assets/{first 2 characters of sha256}/{sha256}.{extension}`. Identical content is stored only once.
+   - Note (2026-09-29): [ADR-0026](0026-storage-directory-hierarchy.md) changed the key rule for the local FS (`LocalFsStore`). Files are saved in folders by provider, model, and month, named by datetime and short ID; identical content is looked up in the DB and shares the first file. Existing originals are still read with the keys described here. The key rule for the main track (Azure Blob) will be decided again when work on the main track starts.
+   - Note (2026-09-30): [ADR-0028](0028-object-storage-option.md) made Azure Blob Storage and S3-compatible storage selectable as well, and decided that the key rule is the same as for the local FS (ADR-0026).
+3. Originals are immutable. They are neither overwritten nor converted (they are the authoritative copy for the audit trail). However, when a PNG original is downloaded with `download=1`, GAKEI lineage (the iTXt chunk `gakei`) is added to the response only. The stored original does not change (added 2026-09-24, ADR-0014).
+   - Note (2026-11-05): [ADR-0061](0061-animated-gif-output.md) made animated GIFs originals too, for generation results only. Derived images are made from the first frame, and the viewer shows the original from the start only for GIFs.
+   - Note (2026-11-05): [ADR-0062](0062-svg-output.md) made SVGs originals too, for generation results only. They are sanitized at ingestion, and derived images are made from the rendered image. The viewer shows the original from the start for SVGs too.
+4. The worker makes derived images when an image is saved.
+   - Thumbnail: long edge 512px, WebP (for the gallery)
+   - Preview: long edge 2048px, WebP (for the initial view on the detail screen)
+   - Original: loaded only when zooming and when downloading
+   - Note (2026-10-06): [ADR-0036](0036-derived-image-version.md) gave a version to how derived images are made. Each version has its own key (version 1 is the current key), and if a derived image of the current version does not exist, it is made from the original when it is read. The delivery `ETag` and the URLs on screen also include the version.
+   - Added (2026-10-23): a third derived image, the **card** (`card`, long edge 1024px, WebP). Quality and transparency are handled as for the thumbnail. In the cards of the detailed history view, the masonry and justified galleries, and the stock tiles in the sidebar, the screen uses `srcset` to let the browser choose between the thumbnail and the card (from the displayed width and the screen's scale factor). Details are in the addition to [ADR-0036](0036-derived-image-version.md).
+5. Delivery is streaming through the API (`GET /api/assets/{id}/content?variant=thumb|preview|original`. `card` added on 2026-10-23). It goes through an authorization check and sets `ETag` and `Cache-Control: private, immutable`.
+6. The viewer is a normal `<img>` with pan and zoom. No tiling (Deep Zoom).
+7. Uploads are sent to the API as multipart. The limit is 50 MB (to match the API's input limit).
 
 ## Options Considered
 
-### 配信方式
+### Delivery
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: API 経由でストリーミング(採用) | 認可と監査が1か所で済む。Blob をプライベートエンドポイントに閉じられる。利用者が組織内の少人数なら負荷は問題にならない |
-| B: 短時間有効な SAS URL にリダイレクト | API の負荷は減るが、ブラウザから Storage に直接届くネットワーク経路が必要。URL が有効期間中は持ち出せる |
-| C: Blob を公開/CDN 配信 | 組織内専用・証跡の要件に反する |
+| A: Stream through the API (adopted) | Authorization and auditing happen in one place. The blobs can stay behind a private endpoint. Load is not a problem when the users are a small group inside an organization |
+| B: Redirect to a short-lived SAS URL | Reduces load on the API, but needs a network path from the browser directly to Storage. The URL can be taken elsewhere while it is valid |
+| C: Make the blobs public / deliver through a CDN | Violates the requirements for internal use only and an audit trail |
 
-### ビューア
+### Viewer
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: `<img>` + パン/ズーム(採用) | 最大 3840×2160(約830万画素)はブラウザが普通に扱える。実装が小さい |
-| B: タイル分割(OpenSeadragon 等) | 数万px級の画像向け。4Kには過剰 |
+| A: `<img>` + pan and zoom (adopted) | Browsers handle the maximum of 3840×2160 (about 8.3 million pixels) without trouble. The implementation is small |
+| B: Tiling (OpenSeadragon and similar) | For images tens of thousands of pixels wide. Overkill for 4K |
 
 ## Trade-off Analysis
 
-A の配信方式は API がボトルネックになりうるが、サムネイルとプレビューで転送量の大半を削れるため、原本の転送は「ズームした時」と「ダウンロード時」に限られる。負荷が問題になったら B に切り替えられるよう、URL の発行はサーバー側の1関数に閉じ込めておく。
+With delivery option A the API could become a bottleneck. But thumbnails and previews remove most of the transfer volume, so originals are transferred only when zooming and when downloading. The URL is issued in a single server-side function, so that we can switch to B if load becomes a problem.
 
 ## Consequences
 
-- 4K 画像が劣化なく表示・ダウンロードできる。
-- 原本のダウンロードを監査イベントとして記録できる(ADR-0006)。
-- ストレージは原本+派生2種(2026-10-23 からカードを足して3種)で増える。派生は再生成できるので、バックアップ対象は原本のみで良い。
-- Blob Storage の論理削除とバージョニングを有効にして、誤削除に備える。
+- 4K images can be displayed and downloaded without degradation.
+- Downloads of originals can be recorded as audit events (ADR-0006).
+- Storage grows by the original plus 2 derived images (3 since 2026-10-23, with the card). Derived images can be regenerated, so only the originals need backing up.
+- Enable soft delete and versioning in Blob Storage, to guard against accidental deletion.
 
 ## Action Items
 
-1. [ ] 4K PNG の実サイズと生成時間を実測する(png / jpeg の既定値を決める材料)
-2. [ ] 透過PNG(`background: transparent`)のプレビューの背景表示(市松模様)を決める
-3. [ ] ストレージ容量の見積り(月間生成枚数が分かり次第)
+1. [ ] Measure the actual size and generation time of 4K PNGs (input for choosing the default between png and jpeg)
+2. [ ] Decide the background shown in previews of transparent PNGs (`background: transparent`), such as a checkerboard
+3. [ ] Estimate storage capacity (once the number of images generated per month is known)

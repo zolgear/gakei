@@ -1,175 +1,175 @@
-# ADR-0031: 設定画面をページに分け、保存のしかたをページ単位で揃える
+# ADR-0031: Split the settings into pages and make saving consistent per page
 
 **Status:** Proposed
 **Date:** 2026-10-01
 
-2026-10-01 に、ユーザーから次の指摘があった。
+On 2026-10-01, the user pointed out the following.
 
-- 設定画面の至る所に保存ボタンがある。
-- チェックボックスですぐに保存されるものと保存ボタンで保存するものがあり、項目ごとに挙動が異なる。
-- 設定内容によっては幅が狭い。
-- 改善案として、上部の「戻る」と一緒に保存ボタンを置くことが挙がった。
+- There are save buttons all over the settings screen.
+- Some checkboxes save immediately and others need a save button, so the behavior differs from item to item.
+- Some settings are too narrow for their content.
+- One suggested improvement was to put the save button at the top, together with "Back".
 
-同日、提案(設定をページに分ける、有効化のスイッチも保存まで反映しない、保存は上部に置きスマホも上部)がユーザーに承認された。
+On the same day, the user approved the proposal (split the settings into pages; enable switches also do not take effect until saved; saving goes at the top, on phones too).
 
 ## Context
 
-設定画面(`/settings`)は1ページで、ユーザー設定と管理者設定のセクションが幅 640px の1列に縦に並んでいる(ADR-0019 5章)。セクションは機能を足すたびに増えてきた。その結果、2026-10-01(dev `f99fb4c`)の時点で次の状態になっている。
+The settings screen (`/settings`) is one page, with the sections of the user settings and the admin settings stacked in one 640px column (ADR-0019 section 5). Sections have been added with each feature. As a result, as of 2026-10-01 (dev `f99fb4c`), the state is as follows.
 
-- **保存系のボタンが9か所ある。** 自動タイトル・タグ(ADR-0024)には「保存」が3つあり、どれを押してもセクション全体が保存される。
-- **保存のしかたが3系統、混在している。**
-  - ブラウザに即時保存するもの: 表示言語、表示。
-  - サーバーに即時保存するもの: moderation、MCP と共有リンクの有効化、自動タイトル・タグのスイッチとモデル選択。
-  - 保存ボタンで保存するもの: API キー、接続先、MCP の上限、ComfyUI のタイムアウト、自動タイトル・タグの表と数値。
-  - MCP、ComfyUI、自動タイトル・タグでは、同じセクションの中でも混ざっている。
-- **成功の表示がばらばら。** 即時保存でも、トーストが出るものと出ないものがある。
-- **未保存の変更に気づけない。** 未保存の表示は自動タイトル・タグにしかなく、ページを離れるときの確認はどこにも無い。
-- **幅が狭い。** 本文は `max-width: 640px`。自動タイトル・タグの使い方の表(ADR-0024)は、1マスが約 250px になる。
-- **ADR が無い。** 保存の方式を決めた ADR は無く、セクションごとに実装のときに決めてきた。
+- **There are 9 save-type buttons.** Automatic titles and tags (ADR-0024) has 3 "Save" buttons, and pressing any of them saves the whole section.
+- **Three ways of saving are mixed.**
+  - Saved immediately in the browser: display language, display.
+  - Saved immediately on the server: moderation, enabling MCP and share links, and the switches and model selection of automatic titles and tags.
+  - Saved with a save button: API key, endpoint, MCP limit, ComfyUI timeout, and the table and numbers of automatic titles and tags.
+  - In MCP, ComfyUI, and automatic titles and tags, they are mixed even within the same section.
+- **Success is shown inconsistently.** Among the items saved immediately, some show a toast and some do not.
+- **Unsaved changes go unnoticed.** Only automatic titles and tags shows that there are unsaved changes, and nothing asks for confirmation when leaving the page.
+- **The width is narrow.** The body is `max-width: 640px`. In the usage table of automatic titles and tags (ADR-0024), one cell is about 250px.
+- **There is no ADR.** No ADR decides how saving works; it was decided section by section during implementation.
 
-一方、サーバーの設定 API は、ほぼセクション単位の部分更新(`PATCH /api/settings/{general,mcp,share,annotation}`)になっている。送ったキーを全部確かめてから保存するので、画面の作りを揃えるだけで済み、バックエンドは変えなくてよい。
+On the other hand, the server's settings API is mostly partial updates per section (`PATCH /api/settings/{general,mcp,share,annotation}`). It validates all the keys sent before saving, so making the screens consistent is enough and the backend does not need to change.
 
 ## Decision
 
-### 1. 設定をページに分ける
+### 1. Split the settings into pages
 
-| ページ | パス | 区分 | 中身 |
+| Page | Path | Category | Content |
 |---|---|---|---|
-| プロフィール | `/settings/profile` | ユーザー(oidc のみ) | アバター(ADR-0020) |
-| 表示 | `/settings/display` | ユーザー | 表示言語、タブのアイコンで進捗を示す、生成画面の入力欄の配置、ブラウザに保存した設定の消去(2026-10-04 追加。2章の追記) |
-| 共有リンク | `/settings/shares` | ユーザー(共有が有効なときのみ) | 自分の共有の一覧と取り消し(ADR-0029) |
-| アクセストークン | `/settings/access-tokens` | ユーザー(oidc のみ) | 発行と失効(ADR-0023) |
-| OpenAI | `/settings/openai` | 管理者 | API キー、接続先(Base URL)、moderation(これまでの「生成」セクション) |
-| LLM の接続先 | `/settings/llm-connections` | 管理者 | LLM・VLM の接続先(2026-10-01 追加。ADR-0032) |
-| 自動タイトル・タグ | `/settings/annotation` | 管理者 | ADR-0024 の6小節。順序は変えない |
-| 埋め込み | `/settings/embeddings` | 管理者 | 画像の埋め込みのエンジン、モデル、計算、重複のしきい値の既定(2026-10-03 追加。ADR-0033) |
-| ComfyUI | `/settings/comfyui` | 管理者 | 接続、タイムアウト、ワークフロー管理への入口 |
-| SD WebUI | `/settings/sdwebui` | 管理者 | 接続、Basic 認証の資格情報、タイムアウト(2026-10-10 追加。ADR-0038) |
-| MCP | `/settings/mcp` | 管理者 | 有効化、1時間の上限、接続先 |
-| 共有リンクの公開 | `/settings/share-links` | 管理者 | 共有リンク機能の有効化(ADR-0029) |
-| 認証 | `/settings/authentication` | 管理者 | 認証モード、OIDC の接続とテストログイン、管理者のメール、許可ドメイン、セッションの長さ(2026-10-04 追加。ADR-0034) |
-| GAKEI について | `/settings/about` | どちらでもない | ADR-0011、ADR-0021 |
+| Profile | `/settings/profile` | User (oidc only) | Avatar (ADR-0020) |
+| Display | `/settings/display` | User | Display language, progress in the tab icon, position of the input pane in the studio, clearing the settings stored in the browser (added 2026-10-04; see the addition in section 2) |
+| Share links | `/settings/shares` | User (only when sharing is enabled) | List of your own shares and revoking them (ADR-0029) |
+| Access tokens | `/settings/access-tokens` | User (oidc only) | Issuing and revoking (ADR-0023) |
+| OpenAI | `/settings/openai` | Admin | API key, endpoint (Base URL), moderation (the former "Generation" section) |
+| LLM connections | `/settings/llm-connections` | Admin | LLM and VLM connections (added 2026-10-01; ADR-0032) |
+| Auto titles and tags | `/settings/annotation` | Admin | The 6 subsections of ADR-0024, in unchanged order |
+| Embeddings | `/settings/embeddings` | Admin | Engine, model, and computation of image embeddings, and the default threshold for duplicates (added 2026-10-03; ADR-0033) |
+| ComfyUI | `/settings/comfyui` | Admin | Connection, timeout, entry to workflow management |
+| SD WebUI | `/settings/sdwebui` | Admin | Connection, Basic authentication credentials, timeout (added 2026-10-10; ADR-0038) |
+| MCP | `/settings/mcp` | Admin | Enabling, hourly limit, endpoint |
+| Public share links | `/settings/share-links` | Admin | Enabling the share link feature (ADR-0029) |
+| Authentication | `/settings/authentication` | Admin | Authentication mode, OIDC connection and test sign-in, admin emails, allowed domains, session length (added 2026-10-04; ADR-0034) |
+| About GAKEI | `/settings/about` | Neither | ADR-0011, ADR-0021 |
 
-- **目次。** 設定ページの中の左列に、「ユーザー設定」「管理者設定」の見出しで括った目次を置く。どのページを出すかの条件は、これまでの `visibleSections` と同じにする。非管理者には管理者設定の見出しも出さない(無効な機能は隠す)。
-- **幅が十分なとき。** 設定ページの幅で判定する(コンテナクエリ。720px 以上)。目次と本文を横に並べる。`/settings` では「表示」のページを出す。
-- **幅が狭いとき。** スマホや、右のリソースのパネルで狭くなったとき。`/settings` は目次だけのページにし、各ページは別の画面として開く。
-- **本文の幅。** 最大 760px にする。項目は、左にラベルと説明、右に入力を置く2列で並べる。幅が足りなければ縦に積む。
-- **パスの付け替え。**
-  - ワークフロー管理の画面は `/settings/comfyui/workflows`、`/settings/comfyui/workflows/new`、`/settings/comfyui/workflows/:id` に移す。
-  - これまでの `/settings/comfyui/new` と `/settings/comfyui/:id` は、新しいパスに転送する。
-  - これまでの `/settings#comfyui` などのハッシュ付きのリンクも、対応するページに転送する。
+- **Table of contents.** The left column of the settings pages has a table of contents grouped under the headings "User settings" and "Admin settings". The conditions for which pages appear are the same as the existing `visibleSections`. Non-admins do not see the admin settings heading either (disabled features are hidden).
+- **When there is enough width.** This is judged by the width of the settings page (container query, 720px or more). The table of contents and the body are side by side. `/settings` shows the "Display" page.
+- **When the width is narrow.** This is the case on phones, or when the resource panel on the right takes up space. `/settings` becomes a page with only the table of contents, and each page opens as a separate screen.
+- **Width of the body.** At most 760px. Items are laid out in 2 columns, with the label and description on the left and the input on the right. If there is not enough width, they stack vertically.
+- **Changed paths.**
+  - The workflow management screens move to `/settings/comfyui/workflows`, `/settings/comfyui/workflows/new`, and `/settings/comfyui/workflows/:id`.
+  - The former `/settings/comfyui/new` and `/settings/comfyui/:id` redirect to the new paths.
+  - Former links with a hash, such as `/settings#comfyui`, also redirect to the corresponding page.
 
-**2026-10-01 追記(ワークフロー管理を枠に入れる):** ユーザーの指示で、ComfyUI のワークフロー管理も設定の枠(目次とヘッダー)の中に入れた。
-- ワークフローの一覧は、ComfyUI のページ(`/settings/comfyui`)の一節として出す。一覧だけのページ(`/settings/comfyui/workflows`)は ComfyUI のページへ転送する。
-- 登録と編集(`/settings/comfyui/workflows/new`、`/settings/comfyui/workflows/:id`)も設定の枠の中で開き、目次は ComfyUI を選んだ状態にする。「戻る」は ComfyUI のページへ戻る。
-- 登録・編集の画面は「保存で反映」のページとして扱う。保存はヘッダーの1か所にし、保存していない変更があれば離れる前に確認する(3章・4章)。
-- ワークフローの削除は「操作」(確認のあとすぐ実行)にする。
+**Added 2026-10-01 (workflow management goes into the frame):** at the user's direction, ComfyUI workflow management was also put inside the settings frame (table of contents and header).
+- The list of workflows appears as a section of the ComfyUI page (`/settings/comfyui`). The list-only page (`/settings/comfyui/workflows`) redirects to the ComfyUI page.
+- Registering and editing (`/settings/comfyui/workflows/new`, `/settings/comfyui/workflows/:id`) also open inside the settings frame, with ComfyUI selected in the table of contents. "Back" returns to the ComfyUI page.
+- The register and edit screens are treated as "applied on save" pages. There is a single save, in the header, and if there are unsaved changes, confirmation is asked before leaving (sections 3 and 4).
+- Deleting a workflow is an "action" (executed right after confirmation).
 
-### 2. 項目を4つの種類に分ける
+### 2. Divide the items into four types
 
-| 種類 | 反映のしかた | 当てはまるもの |
+| Type | How it takes effect | Applies to |
 |---|---|---|
-| 保存で反映 | 値を変えてもすぐには送らない。ページ上部の「保存」でまとめて送る | moderation、ComfyUI と SD WebUI のタイムアウト、MCP の有効化と上限、共有リンクの公開の有効化、自動タイトル・タグのスイッチ・モデル選択・使い方の表・言語・上限・しきい値 |
-| 即時 | ブラウザに保存し、その場で反映する | 「表示」のページの項目すべて |
-| 操作 | ボタンを押すとその場で実行する。取り消せないものは確認ダイアログを出す | アバター、共有の取り消し、トークンの発行と失効、ONNX モデルのダウンロードと削除、一括実行 |
-| 接続 | 状態をカードで見せ、変えるときはダイアログで入力し、確かめてから登録する | OpenAI の API キーと接続先、ComfyUI と SD WebUI の接続、SD WebUI の資格情報、自動タイトル・タグの接続先 |
+| Applied on save | Changing a value does not send it right away. "Save" at the top of the page sends everything together | moderation, the ComfyUI and SD WebUI timeouts, enabling MCP and its limit, enabling public share links, and the switches, model selection, usage table, language, limits, and thresholds of automatic titles and tags |
+| Immediate | Saved in the browser and applied on the spot | All items on the "Display" page |
+| Action | Pressing the button executes it on the spot. Anything that cannot be undone shows a confirmation dialog | Avatar, revoking shares, issuing and revoking tokens, downloading and deleting ONNX models, bulk runs |
+| Connection | The state is shown as a card. To change it, enter the values in a dialog; they are verified and then registered | OpenAI API key and endpoint, ComfyUI and SD WebUI connections, SD WebUI credentials, connections for automatic titles and tags |
 
-- **ページ単位で揃える。** 「保存で反映」の項目が1つでもあるページには保存のボタンを出し、そのページの「保存で反映」の項目はすべて保存まで待たせる。
-- **スイッチも例外にしない。** 機能を有効・無効にするスイッチも、保存を押すまで反映しない。
-- **即時のページ。** 「即時」の項目しか無いページ(表示)には、保存のボタンを出さない。
-- **ボタンの名前。** 「保存」と書くのは、ページ上部のボタンだけにする。操作と接続のボタンには、何が起きるかを書く(例: 「確かめて登録」「キーを差し替える」「トークンを発行」)。
-- **接続をダイアログにする理由。** 接続は、登録するときに相手に接続して確かめる。OpenAI のキーは最大約15秒かかる。ページの保存に混ぜると、保存が遅くなり、失敗したときにどの値が原因か分かりにくい。そこで別にする。
-- **キーは見せない。** キーは一部も表示しない(ADR-0019 5章、ADR-0012)。
-- **保存前は操作を押せないことがある。** ページに保存していない変更がある間は、保存済みの設定で動く操作を押せなくする(例: 自動タイトル・タグの一括実行)。押せない理由は、ボタンの近くに短く書く。
+- **Consistent per page.** A page with even one "applied on save" item shows a save button, and all "applied on save" items on that page wait until saving.
+- **Switches are no exception.** Switches that enable or disable a feature also do not take effect until Save is pressed.
+- **Immediate pages.** A page with only "immediate" items (Display) has no save button.
+- **Button names.** Only the button at the top of the page is labeled "Save". Buttons for actions and connections say what will happen (e.g. "Verify and register", "Replace key", "Issue token").
+- **Why connections use a dialog.** Registering a connection contacts the other side to verify it. For an OpenAI key this takes up to about 15 seconds. Mixing it into the page's save would make saving slow, and on failure it would be hard to tell which value was the cause. So it is separate.
+- **Keys are not shown.** No part of a key is displayed (ADR-0019 section 5, ADR-0012).
+- **Actions may be unavailable before saving.** While the page has unsaved changes, actions that work with the saved settings are disabled (e.g. bulk runs of automatic titles and tags). The reason is written briefly near the button.
 
-**2026-10-04 追記(ブラウザに保存した設定を消す):** ユーザーの指示で、「表示」のページの末尾に「ブラウザに保存した設定」の節を置き、「まとめて消す」のボタンを出す。全利用者(非管理者を含む)に出す。
-- 種類は「操作」(確認ダイアログのあとすぐ実行)。ページの「保存」には混ぜない。「表示」のページは引き続き保存のボタンを出さない。
-- 消すのは GAKEI が localStorage と sessionStorage に置いたキー(`gakei.` か `gakei:` で始まるもの)だけで、同じオリジンの他のキーには触れない。キーの一覧は `frontend/src/lib/browserStorage.ts` に1か所で持つ。
-- 確認ダイアログには、何が消えるか(表示言語、レイアウトと幅、パネルの開閉、マップの値など)と、生成フォームの書きかけ(プロンプト・パラメーター・入力画像)も消えることを書く。サーバーに保存した設定・画像・履歴とログインの状態は変わらないことも書く。
-- 消したあとはページを読み込み直し、メモリ上の状態も既定に戻す。
-- スケッチの線レイヤー(IndexedDB。ADR-0010)は設定ではなく、未使用スケッチの再編集のためのキャッシュなので、対象にしない。
+**Added 2026-10-04 (clearing the settings stored in the browser):** at the user's direction, a "Settings stored in this browser" section is placed at the end of the "Display" page, with a "Clear all" button. It is shown to all users (including non-admins).
+- Its type is "action" (executed right after a confirmation dialog). It is not mixed into the page's "Save". The "Display" page still has no save button.
+- It clears only the keys GAKEI put in localStorage and sessionStorage (those starting with `gakei.` or `gakei:`) and does not touch other keys of the same origin. The list of keys is kept in one place, `frontend/src/lib/browserStorage.ts`.
+- The confirmation dialog says what will be cleared (display language, layout and widths, open and closed panels, map values, and so on), and that the draft in the generation form (prompt, parameters, input images) will also be cleared. It also says that settings, images, and history stored on the server, and the sign-in state, do not change.
+- After clearing, the page is reloaded so that the state in memory also returns to the defaults.
+- The line layers of sketches (IndexedDB; ADR-0010) are not settings but a cache for editing unused sketches again, so they are not included.
 
-### 3. ページのヘッダー
+### 3. The page header
 
-- **並び。** 各ページの上部に、「戻る」、ページ名、変更の件数、「変更を取り消す」、「保存」を1行に並べる。スクロールしてもヘッダーは上に残す。スマホでも上に置く。
-- **「戻る」の行き先。**
-  - 幅が十分なとき: 設定を開く前の画面に戻る(今の `useBackNavigate` と同じ)。
-  - 幅が狭いとき: 目次に戻る。
-- **「保存」を押せる条件。** 変更があり、入力の検証が通っているときだけ押せる。
-  - 保存中は「保存中…」と出して押せなくする。
-  - 成功したら、トーストで「保存しました」と出す。
-  - 失敗したら、ヘッダーの下にエラーを出す。どの欄が原因か分かるときは、その欄にも出す。
-- **変えた欄の示し方。**
-  - 変えた欄は、縁をアクセント色にする。
-  - 目次のそのページの項目にも、点を付ける。
-- **「変更を取り消す」。** 保存済みの値に戻す。確認は出さない。
-- **1回の保存で送る先。** 1ページの「保存で反映」の項目は、1つの `PATCH` で送る。
-  - OpenAI と ComfyUI のページは、`PATCH /api/settings/general` の別のキーを送る。
-  - 送るのは変えたキーだけにする(今の自動タイトル・タグの `diffAnnotationForm` と同じ)。
-  - サーバーは全部を確かめてから保存するので、途中までしか保存されないことはない。
+- **Layout.** At the top of each page, "Back", the page name, the number of changes, "Discard changes", and "Save" are in one row. The header stays at the top while scrolling. It is at the top on phones too.
+- **Where "Back" goes.**
+  - When there is enough width: to the screen that was open before the settings (the same as the current `useBackNavigate`).
+  - When the width is narrow: to the table of contents.
+- **When "Save" can be pressed.** Only when there are changes and the input passes validation.
+  - While saving, it shows "Saving…" and is disabled.
+  - On success, a toast shows "Saved."
+  - On failure, the error appears below the header. If it is clear which field caused it, the error also appears at that field.
+- **How changed fields are shown.**
+  - A changed field gets a border in the accent color.
+  - The page's entry in the table of contents also gets a dot.
+- **"Discard changes".** Returns to the saved values, without confirmation.
+- **What one save sends.** The "applied on save" items of one page are sent in one `PATCH`.
+  - The OpenAI and ComfyUI pages send different keys of `PATCH /api/settings/general`.
+  - Only changed keys are sent (the same as the current `diffAnnotationForm` of automatic titles and tags).
+  - The server validates everything before saving, so a partial save never happens.
 
-### 4. 保存していない変更があるときは、離れる前に確認する
+### 4. Confirm before leaving when there are unsaved changes
 
-- **確認する場面。**
-  - アプリの中での移動: 目次の別のページ、「戻る」、App バーなど。
-  - ブラウザの戻る。
-  - タブを閉じる・再読み込み(`beforeunload`)。
-- **ダイアログ。** 文言は「保存していない変更があります」。ボタンは「変更を破棄して移動」と「このページに残る」にする。
-- **ルーターの変更。** アプリの中の移動を止めるには、React Router の `useBlocker` を使う。これはデータルーターでしか動かない。
-  - そこで `main.tsx` の `BrowserRouter` を `createBrowserRouter` に変える。
-  - 今の `<Routes>`(`App.tsx`)は、`path: '*'` の1つのルートの中にそのまま置く。
-  - ルートの定義は書き換えない。
+- **When confirmation is asked.**
+  - Navigation within the app: another page in the table of contents, "Back", the app bar, and so on.
+  - The browser's back.
+  - Closing the tab or reloading (`beforeunload`).
+- **Dialog.** The message is "You have unsaved changes." The buttons are "Discard changes and leave" and "Stay on this page".
+- **Router change.** Stopping navigation within the app uses `useBlocker` of React Router, which works only with a data router.
+  - So `BrowserRouter` in `main.tsx` changes to `createBrowserRouter`.
+  - The current `<Routes>` (`App.tsx`) is placed as is inside a single route with `path: '*'`.
+  - The route definitions are not rewritten.
 
-### 5. 共通の部品
+### 5. Shared components
 
-- 部品を共通にする。
-  - ページの枠: 目次、ヘッダー、本文。
-  - 項目の行: ラベル、説明、入力。
-  - 下書きを持つフック: 保存済みの値、下書き、差分、検証、保存、取り消し、離れる前の確認。
-  - 接続のカード。
-- 今は7つの CSS Module に `.section`、`.saveButton` などが複製されている。これを1つにまとめる。
+- The following become shared.
+  - Page frame: table of contents, header, body.
+  - Item row: label, description, input.
+  - A hook that holds a draft: saved values, draft, differences, validation, saving, discarding, confirmation before leaving.
+  - Connection card.
+- At present, `.section`, `.saveButton`, and others are duplicated across 7 CSS Modules. They are combined into one.
 
 ## Options Considered
 
-### 保存のしかた
+### How to save
 
-| 案 | 評価 |
+| Option | Evaluation |
 |---|---|
-| A. ページに分け、ページで1回保存する(採用) | 何が保存されるかがページの範囲で分かる。1ページが1つの PATCH に収まる |
-| B. 1ページのまま、上部の保存を全体で1つにする | ボタンは1つになる。ただし自動タイトル・タグのように長いセクションがあり、何が保存されるのかが見えにくい。保存先が4つの API にまたがり、途中まで保存されることがありうる |
-| C. すべて即時保存にする | 保存ボタンが無くなる。ただし数値や表の入力途中で送ることになり、検証のエラーが入力中に出続ける。接続は時間がかかるので即時にできない |
-| D. 今のまま、ボタンの見た目だけ揃える | 混在が残る |
+| A. Split into pages and save once per page (adopted) | The page boundary shows what will be saved. One page fits in one PATCH |
+| B. Keep one page, with a single save at the top for everything | There is only one button. But some sections are long, such as automatic titles and tags, and it is hard to see what will be saved. The save spans 4 APIs, so a partial save can happen |
+| C. Save everything immediately | No save buttons. But numbers and tables would be sent in the middle of typing, and validation errors would keep appearing during input. Connections take time, so they cannot be immediate |
+| D. Keep the current design and only make the buttons look the same | The mixture remains |
 
-### スイッチの扱い
+### How to treat switches
 
-| 案 | 評価 |
+| Option | Evaluation |
 |---|---|
-| 保存まで待たせる(採用) | 例外が無く覚えやすい |
-| スイッチだけ即時 | 1クリックで済む。ただし同じページの中で挙動が分かれる |
+| Wait until saving (adopted) | No exceptions, easy to remember |
+| Only switches are immediate | One click is enough. But the behavior differs within the same page |
 
-### 保存の位置
+### Where to put saving
 
-| 案 | 評価 |
+| Option | Evaluation |
 |---|---|
-| 上部の「戻る」と同じ行。スマホも上(採用) | ユーザーの提案。他の画面に下部固定のバーが無いので、見た目が揃う |
-| スマホだけ下部に固定 | 親指で押しやすい。ただし、この画面にしか無い形になる |
+| In the same row as "Back" at the top; on phones too (adopted) | The user's proposal. No other screen has a bar fixed at the bottom, so the look is consistent |
+| Fixed at the bottom on phones only | Easy to press with the thumb. But this form would exist only on this screen |
 
 ## Trade-off Analysis
 
-- **クリックが1回増える。** 有効化のスイッチは、これまで1回押せば済んだ。今後は保存も押す必要がある。代わりに、どのページでも「変えて、保存」で同じになる。
-- **一覧が見られなくなる。** ページに分けると、設定全体を1回のスクロールで見渡せなくなる。目次で補う。
-- **ルーターの影響。** `createBrowserRouter` への切り替えはアプリ全体に及ぶ。今のルート定義をそのまま包むだけにして、影響を抑える。
+- **One more click.** Until now, an enable switch needed one press. From now on, Save must be pressed too. In return, every page works the same way: "change, then save".
+- **No single overview.** With pages, all the settings can no longer be seen in one scroll. The table of contents makes up for this.
+- **Effect on the router.** Switching to `createBrowserRouter` affects the whole app. The impact is contained by only wrapping the current route definitions as they are.
 
 ## Consequences
 
-- 設定画面の構成は、ADR-0019 5章の「設定ページを見出しで括る」から、「目次を見出しで括り、ページに分ける」に変わる(ADR-0019 に追記する)。
-- ADR-0024 の「設定画面の配置」は、1ページの中での順序として残る。スイッチとモデル選択が「保存で反映」に変わる(ADR-0024 に追記する)。
-- 新しい設定を足すときは、まず2章の4つの種類のどれに当たるかを決め、該当するページに置く。新しいページを作る場合は、1章の表に足す。
+- The structure of the settings screen changes from "group the settings page under headings" in ADR-0019 section 5 to "group the table of contents under headings and split into pages" (to be added to ADR-0019).
+- "Layout of the settings screen" in ADR-0024 remains as the order within one page. The switches and the model selection change to "applied on save" (to be added to ADR-0024).
+- When adding a new setting, first decide which of the four types in section 2 it is, then put it on the matching page. When creating a new page, add it to the table in section 1.
 
 ## Action Items
 
-1. 共通の部品(5章)とルーター(4章)を用意する。
-2. 小さいページ(MCP、共有リンクの公開、表示)から移す。
-3. OpenAI と ComfyUI のページを移す。接続をカードとダイアログにする。
-4. 自動タイトル・タグのページを移す。
-5. 古いパスとハッシュを転送する(1章)。README と docs の画面の説明を更新する。
+1. Prepare the shared components (section 5) and the router (section 4).
+2. Start by moving the small pages (MCP, public share links, display).
+3. Move the OpenAI and ComfyUI pages. Turn connections into cards and dialogs.
+4. Move the page for automatic titles and tags.
+5. Redirect the old paths and hashes (section 1). Update the descriptions of the screens in the README and docs.

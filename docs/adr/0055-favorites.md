@@ -1,39 +1,39 @@
-# ADR-0055: お気に入り(履歴の画像に印を付け、印で絞り込む)
+# ADR-0055: Favorites (mark images in the history and filter by the mark)
 
 **Status:** Proposed
 **Date:** 2026-10-23
 
 ## Context
 
-大量に生成した結果から、残したい画像を拾い上げる手段が無い。ADR-0001 のゴール5は「大量に生成した結果を、採用/不採用で整理できる」で、非ゴールの表も汎用 DAM を作らない理由に「プロジェクト+フラグ+タグで足りる」を挙げている。プロジェクトに当たるグループ(ADR-0022)と、タグ(ADR-0024)はできたが、フラグはまだ無い。ADR-0003 は `asset_mark`(asset_id, user_id, flag(`pick` / `reject`), rating, note。証跡ではないので更新可)を設計だけしてある。
+There is no way to pick out the images worth keeping from a large number of results. Goal 5 of ADR-0001 is "Large numbers of results can be sorted into picked and rejected", and the table of non-goals also gives "projects + flags + tags are enough" as the reason for not building a general-purpose DAM. Groups (ADR-0022), which correspond to projects, and tags (ADR-0024) exist, but flags do not yet. ADR-0003 only designed `asset_mark` (asset_id, user_id, flag (`pick` / `reject`), rating, note; not provenance, so it can be updated).
 
-利用者から、履歴で画像の上のアイコンを押してお気に入りを付け外しし、お気に入りだけに絞り込みたいと求められた。
+A user asked to mark and unmark favorites by pressing an icon on the image in the history, and to filter to favorites only.
 
-関連する決まり:
+Related rules:
 
-- ADR-0003: Asset と Run の二部グラフ。来歴の列は追記のみだが、`asset_mark` は証跡ではない。
-- ADR-0022: 利用者の分類(グループ)は証跡ではなく、自由に変えられる。Asset を論理削除しても付随する行は残し、一覧で除く。
-- ADR-0025: 認証モードでは本人のものだけを見せる。見えない Asset への操作は「存在しない」と同じ 404。
-- ADR-0054: 履歴の並べ替え。日付は Run 単位(`GET /api/runs`)、グループと似た画像の順は画像単位(`GET /api/history/assets`)。続きは自動で少しずつ読む。
+- ADR-0003: a bipartite graph of Assets and Runs. Provenance columns are append-only, but `asset_mark` is not provenance.
+- ADR-0022: the user's own classification (groups) is not provenance and can be changed freely. When an Asset is soft-deleted, its accompanying rows stay and are excluded in lists.
+- ADR-0025: in authentication mode, users see only what is their own. Operations on an Asset they cannot see return 404, the same as "does not exist".
+- ADR-0054: sorting the history. Date is per Run (`GET /api/runs`); group and similar images are per image (`GET /api/history/assets`). More items are loaded automatically, a little at a time.
 
 ## Decision
 
-### 1. お気に入りは `asset_mark` の最初の実装にする
+### 1. Favorites are the first implementation of `asset_mark`
 
-- お気に入りは ADR-0003 の `flag = pick`(採用)に当たる。画面と API では「お気に入り(favorite)」と呼ぶ。
-- 今回作るのはお気に入りだけ。不採用(`reject`)、評価(`rating`)、メモ(`note`)は作らない。列も足さない(使わない列を先に作ると、意味と既定値を今決めることになる。足すときは新しいマイグレーションで列を加える)。
-- **画像(Asset)ごと・利用者ごと。** 認証モードでは利用者ごとに別の印を持ち、他人の印は見えない(グループは全員で共有する分類だが、お気に入りは個人の好みなので分ける)。個人モード(`AUTH_MODE=none`)は暗黙の利用者として、`user_id` を NULL にする(グループやプロンプトセットの `created_by_user_id` と同じ)。
-- **Run ではなく Asset 単位。** 1つの Run が複数の画像を出し、良いのはそのうち1枚、ということが普通にある。履歴のカードも出力ごとに1枚に展開して並べている(ADR-0054)。Run に印を付けると、どの画像を気に入ったのかが残らない。系列(ADR-0003)やストック、ビューアに広げるときも、単位が画像なら同じ印をそのまま使える。
-- **証跡ではない。** 付け外しは自由で、外したら行を消す(いつ外したかは残さない)。Run や Asset の来歴の列には書かない。
+- A favorite corresponds to `flag = pick` in ADR-0003. On screen and in the API it is called "favorite".
+- Only favorites are built this time. Reject (`reject`), rating (`rating`), and note (`note`) are not built. Their columns are not added either (creating unused columns first would mean deciding their meaning and defaults now; when they are added, a new migration adds the columns).
+- **Per image (Asset) and per user.** In authentication mode, each user has separate marks, and other people's marks are not visible (groups are a classification shared by everyone, but favorites are personal taste, so they are separate). Personal mode (`AUTH_MODE=none`) is treated as an implicit user, with `user_id` NULL (the same as `created_by_user_id` of groups and prompt sets).
+- **Per Asset, not per Run.** It is common for one Run to output several images of which only one is good. The history cards are also expanded to one per output (ADR-0054). Marking the Run would not record which image was liked. When favorites are extended to the lineage (ADR-0003), the stock, or the viewer, the same mark can be used as is if the unit is the image.
+- **Not provenance.** Marks can be added and removed freely, and removing one deletes the row (when it was removed is not kept). Nothing is written to the provenance columns of Runs or Assets.
 
-### 2. データモデル
+### 2. Data model
 
 ```
 asset_mark(
   id UUID PK,
   asset_id UUID NOT NULL FK asset.id,
-  user_id UUID NULL FK app_user.id,     -- 個人モードは NULL
-  flag VARCHAR(16) NULL,                -- 今は 'pick'(お気に入り)だけ
+  user_id UUID NULL FK app_user.id,     -- NULL in personal mode
+  flag VARCHAR(16) NULL,                -- only 'pick' (favorite) for now
   created_at, updated_at TIMESTAMPTZ NOT NULL
 )
 UNIQUE INDEX ux_asset_mark_asset_id_user_id (asset_id, user_id)
@@ -41,108 +41,108 @@ UNIQUE INDEX ux_asset_mark_asset_id_local (asset_id) WHERE user_id IS NULL
 INDEX ix_asset_mark_user_id_flag (user_id, flag)
 ```
 
-- 1つの Asset に、1人の利用者の行は1つだけ。NULL どうしは一意制約で重複とみなされないので(SQLite も PostgreSQL も)、個人モードの行は `user_id IS NULL` の部分一意索引で1つに限る。
-- `flag` を NULL 可にするのは、将来 `rating` や `note` だけを持つ行がありうるため。今は印を外すと行を消すので、`flag` が NULL の行はできない。`reject` を足すときは、`pick` と `reject` を同じ列の値にして、同時には付かないようにする(採用と不採用は排他)。
-- **Asset の論理削除との関係:** Asset を論理削除しても行は残し、一覧と絞り込みでは `asset.deleted_at IS NULL` で除く。Asset を復元(ADR-0008)すればお気に入りも戻る(グループのメンバーと同じ。ADR-0022)。削除済みの Asset への付け外しは 404。
-- 原本を手で消した後に DB を合わせるツール(ADR-0046)は、消す Asset の `asset_mark` の行も消す。
-- 認証モードに切り替えた後、個人モードで付けた印(`user_id` が NULL)は誰にも見えない(消さずに残す)。管理者に引き継ぐかは、必要になったら決める。
+- Each user has only one row per Asset. NULLs are not considered duplicates of each other by a unique constraint (in both SQLite and PostgreSQL), so rows of personal mode are limited to one with a partial unique index on `user_id IS NULL`.
+- `flag` is nullable because future rows may hold only a `rating` or `note`. For now, removing a mark deletes the row, so no row has a NULL `flag`. When `reject` is added, `pick` and `reject` will be values of the same column, so that both cannot be set at once (picked and rejected are mutually exclusive).
+- **Relation to soft deletion of Assets:** when an Asset is soft-deleted, the row stays, and lists and filters exclude it with `asset.deleted_at IS NULL`. Restoring the Asset (ADR-0008) also restores the favorite (the same as group members; ADR-0022). Marking or unmarking a deleted Asset returns 404.
+- The tool that brings the DB in line after originals are deleted by hand (ADR-0046) also deletes the `asset_mark` rows of the Assets it removes.
+- After switching to authentication mode, marks added in personal mode (`user_id` is NULL) are visible to no one (they are kept, not deleted). Whether to hand them over to an admin will be decided when it becomes necessary.
 
 ### 3. API
 
-すべて `require_user` の下。対象の Asset は見る人に見えるもの(`get_visible_asset`。ADR-0025)で、削除されていないもの。それ以外は 404(他人の Asset も「存在しない」と同じ)。
+All under `require_user`. The target Asset must be visible to the viewer (`get_visible_asset`; ADR-0025) and not deleted. Anything else is 404 (other people's Assets are also the same as "does not exist").
 
-| メソッド | パス | 内容 |
+| Method | Path | Content |
 |---|---|---|
-| `PUT` | `/api/assets/{id}/favorite` | お気に入りにする → `{asset_id, favorite: true}`。既に付いていれば何もしない(冪等) |
-| `DELETE` | `/api/assets/{id}/favorite` | お気に入りを外す → `{asset_id, favorite: false}`。付いていなければ何もしない(冪等) |
+| `PUT` | `/api/assets/{id}/favorite` | Mark as favorite → `{asset_id, favorite: true}`. Does nothing if already marked (idempotent) |
+| `DELETE` | `/api/assets/{id}/favorite` | Remove the favorite → `{asset_id, favorite: false}`. Does nothing if not marked (idempotent) |
 
-- 1枚の詳細に状態を載せる: `GET /api/assets/{id}`(`AssetDetail`)に `favorite: bool`(見る人の印)を足す。復元(`POST /api/assets/{id}/restore`)の応答も同じ。削除済みの Asset でも詳細は返るので、印が残っていれば `true` になる。
-- 一覧に状態を載せる: `RunSummary.outputs[]`(`RunOutputRef`)に `favorite: bool`(見る人の印)を足す。出力の参照をまとめて引く問い合わせ(`bulk_output_refs`)に結合して引き、ページの件数によらず問い合わせの数を増やさない(N+1 にしない)。`GET /api/runs`、`GET /api/runs/{id}`、`GET /api/history/assets`(項目の `run` の中)、検索の結果のどれでも同じ値になる。
-- 絞り込みはサーバーで行う。続きを自動で少しずつ読むので、読み込んだページの中だけで絞ると、お気に入りの少ない履歴では空のページを延々と読むことになる。
-  - `GET /api/runs?favorite=true`: お気に入りの出力(削除されていない)を1つ以上持つ Run だけ。並びとカーソルは今のまま(`queued_at DESC, id DESC`)。
-  - `GET /api/history/assets?favorite=true`: お気に入りの画像だけ。グループの並びは節の件数(`groups`)も絞り込みの後の数にする。似た画像の順は、お気に入りの画像だけで並びを作る(全体の並びから抜き出すのではない)。キャッシュの鍵に絞り込みを含める(対象の集合の要約が変わるので鍵は別になるが、意味として明示する)。カーソルは今の形のまま(グループは keyset、似た画像の順は順位)。
-  - `favorite=false` と省略は同じ(絞り込まない)。「お気に入りでないものだけ」は作らない。
-- ストックの一覧(`GET /api/assets`)の項目(`AssetSummary`)にも `favorite: bool`(見る人の印)を足す。ページの Asset の id でまとめて1回引く(N+1 にしない)。`GET /api/assets?favorite=true` でお気に入りだけに絞る(種類・グループ・タグの絞り込みと組み合わせられる。並びとカーソルは今のまま)。`AssetSummary` を返すほかの応答(検索の結果など)は埋めず、常に false(2026-10-23)。
+- The details of one image carry the state: `favorite: bool` (the viewer's mark) is added to `GET /api/assets/{id}` (`AssetDetail`). The response of restoring (`POST /api/assets/{id}/restore`) is the same. Details are returned for deleted Assets too, so this is `true` if the mark remains.
+- Lists carry the state: `favorite: bool` (the viewer's mark) is added to `RunSummary.outputs[]` (`RunOutputRef`). It is fetched by a join in the query that fetches output references in bulk (`bulk_output_refs`), so the number of queries does not grow with the number of items on a page (no N+1). The value is the same in `GET /api/runs`, `GET /api/runs/{id}`, `GET /api/history/assets` (inside `run` of an item), and search results.
+- Filtering is done on the server. More items are loaded automatically a little at a time, so filtering only within the loaded pages would mean reading empty pages endlessly in a history with few favorites.
+  - `GET /api/runs?favorite=true`: only Runs with one or more favorite outputs (not deleted). The order and the cursor stay as they are (`queued_at DESC, id DESC`).
+  - `GET /api/history/assets?favorite=true`: only favorite images. In the group order, the section counts (`groups`) are also the numbers after filtering. In the similar order, the order is built from the favorite images only (not extracted from the overall order). The cache key includes the filter (the key would differ anyway because the digest of the target set changes, but this makes the meaning explicit). The cursors keep their current form (keyset for groups, rank for the similar order).
+  - `favorite=false` is the same as omitting it (no filtering). There is no "only non-favorites".
+- `favorite: bool` (the viewer's mark) is also added to the items (`AssetSummary`) of the stock list (`GET /api/assets`). It is fetched once for all the Asset ids on a page (no N+1). `GET /api/assets?favorite=true` filters to favorites only (it can be combined with the kind, group, and tag filters; the order and the cursor stay as they are). Other responses that return `AssetSummary` (search results and so on) do not fill it in and always return false (2026-10-23).
 
-### 4. 画面(履歴)
+### 4. Screen (history)
 
-- **アイコンはハート。** 星は将来の評価(`rating`。ADR-0003)に残す。
-- **画像の右上に置く**(操作の行には入れない。操作の行は狭い幅で1行に収める作りで、余裕が無い)。画像のリンクとは別の要素にし、押しても画像のリンク(ビューアへの移動)は起きない。
-  - 詳細の形(重ねるカード): 常に出す。お気に入りなら塗り、そうでなければ線。
-  - ギャラリー(石積み・行揃え): お気に入りなら常に塗りで出す。そうでなければ、ホバーできる端末ではマウスを載せたとき・キーボードで中に入ったときだけ線で出す。ホバーできない端末(`hover: none`。スマホなど)では、操作の帯は出さないが、ハートだけは常に線で出し、タップで切り替えられるようにする。
-  - 当たり判定はどの形でも 32px 以上(狭い幅の詳細の形は 40px)。
-  - `aria-pressed` で状態を示し、`aria-label` と `title` は同じ文(「お気に入り」)。
-- 押したら楽観的に表示を変える(react-query のキャッシュの中の、同じ Asset の `favorite` を書き換える)。失敗したら元に戻し、トーストで知らせる。
-- **絞り込み:** ツールバーの絞り込みのメニュー(すべて / 成功 / 失敗)に「お気に入り」を足す。状態の絞り込みとは独立の切り替え(`menuitemcheckbox`)で、区切り線の下に置く。お気に入りで絞っている間は、状態の絞り込みと同じくボタンに印を付ける。どの並べ方でも効く。
-  - 日付の並びでは Run の出力ごとにカードを出すので、お気に入りの出力のカードだけを出す。
-  - 絞り込みの中で外したカードは、絞り込みを切り替えるまでその場に残す(押し間違えをすぐに戻せるように)。
-  - 該当が無いときは「お気に入りはありません」を出す。
-- **形・透過・領域(2026-10-24):** 詳細のカード(重ねる形)のラベルを整理する。生成に使ったものの有無を示す「領域 N」(ADR-0053 の四角がある)は、「入力 N」と並べて上の行に出す。出力の性質は操作の行の左に、「透過」(`params.background = transparent` で、プロバイダーが OpenAI(と fake)。`auto` や背景の指定を持たないプロバイダーは判定できないので出さない)と実寸(石積み・行揃えのホバーと同じ `1536×1024`)を出す。形(「正方形」「ポートレート」「ワイド」。出力の実寸の長辺 / 短辺が 1.1 以下なら正方形)は絞り込みにだけ使い、カードには出さない。quality・出力形式・枚数のチップは出さない(検索のページのカードは今のまま)。操作の行に収まらなければ、ラベルの側を上の行へ折り返す。
-  - 絞り込みのメニューに、形(すべての形 / 正方形 / ポートレート / ワイド)と、「透過」「領域」の切り替えを足す。お気に入りと同じくサーバーで絞る(`GET /api/runs` と `GET /api/history/assets` の `shape=square|portrait|wide`、`transparent=true`、`regions=true`)。Run 単位は「削除されていない出力のどれかがその形」、画像単位はその画像の形。日付の並びで形を絞るときは、その形の出力のカードだけを出す。判定の規則はフロントとサーバーで同じにする(`historyLabels.ts` と `history_filters.py`)。URL は `shape=`、`transparent=1`、`regions=1`。
-- 選択は状態の絞り込みと同じく、URL のクエリに置く(`/?status=failed&favorite=1`。既定値は省く。2026-10-23)。リロードしても残り、戻る/進むではその時の絞り込みに戻る。切り替えはブラウザの履歴を積まない(replace)。App バーの「履歴」から入り直すと `/` になり外れる。履歴を開いている間の「履歴」の再タップは先頭へ戻すだけで、絞り込みは外さない。不正な値は無視して既定にする。表示の形と並べ替えは今までどおりブラウザに覚え、URL には置かない。
-  - 当初は戻る/進むで戻ったときだけ、画面の中の記憶から復元していた(リロードで消えた)。
+- **The icon is a heart.** Stars are reserved for future ratings (`rating`; ADR-0003).
+- **It goes at the top right of the image** (not in the action row, which is built to fit in one line at narrow widths and has no room). It is a separate element from the image link, so pressing it does not trigger the link (navigation to the viewer).
+  - Detailed form (overlaid cards): always shown. Filled if favorite, outlined otherwise.
+  - Gallery (masonry, justified rows): a favorite is always shown filled. Otherwise, on devices that can hover, it is shown outlined only on mouse hover or when keyboard focus enters. On devices that cannot hover (`hover: none`, such as phones), the action strip is not shown, but the heart is always shown outlined so that it can be toggled with a tap.
+  - The hit area is 32px or more in every form (40px in the detailed form at narrow widths).
+  - `aria-pressed` gives the state, and `aria-label` and `title` have the same text ("Favorite").
+- Pressing it changes the display optimistically (it rewrites `favorite` of the same Asset in the react-query cache). On failure, it reverts and a toast says so.
+- **Filtering:** "Favorites" is added to the filter menu in the toolbar (All / Succeeded / Failed). It is a toggle independent of the status filter (`menuitemcheckbox`), placed below a divider. While filtering by favorites, the button is marked, the same as with the status filter. It works in every sort order.
+  - In the date order, a card is shown for each output of a Run, so only the cards of favorite outputs are shown.
+  - A card unmarked while the filter is on stays in place until the filter is switched (so that a mistaken press can be undone right away).
+  - When nothing matches, "No favorites" is shown.
+- **Shape, transparency, regions (2026-10-24):** the labels on the detailed cards (overlaid form) are reorganized. "Regions N" (there are boxes of ADR-0053), which shows whether something was used in the generation, goes in the upper row next to "Inputs N". Properties of the output go at the left of the action row: "Transparent" (`params.background = transparent` and the provider is OpenAI (or fake); it is not shown for `auto` or for providers without a background setting, because it cannot be determined) and the actual dimensions (`1536×1024`, the same as on hover in masonry and justified rows). The shape ("Square", "Portrait", "Wide"; square if the long side / short side of the output's actual dimensions is 1.1 or less) is used only for filtering and is not shown on the card. There are no chips for quality, output format, or count (the cards on the search page stay as they are). If the labels do not fit in the action row, they wrap to the row above.
+  - The filter menu gets the shape (Any shape / Square / Portrait / Wide) and toggles for "Transparent" and "Regions". Like favorites, these filter on the server (`shape=square|portrait|wide`, `transparent=true`, and `regions=true` of `GET /api/runs` and `GET /api/history/assets`). Per Run, the condition is "any output that is not deleted has that shape"; per image, it is the shape of that image. When filtering by shape in the date order, only the cards of outputs with that shape are shown. The rules are the same in the frontend and on the server (`historyLabels.ts` and `history_filters.py`). In the URL they are `shape=`, `transparent=1`, and `regions=1`.
+- Like the status filter, the selection is kept in the URL query (`/?status=failed&favorite=1`; default values are omitted; 2026-10-23). It survives a reload, and back/forward returns to the filter at that time. Switching does not add to the browser history (replace). Entering again from "History" in the app bar gives `/`, which clears it. Tapping "History" again while the history is open only returns to the top and does not clear the filter. Invalid values are ignored and the default is used. The display form and the sort order are still remembered in the browser and not put in the URL.
+  - At first it was restored from memory within the screen, only when returning with back/forward (it was lost on reload).
 
-### 5. 画面(1枚の Asset を見る場所)
+### 5. Screen (places that show one Asset)
 
-- 次の3か所で、見出しの行にハートのボタンを置く。履歴と違い、どの画面から開いても出す。
-  - ビューア(`/assets/:id`): 見出しの行のアイコンの並びの先頭(「Generated の詳細」の左)。
-  - 系列グラフのパネル(`/lineage` とスタジオの系列のモードで Asset のノードを選んだとき。狭い幅では下からのシート): 「Generated の詳細」(ⓘ)の左。
-  - マップのプレビューのパネル: 畳むボタンの左。
-- 枠と大きさは、置く場所のほかのアイコンのボタンと同じ(狭い幅では 40〜44px)。お気に入りなら塗りのハートを履歴と同じアクセント色で、そうでなければ線で出す。`aria-pressed`、`aria-label` と `title` は履歴と同じ。
-- 詳細が届くまでは出さない(状態が分からないため)。削除済みの Asset には付け外しできないので、押せない状態で出す。
-- 押したら楽観的に表示を変え、失敗したら戻してトーストで知らせる。書き換えるキャッシュは、その Asset の詳細、Run の詳細、履歴の一覧(Run 単位・画像単位)のすべてで、履歴で付けたものはビューアやパネルでも、その逆も同じに見える。
+- A heart button is placed in the heading row in the following three places. Unlike the history, it is shown regardless of which screen it was opened from.
+  - Viewer (`/assets/:id`): first in the row of icons in the heading row (to the left of "Generated details").
+  - Lineage graph panel (when an Asset node is selected on `/lineage` or in the studio's lineage mode; a sheet from the bottom at narrow widths): to the left of "Generated details" (ⓘ).
+  - Preview panel of the map: to the left of the collapse button.
+- The frame and size are the same as the other icon buttons in that place (40 to 44px at narrow widths). A favorite is a filled heart in the same accent color as in the history; otherwise it is outlined. `aria-pressed`, `aria-label`, and `title` are the same as in the history.
+- It is not shown until the details arrive (because the state is unknown). A deleted Asset cannot be marked or unmarked, so the button is shown disabled.
+- Pressing it changes the display optimistically; on failure it reverts and a toast says so. The caches rewritten are the Asset's details, the Run's details, and the history lists (per Run and per image), so a mark added in the history looks the same in the viewer and the panels, and the other way around.
 
-### 6. 画面(ストック)
+### 6. Screen (stock)
 
-- サイドバーのストックのタイルの右上にハートを置く(2026-10-23)。見せ方は履歴のギャラリーと同じ: お気に入りなら常に塗り、そうでなければホバーできる端末ではマウスを載せたとき・キーボードで中に入ったときだけ線で、ホバーできない端末では常に線で出す。当たり判定は 32px。画像のボタンとは別の要素なので、押してもタイルは開かず、ドラッグも始まらない。選択モードの間はタイルの選択を優先し、ハートを出さない。
-- 書き換えるキャッシュにストックの一覧(`['assets', ...]`)を加え、ストックで付けた印が履歴・ビューア・パネルにも、その逆にも同じに見えるようにする。
-- 絞り込みのポップオーバーに「お気に入り」のチップを足す。種類とは独立の切り替えで、タグとも組み合わせられる。サーバーで絞る(`favorite=true`)。グループの節の件数は絞り込みの前の数のまま(タグの絞り込みと同じ)。絞り込みの中で外したタイルは、履歴と同じく切り替えるまでその場に残す。選択はパネルの中だけで、開き直すと外れる(種類と同じ)。
+- A heart is placed at the top right of the tiles in the sidebar's stock (2026-10-23). It behaves the same as in the history gallery: a favorite is always filled; otherwise it is outlined, only on mouse hover or keyboard focus on devices that can hover, and always on devices that cannot. The hit area is 32px. It is a separate element from the image button, so pressing it neither opens the tile nor starts a drag. In selection mode, selecting tiles takes priority and the heart is not shown.
+- The stock lists (`['assets', ...]`) are added to the caches that are rewritten, so that a mark added in the stock looks the same in the history, the viewer, and the panels, and the other way around.
+- A "Favorites" chip is added to the filter popover. It is a toggle independent of the kind and can be combined with tags. It filters on the server (`favorite=true`). The section counts of groups stay the numbers before filtering (the same as the tag filter). A tile unmarked while the filter is on stays in place until the filter is switched, as in the history. The selection exists only within the panel and is cleared when the panel is reopened (the same as the kind).
 
 ## Options Considered
 
-### 印の単位
+### Unit of the mark
 
-| 案 | 評価 |
+| Option | Evaluation |
 |---|---|
-| A. Asset ごと・利用者ごと(採用) | 履歴のカードの単位と合う。系列・ストック・ビューアにも同じ印を使える |
-| B. Run ごと | 複数の出力のうちどれを気に入ったかが残らない |
-| C. Asset ごと・全員で共有 | グループと揃うが、好みは人ごとに違う。認証モードで他人の印が混ざる |
+| A. Per Asset and per user (adopted) | Matches the unit of the history cards. The same mark can be used in the lineage, the stock, and the viewer |
+| B. Per Run | Does not record which of several outputs was liked |
+| C. Per Asset, shared by everyone | Consistent with groups, but taste differs from person to person. In authentication mode, other people's marks would be mixed in |
 
-### 表の形
+### Shape of the table
 
-| 案 | 評価 |
+| Option | Evaluation |
 |---|---|
-| A. `asset_mark` に `flag` だけを持たせる(採用) | ADR-0003 の設計の一部で、`reject` は値、`rating` / `note` は列を足すだけで広げられる |
-| B. 専用の `asset_favorite` 表 | 単純だが、採用/不採用・評価を足すときに表が増える |
-| C. ADR-0003 の列(`flag`、`rating`、`note`)を全部今作る | 使わない列の意味と既定値を今決めることになる |
+| A. `asset_mark` with only `flag` (adopted) | Part of the design of ADR-0003. It can be extended by adding a value for `reject` and columns for `rating` / `note` |
+| B. A dedicated `asset_favorite` table | Simple, but another table is needed when pick/reject and ratings are added |
+| C. Create all the columns of ADR-0003 (`flag`, `rating`, `note`) now | The meaning and defaults of unused columns would have to be decided now |
 
-### 絞り込みの場所
+### Where to filter
 
-| 案 | 評価 |
+| Option | Evaluation |
 |---|---|
-| A. サーバー(採用) | 自動読み込みと合う。少ないお気に入りでもすぐに出る |
-| B. クライアント(状態の絞り込みと同じ) | 読み込み済みのページしか絞れない。お気に入りが古いページにあると、全部読むまで出ない |
+| A. Server (adopted) | Works with automatic loading. Even a few favorites appear right away |
+| B. Client (the same as the status filter) | Can filter only the pages already loaded. If favorites are on old pages, they do not appear until everything is loaded |
 
 ## Trade-off Analysis
 
-個人モードの `user_id` を NULL にしたので、一意性のために部分一意索引が要る。利用者を表す文字列(`user_preference.owner` の `local`)を使えば索引は1つで済むが、`app_user` への外部キーが張れず、他の表(`created_by_user_id`)と扱いがずれる。
+Because `user_id` is NULL in personal mode, uniqueness needs a partial unique index. Using a string that identifies the user (`local` in `user_preference.owner`) would need only one index, but a foreign key to `app_user` would not be possible, and the handling would differ from other tables (`created_by_user_id`).
 
-絞り込みの中で外したカードを残すのは、表示とサーバーの状態が一時的にずれることになる。押し間違えを戻せることを優先した。絞り込みを切り替えれば揃う。
+Keeping a card that was unmarked while the filter is on means the display and the server state differ for a while. Being able to undo a mistaken press was given priority. Switching the filter brings them back in line.
 
 ## Consequences
 
-- 新しい表 `asset_mark` とマイグレーションが増える。
-- `RunOutputRef` に `favorite` が増え、`GET /api/runs` と `GET /api/history/assets` に `favorite` の問い合わせの引数が増える。
-- 履歴の画像の右上にハートのボタンが増え、絞り込みのメニューに「お気に入り」が増える。
-- 詳細のカードのラベルが入力・領域(上の行)と透過・実寸(下の行)になり、絞り込みのメニューに形・透過・領域が増える。一覧の API に `shape`、`transparent`、`regions` の引数が増える(2026-10-24)。
-- `AssetDetail` に `favorite` が増え、ビューア・系列グラフのパネル・マップのプレビューの見出しの行にハートのボタンが増える。
-- `AssetSummary` に `favorite` が増え、`GET /api/assets` に `favorite` の引数が増える。ストックのタイルにハート、絞り込みに「お気に入り」が増える。
+- There is a new table, `asset_mark`, and a migration.
+- `RunOutputRef` gains `favorite`, and `GET /api/runs` and `GET /api/history/assets` gain a `favorite` query parameter.
+- A heart button appears at the top right of images in the history, and "Favorites" appears in the filter menu.
+- The labels on the detailed cards become inputs and regions (upper row) and transparency and actual dimensions (lower row), and the filter menu gains shape, transparency, and regions. The list APIs gain the `shape`, `transparent`, and `regions` parameters (2026-10-24).
+- `AssetDetail` gains `favorite`, and a heart button appears in the heading rows of the viewer, the lineage graph panel, and the map preview.
+- `AssetSummary` gains `favorite`, and `GET /api/assets` gains a `favorite` parameter. Stock tiles gain a heart, and the filter gains "Favorites".
 
 ## Action Items
 
-1. バックエンド: `asset_mark` の表とマイグレーション、付け外しの API、一覧の `favorite`、絞り込み、ADR-0046 のツールの対象への追加、テスト。
-2. フロント: ハートのボタン(3つの表示の形)、楽観的な更新、絞り込みのメニューの切り替え、空の表示、文言(ja / en)。
-3. `npm run gen:api`。
-4. `AssetDetail` の `favorite`、ビューア・系列グラフのパネル・マップのプレビューのハートのボタン、キャッシュの同期(5章)。
-5. ストックのタイルのハート、一覧の `favorite` と絞り込み、キャッシュの同期(6章。2026-10-23)。
-6. 候補(今回は作らない): Run 詳細と検索の結果の一覧でのお気に入り、MCP のツール(一覧の `favorite` と絞り込み)、系列グラフでの印、不採用(`reject`)と評価(`rating`)。
+1. Backend: the `asset_mark` table and migration, the API to mark and unmark, `favorite` in lists, filtering, adding the table to the targets of the ADR-0046 tool, tests.
+2. Frontend: the heart button (three display forms), optimistic updates, the toggle in the filter menu, the empty state, strings (ja / en).
+3. `npm run gen:api`.
+4. `favorite` in `AssetDetail`, heart buttons in the viewer, the lineage graph panel, and the map preview, and cache synchronization (section 5).
+5. Hearts on stock tiles, `favorite` in the list and filtering, and cache synchronization (section 6; 2026-10-23).
+6. Candidates (not built this time): favorites in the Run details and in the list of search results, MCP tools (`favorite` in lists and filtering), marks in the lineage graph, reject (`reject`) and rating (`rating`).

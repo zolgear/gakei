@@ -1,84 +1,84 @@
-# ADR-0043: サムネイルの表示を顔の位置に寄せる(焦点の記録と object-position)
+# ADR-0043: Shift thumbnails toward the face (recording a focal point and using object-position)
 
 **Status:** Proposed
 **Date:** 2026-10-10
 
 ## Context
 
-ストック、履歴、系列のノード、入力画像のタイル、検索などのサムネイルは、正方形などの枠に `object-fit: cover` で中央を切り取って表示している(約 20 か所)。縦長や横長の画像では、人物の顔が切れたり枠の外に出たりする。生成する画像の多くはイラスト・アニメ調の人物で、顔が見えないと見分けにくい。
+Thumbnails in the stock, history, lineage nodes, input image tiles, search, and elsewhere are shown in square or similar frames, cropped at the center with `object-fit: cover` (about 20 places). With tall or wide images, a person's face gets cut off or falls outside the frame. Many of the generated images are illustrations or anime-style pictures of people, and they are hard to tell apart when the face is not visible.
 
-サムネイルそのもの(ADR-0004。長辺 512px の WebP)は縦横比を保っていて、正方形ではない。切り取りは画面の CSS で行っている。
+The thumbnail itself (ADR-0004. WebP, 512px on the long side) keeps the aspect ratio and is not square. The cropping is done with CSS on the screen.
 
-2026-10-10 にユーザーから、イラストの顔のおおよその位置を求め、サムネイルを顔中心に見せたいと要望があった(別のチャットで検討した案として、opencv の LBP カスケード lbpcascade_animeface を使い、縮小画像で検出し、見つからなければ中央にする方法が示された)。実行時の軽さを最優先し、精度は求めない。
+On 2026-10-10, the user asked to find the approximate position of the face in illustrations and center thumbnails on it (as an idea worked out in another chat, the user described a method that uses opencv's LBP cascade lbpcascade_animeface, detects on a shrunk image, and falls back to the center if nothing is found). Being light at run time comes first, and accuracy is not required.
 
 ## Decision
 
-### 1. 焦点を記録し、表示でずらす
+### 1. Record a focal point and shift the display
 
-- サムネイルの画像は作り直さない。Asset ごとに **焦点**(画像の幅・高さに対する 0〜1 の位置 `x`、`y`)を記録し、画面では `object-fit: cover` の要素に `object-position: x% y%` を付けて、その位置が枠に入るように見せる。枠の縦横比が場所ごとに違っても、同じ焦点がそのまま効く。
-- 焦点が無い(未計算、顔が見つからない)ときは今までどおり中央。
-- 対象は生成画像、アップロード画像、スケッチ。マスクは対象外。
+- The thumbnail images are not remade. For each Asset, a **focal point** (a position `x`, `y` from 0 to 1 relative to the image's width and height) is recorded, and on screen, elements with `object-fit: cover` get `object-position: x% y%` so that the position falls inside the frame. Even if the aspect ratio of the frame differs by place, the same focal point works as it is.
+- Without a focal point (not computed yet, or no face found), the center is used as before.
+- Generated images, uploaded images, and sketches are covered. Masks are excluded.
 
-### 2. 顔の検出
+### 2. Face detection
 
-- **opencv-python-headless** と、アニメ顔用の LBP カスケード **lbpcascade_animeface**(nagadomi、MIT)を使う。カスケードの XML は GAKEI に同梱し(バージョンと sha256 を記録)、第三者ライセンスの表記(ADR-0021)に載せる。実行時にダウンロードしない。
-- 手順: 原本から長辺 320px 程度に縮小 → グレースケール → `equalizeHist` → `detectMultiScale(scaleFactor=1.1, minNeighbors=5, minSize=(24, 24))` → いちばん大きい顔の中心を焦点にする。
-- 顔の中心にそのまま合わせると、枠の上端に髪が切れやすいので、焦点の `y` は顔の中心より少し上(顔の高さの 1/4 程度)に寄せてよい(実装で見た目を確かめて決める)。
-- 検出できなければ焦点なし(= 中央)。失敗や例外も焦点なしにして、取り込みは止めない。
-- 実写の顔、横顔、小さい顔は見逃しやすい。目立つ場合は、ONNX Runtime(既に依存にある)で動くアニメ顔の検出モデルへの差し替えを、別の ADR で検討する(重くなる)。
+- Use **opencv-python-headless** and **lbpcascade_animeface** (nagadomi, MIT), an LBP cascade for anime faces. The cascade XML is bundled with GAKEI (its version and sha256 are recorded) and listed in the third-party license notices (ADR-0021). Nothing is downloaded at run time.
+- Steps: shrink the original to about 320px on the long side → grayscale → `equalizeHist` → `detectMultiScale(scaleFactor=1.1, minNeighbors=5, minSize=(24, 24))` → use the center of the largest face as the focal point.
+- Aligning exactly to the center of the face tends to cut off the hair at the top of the frame, so the focal point's `y` may be moved slightly above the center of the face (about 1/4 of the face height) (decided during implementation by checking how it looks).
+- If nothing is detected, there is no focal point (= center). Failures and exceptions also mean no focal point, and do not stop ingestion.
+- Photographed faces, profiles, and small faces are easily missed. If this becomes noticeable, a separate ADR will consider switching to an anime face detection model that runs on ONNX Runtime (already a dependency) (it would be heavier).
 
-### 3. 計算のタイミングと保存
+### 3. When it is computed and where it is stored
 
-- 取り込み(`ingest`)で派生画像を作るのと同じ流れで計算する。縮小画像での検出は数ミリ秒の見込み。重い環境のために、取り込みを待たせない形(プロセス内の後回しの処理)にするかは、計測して決める。
-- 保存先は新しいテーブル `asset_focal_point`(`asset_id`、`x`、`y`、`method`(`animeface-lbp` / `none`)、`version`、`computed_at`)。焦点は証跡ではなく、作り直してよい派生データなので、来歴の列(`asset`)には書かない(ADR-0003)。`version` は検出の手順を変えたときに上げ、古いものを作り直す目印にする。
-- 既存の Asset のために、埋め戻しのツール(`python -m app.tools.backfill_focal_points --dry-run`)を用意する。サーバーを止めずに動かせること。
-- オブジェクトストレージ(ADR-0028)でも動くこと(原本は `open_content` で読む)。
+- It is computed in the same flow that makes derived images during ingestion (`ingest`). Detection on a shrunk image is expected to take a few milliseconds. Whether to avoid holding up ingestion on slow environments (deferred processing inside the process) is decided after measuring.
+- It is stored in a new table, `asset_focal_point` (`asset_id`, `x`, `y`, `method` (`animeface-lbp` / `none`), `version`, `computed_at`). A focal point is not provenance. It is derived data that can be remade, so it is not written to the provenance columns (`asset`) (ADR-0003). `version` is raised when the detection steps change, and marks old entries to be remade.
+- For existing Assets, a backfill tool (`python -m app.tools.backfill_focal_points --dry-run`) is provided. It must run without stopping the server.
+- It must also work with object storage (ADR-0028) (the original is read with `open_content`).
 
-### 4. API と画面
+### 4. API and UI
 
-- Asset の一覧・詳細の応答(サムネイルを出すところで使う形)に `focal_point: {x, y} | null` を足す。系列のノード、Run の出力、検索の結果など、サムネイルを出す応答にも必要なら足す。
-- フロントは、サムネイルを `object-fit: cover` で出す部品に、焦点があれば `object-position` を付ける。共通の小さな関数(または部品)にまとめ、約 20 か所に当てる。ビューアの全体表示(`contain`)には付けない。
-- 利用者が焦点を手で直す機能は、今は作らない。
+- Add `focal_point: {x, y} | null` to the responses for Asset lists and details (the form used where thumbnails are shown). Add it where needed to other responses that show thumbnails, such as lineage nodes, run outputs, and search results.
+- In the frontend, components that show a thumbnail with `object-fit: cover` add `object-position` when there is a focal point. This is put into one small shared function (or component) and applied to the roughly 20 places. It is not added to the viewer's whole-image display (`contain`).
+- A way for users to correct the focal point by hand is not built for now.
 
-### 作らないもの
+### Not built
 
-- サムネイル画像を顔中心に切り抜いて作り直すこと
-- 実写の顔の検出
-- 焦点の手動の指定
-- 顔以外の「見どころ」の推定(全体の主題の位置など)
+- Remaking thumbnail images by cropping them around the face
+- Detection of photographed faces
+- Setting the focal point by hand
+- Estimating points of interest other than faces (such as the position of the main subject of the whole image)
 
 ## Options Considered
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: 焦点を記録し、CSS の object-position でずらす(採用) | サムネイルを作り直さない。枠の形が違う場所すべてに同じ記録が効く。焦点を変えても画像のキャッシュ(`Cache-Control: immutable`)に影響しない |
-| B: 正方形のサムネイルを顔中心に切り抜いて作る | 表示側は変えずに済むが、派生画像の版(ADR-0036)を上げて作り直しが要り、正方形以外の枠には合わない |
-| C: 検出器に ONNX のアニメ顔検出モデル(YOLO 系)を使う | 精度は高いが、モデルのダウンロードと推論が重い。軽さを最優先する今回は採らない |
+| A: Record a focal point and shift with CSS object-position (adopted) | Thumbnails are not remade. The same record works in every place, whatever the shape of the frame. Changing the focal point does not affect the image cache (`Cache-Control: immutable`) |
+| B: Make square thumbnails cropped around the face | The display side does not have to change, but the version of derived images (ADR-0036) has to be raised and everything remade, and it does not suit frames that are not square |
+| C: Use an ONNX anime face detection model (YOLO family) as the detector | More accurate, but the model download and inference are heavy. Not adopted this time, since being light comes first |
 
-| 検出器 | 評価 |
+| Detector | Assessment |
 |---|---|
-| opencv + lbpcascade_animeface(採用) | 軽い。イラストの正面の顔なら十分。opencv-python-headless の依存が増える(数十 MB。Linux の x86_64・aarch64、Windows に wheel がある) |
-| 実写向けの Haar・YuNet | イラストに効かない |
+| opencv + lbpcascade_animeface (adopted) | Light. Good enough for frontal faces in illustrations. Adds opencv-python-headless as a dependency (tens of MB. Wheels exist for Linux x86_64 and aarch64, and Windows) |
+| Haar or YuNet for photographs | Do not work on illustrations |
 
 ## Consequences
 
-- イラストの人物のサムネイルで、顔が枠に入りやすくなる。
-- 依存に opencv-python-headless が加わる。Docker イメージと Windows の配布物が大きくなる。第三者ライセンスの表記に opencv と lbpcascade_animeface が加わる。
-- 新しいテーブルとマイグレーションが要る。
+- In thumbnails of people in illustrations, the face is more likely to fall inside the frame.
+- opencv-python-headless is added as a dependency. The Docker image and the Windows distribution get larger. opencv and lbpcascade_animeface are added to the third-party license notices.
+- A new table and a migration are needed.
 
 ## Action Items
 
-1. [x] 依存の追加、カスケードの同梱、第三者ライセンスの表記(2026-10-10。opencv-python-headless は `>=4.10,<5`。5.0 は `CascadeClassifier` を本体から外したため 4 系に留める。カスケードはコミット `4433ab1` の XML を `backend/app/focal/data/` に同梱し、sha256 を `app/focal/detect.py` に記録。表記は `third_party.py` の「Bundled data files」)
-2. [x] 検出の関数、テーブルとマイグレーション(0030)、取り込みでの計算、埋め戻しのツール(2026-10-10)
-3. [x] API の `focal_point`、フロントの object-position(2026-10-10)
-4. [x] 実際の生成画像で、検出の割合と見た目を確かめる(2026-10-10)
+1. [x] Add the dependency, bundle the cascade, and add the third-party license notices (2026-10-10. opencv-python-headless is `>=4.10,<5`. 5.0 moved `CascadeClassifier` out of the main package, so it stays on the 4 series. The cascade is the XML at commit `4433ab1`, bundled in `backend/app/focal/data/`, with its sha256 recorded in `app/focal/detect.py`. The notice is under "Bundled data files" in `third_party.py`)
+2. [x] The detection function, the table and migration (0030), computation on ingestion, and the backfill tool (2026-10-10)
+3. [x] `focal_point` in the API and object-position in the frontend (2026-10-10)
+4. [x] Check the detection rate and the appearance on real generated images (2026-10-10)
 
-## 実装時の記録(2026-10-10)
+## Notes from implementation (2026-10-10)
 
-- **計算のタイミング:** 取り込みの後に、プロセス内の焦点の worker(`app/worker/focal.py`)が1件ずつ求める。取り込みの応答は待たせない。待ち行列はメモリの中だけに持ち(DB には積まない)、渡しそこねた Asset は埋め戻しのツールが拾う。Raspberry Pi 5 で実際の生成画像 48 枚を2回測ったところ、原本のデコードが中央値 55〜59ms(最大 108〜206ms)、縮小を含む検出が中央値 15〜20ms(最大 27〜34ms)だった。取り込みの中で同期に求めても派生画像の WebP の作成より軽いが、原本のデコードを含めると 0.1 秒近くになる画像もあるため、後回しにした。
-- **焦点の y:** 顔の中心から顔の高さの 1/4 だけ上に寄せる(`FOCAL_Y_SHIFT = 0.25`)。正方形の枠で中心のままと見比べ、髪や頭の上が切れにくい方を選んだ。
-- **検出の割合:** 実際の生成画像 48 枚のうち 26 枚で顔を見つけた(SD WebUI 10/22、旧形式のキーの画像 8/12、ComfyUI 4/6、OpenAI 3/6、アップロード 1/1、スケッチ 0/1)。見つからなかったものの多くは後ろ姿や顔の写っていない構図、実写調、模様の画像で、顔が見えているのに見逃したものは数枚(顔が小さい立ち絵、顔が大きく画面からはみ出す寄りの絵、横たわった・傾いた顔)。誤検出は、2つ目以降の候補に1件あったが、いちばん大きい顔を使うので焦点には影響しなかった。
-- **カスケードの読み込み:** opencv は Windows で ASCII 以外の文字を含むパスを開けないことがあるため、XML は Python で読んで sha256 を確かめ、メモリから読み込ませる(`cv2.FileStorage` の `FILE_STORAGE_MEMORY`)。`detectMultiScale` は同じインスタンスを同時に呼ばないよう鍵を持つ。
-- **保存:** 顔が見つからなかったときも `method='none'` の行を作り、同じ版では探し直さない。
-- **応答:** `AssetSummary`(と、それを継ぐ検索・似た画像・重複の結果、`AssetDetail`)、`RunInputRef`、`RunOutputRef`、`RunSummary.primary_parent_focal_point`、`LineageAssetInfo`、`EmbeddingGraphNode`、`PublicShareAsset` に `focal_point` を足した。一覧は `IN` でまとめて引く。
-- **マップ:** マップのノードは canvas に描くため `object-position` は効かない。サムネイルを読んだときに1度だけ正方形に切り抜く位置を、焦点に合わせる(`features/map/thumbCache.ts`。余る幅・高さに焦点の割合を掛ける、`object-position` と同じ計算)。切り抜くのは今までどおり1枚につき1回なので、描く負荷は変わらない。
+- **When it is computed:** After ingestion, a focal point worker inside the process (`app/worker/focal.py`) computes them one at a time. The ingestion response is not held up. The queue exists only in memory (nothing is queued in the DB), and the backfill tool picks up Assets that were missed. Measured twice on a Raspberry Pi 5 with 48 real generated images, decoding the original had a median of 55 to 59ms (maximum 108 to 206ms), and detection including shrinking had a median of 15 to 20ms (maximum 27 to 34ms). Even computing it synchronously during ingestion would be lighter than making the WebP derived images, but with decoding of the original included some images take close to 0.1 seconds, so it was deferred.
+- **The focal point's y:** It is moved up from the center of the face by 1/4 of the face height (`FOCAL_Y_SHIFT = 0.25`). In a square frame, this was compared with using the center as it is, and the one that cuts off the hair and the top of the head less was chosen.
+- **Detection rate:** A face was found in 26 of 48 real generated images (SD WebUI 10/22, images with old-format keys 8/12, ComfyUI 4/6, OpenAI 3/6, uploads 1/1, sketches 0/1). Most of those with no face found were views from behind, compositions without a face, photorealistic images, or patterns. Only a few were misses where a face is visible (standing figures with a small face, close-ups where the face is large and runs off the image, and lying or tilted faces). There was one false detection among the second and later candidates, but it did not affect the focal point because the largest face is used.
+- **Loading the cascade:** opencv sometimes cannot open paths with non-ASCII characters on Windows, so Python reads the XML, checks its sha256, and has it loaded from memory (`FILE_STORAGE_MEMORY` of `cv2.FileStorage`). A lock keeps `detectMultiScale` from being called on the same instance at the same time.
+- **Storage:** When no face is found, a row with `method='none'` is still created, and the search is not repeated for the same version.
+- **Responses:** `focal_point` was added to `AssetSummary` (and to what inherits from it: results of search, similar images, and duplicates, and `AssetDetail`), `RunInputRef`, `RunOutputRef`, `RunSummary.primary_parent_focal_point`, `LineageAssetInfo`, `EmbeddingGraphNode`, and `PublicShareAsset`. Lists fetch them together with `IN`.
+- **Map:** The map draws its nodes on a canvas, so `object-position` has no effect. Instead, the position of the square crop, made once when the thumbnail is loaded, is aligned to the focal point (`features/map/thumbCache.ts`. It multiplies the excess width or height by the focal point's ratio, the same calculation as `object-position`). Cropping still happens once per image as before, so the drawing load does not change.

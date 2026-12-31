@@ -1,367 +1,367 @@
-# ADR-0048: 生成のアシスタント(チャットでプロンプトとプロンプトセットを作る)
+# ADR-0048: Generation assistant (writing prompts and prompt sets in a chat)
 
 **Status:** Proposed
 **Date:** 2026-10-13
 
-2026-10-13 に、ユーザーが次のように指示した。
+On 2026-10-13, the user gave the following instructions.
 
-- GAKEI の中で動く AI エージェントを作る。形はチャットで、まずは生成のアシストを行う。
-- 最初にできること: プロンプトを作ること、プロンプトセットを作成・編集すること。
+- Build an AI agent that runs inside GAKEI. It takes the form of a chat, and starts with assisting generation.
+- What it can do first: write prompts, and create and edit prompt sets.
 
-同日、次の4点もユーザーが決めた。
+On the same day, the user also decided the following four points.
 
-- 置き場所: 右のサイドバーのパネルにする。
-- プロンプトセットへの書き込み: 提案を挟まず、エージェントが直接書き込む。
-- 会話: サーバーの DB に保存する。
-- 画像: 最初の版から、ストックの画像を添付できる。
-- 生成: アシスタントにも生成させる。例えば「ランダムに5枚作る」「三面図を1枚ずつ作る」のような作業を任せられるようにする。
+- Location: a panel in the right sidebar.
+- Writing to prompt sets: the agent writes directly, with no proposal step in between.
+- Conversations: stored in the DB on the server.
+- Images: stock images can be attached from the first version.
+- Generation: the assistant can generate too. It should be possible to hand it work such as "make 5 random images" or "make a three-view drawing, one image at a time".
 
-同日、ユーザーがこの ADR を承認した。生成の歯止め(9章)も入れる。
+On the same day, the user approved this ADR. The safeguards on generation (section 9) are included.
 
-同日、ユーザーが次の段階としてストックの捜索(10章)を選び、承認した。
+On the same day, the user chose finding images in the stock (section 10) as the next stage and approved it.
 
-同日、ユーザーが、生成フォームに入っているパラメーターの読み込みと書き込みをアシスタントに許すよう指示した(11章)。書き込むのはブラウザのフォームだけで、サーバーには何も保存しない。ストックの整理(タグ、グループ)は後に回し、作るときはプロンプトセットと同じく、直接書き込んで「元に戻す」を付ける。
+On the same day, the user gave the instruction to let the assistant read and write the parameters in the generation form (section 11). It writes only to the form in the browser, and nothing is saved on the server. Organizing the stock (tags, groups) is left for later. When it is built, it will write directly and come with "Undo", the same as prompt sets.
 
-2026-10-15 に、ユーザーが生成結果の読み取り(12章)を指示し、承認した。生成した結果がいまいちだったときに Edit のプロンプトを頼むと、アシスタントはプロンプトと会話だけを見て考えていた。結果の画像(と、そのタグなど)を読んだ上で考えるようにする。
+On 2026-10-15, the user requested and approved reading generation results (section 12). When a result was not good enough and the user asked for an Edit prompt, the assistant was working only from the prompt and the conversation. It is changed to read the resulting image (and its tags and so on) before working on the prompt.
 
-2026-10-25 に、ユーザーがストックの整理(13章)に着手するよう指示し、次の3点を決めた。
+On 2026-10-25, the user gave the instruction to start on organizing the stock (section 13), and decided the following three points.
 
-- 書き込む範囲: タグの付与と削除、グループへの振り分け、タイトルの変更。グループの提案(ADR-0056)を読み取りの道具にする。
-- アシスタントが書き込んだタグとタイトルは、人の編集と同じに扱う(自動の再推定で上書きしない)。
-- ストックで選んでいる画像を、送信のたびにアシスタントに伝える。
+- What it can write: adding and removing tags, sorting into groups, and changing titles. Group suggestions (ADR-0056) become a read tool.
+- Tags and titles written by the assistant are treated the same as human edits (automatic suggestions that run again do not overwrite them).
+- The images selected in the stock are passed to the assistant with every message.
 
-同日、実際の会話を見直したところ、検索の結果が文字数の上限で JSON の途中から切れ、アシスタントが一部の画像を見落としたまま書き込んでいた。ユーザーは直す案(14章)を承認し、次の3点を決めた。
+On the same day, a review of real conversations showed that search results were being cut off in the middle of the JSON by the character limit, and that the assistant was writing while having missed some of the images. The user approved a plan to fix this (section 14) and decided the following three points.
 
-- LLM に画像を送る前に、利用者に許可を求める。答えは「1度だけ許可」と「常に許可」。
-- 画像を探すときは、まず検索の道具で行う。
-- X 以上の画像の情報は、接続先が外部のときは送らない。接続先がローカルなら、この制限はかけず、ほかの決まりに従う。
+- Ask the user for permission before sending images to the LLM. The answers are "Allow once" and "Always allow".
+- When looking for images, start with the search tools.
+- Information about images rated X or above is not sent when the connection is external. If the connection is local, this restriction does not apply, and the other rules are followed.
 
 ## Context
 
-- Issue [#8](https://github.com/zolgear/gakei/issues/8) は、GAKEI のバックエンドで動くエージェントを「着手前に ADR を起草する」としていた。この ADR はその最初の段階にあたる。範囲を生成のアシストに絞る。
-- LLM の接続先は ADR-0032 で機能から独立させた。理由の一つが「プロンプトのアシストなど、これから作る機能」だった。使う機能は `register_usage` で足せる。
-- 今の LLM の呼び出し(`annotation/engines.py`)は、1回のリクエストで1つの答えを得るだけである。ストリーミングも tool calling も使っていない。Responses と Chat Completions の両方に対応している。
-- プロンプトセット(ADR-0009 2章)は証跡ではない。更新と論理削除ができ、版の履歴は持たない。MCP(ADR-0023)は、外部のエージェントの誤操作で失うものを作らないため、プロンプトセットの編集を提供していない。
-- ADR-0001 は、Open WebUI のようなチャット型の UI を採らなかった。理由は、4K の画像を表示できないことと、Edit の UI が足りないこと。この ADR のチャットは生成フォームの横に置く補助である。生成と閲覧の UI を置き換えるものではない。
+- Issue [#8](https://github.com/zolgear/gakei/issues/8) said that an ADR would be drafted before starting on an agent that runs in the GAKEI backend. This ADR is the first stage of that. The scope is limited to assisting generation.
+- LLM connections were separated from features in ADR-0032. One of the reasons was "features to be built later, such as prompt assistance". Features that use a connection can be added with `register_usage`.
+- The current LLM call (`annotation/engines.py`) only gets one answer from one request. It uses neither streaming nor tool calling. It supports both Responses and Chat Completions.
+- Prompt sets (ADR-0009 section 2) are not provenance. They can be updated and soft-deleted, and they have no version history. MCP (ADR-0023) does not offer editing of prompt sets, so that a mistake by an external agent cannot cause a loss.
+- ADR-0001 did not adopt a chat-style UI like Open WebUI. The reasons were that it cannot show 4K images and that its Edit UI is not sufficient. The chat in this ADR is an aid placed next to the generation form. It does not replace the UI for generating and viewing.
 
 ## Decision
 
-### 1. 範囲
+### 1. Scope
 
-- アシスタントができること:
-  1. 利用者と対話して、プロンプトを作る・直す・訳す。
-  2. 作ったプロンプトを、利用者のボタン操作で生成フォームに入れる。
-  3. プロンプトセットを読む・作る・編集する。
-  4. 添付されたストックの画像を見て、プロンプトを作る。
-  5. 生成・Edit の Run を作り、結果を見て次の Run を作る(9章)。
-  6. ストックの画像を探し、見つけた画像を示す。見つけた画像は生成の入力にも使える(10章)。
-  7. 生成結果の画像とタグを読んで、直すプロンプトを作る(12章)。
-  8. ストックの画像にタグとタイトルを付け、グループに振り分ける(13章)。
-- LLM に送る情報の絞り方は 14章で決める。
-- **最初の版でしないこと:**
-  - 削除(プロンプトセット、項目、Asset、グループ)。
-  - 管理者設定と利用者の設定の変更。
-  - グループの整理とタグの付与は、13章で扱った。
-- MCP(ADR-0023)には、アシスタント用のツールを出さない。アシスタントの道具は GAKEI の中だけで使う。
+- What the assistant can do:
+  1. Write, fix, and translate prompts in conversation with the user.
+  2. Put a prompt it wrote into the generation form, when the user presses a button.
+  3. Read, create, and edit prompt sets.
+  4. Look at attached stock images and write prompts from them.
+  5. Create Runs for generation and Edit, look at the results, and create the next Run (section 9).
+  6. Find images in the stock and show them. The images found can also be used as inputs for generation (section 10).
+  7. Read the images and tags of generation results, and write prompts to fix them (section 12).
+  8. Add tags and titles to stock images, and sort them into groups (section 13).
+- How the information sent to the LLM is limited is decided in section 14.
+- **What it does not do in the first version:**
+  - Deleting (prompt sets, items, Assets, groups).
+  - Changing admin settings or user settings.
+  - Organizing groups and adding tags are now covered in section 13.
+- The assistant's tools are not exposed through MCP (ADR-0023). They are used only inside GAKEI.
 
-### 2. 画面
+### 2. Screens
 
-- IconRail に「アシスタント」のパネル(ID `assistant`)を足す。中身は SidebarPanel に置き、既存のパネルと同じく開閉と幅を保存する。768px 未満ではドロワーに入る(ADR-0009 5章)。
-- パネルの上部で、会話を選ぶ・新しく始める・名前を変える・消す。
-- 送信欄に、ストックの画像を添付するボタンを置く。添付はサムネイルで見せる。
-- 応答は、届いた分から順に表示する(ストリーミング)。止めるボタンを置く。
-- アシスタントがプロンプトを出したときは、プロンプトのカードとして見せる。カードには「フォームに入れる(末尾に追加)」「フォームを置き換える」「コピー」のボタンを付ける。
-  - フォームへの反映は、既存の `requestPromptInsert` を使う。置き換えるときに入力済みのプロンプトがあれば、確認する(`usePromptLoader` と同じ)。
-- アシスタントが Run を作ったときは、Run のカードを出す。カードでは、進捗(SSE。既存の `useRunEvents`)と出力のサムネイルを見せる。サムネイルを選ぶとスタジオの結果エリアに出す(`?asset=`)。
-- アシスタントがプロンプトセットを書き換えたときは、結果のカードを出す。カードには、対象のセット、変更前と変更後、「元に戻す」のボタンを付ける(4章)。
-- 管理者が無効にしているときは、パネルを出さない。
-- **開閉のショートカット(2026-10-25):** Alt+A(Mac は Option+A)。IconRail のボタンと同じく、閉じていれば開き、開いていれば閉じる。新規生成の Alt+N(ADR-0009)と同じ方式にする。
-- **2026-10-24 に改めた(ユーザーの指示。Issue #8 のストックの整理に向けて):** アシスタントはサイドバーのパネルをやめ、どの画面にも重ねて出せる浮いた窓(背後を操作できるダイアログ)にする。サイドバーは1度に1つのパネルしか開けないため、アシスタントに頼みながらストックなどの変化を見られなかった。
-  - 開き方: サイドバーのアイコンの列の一番下のボタン。どの画面(スタジオ、履歴、マップなど)からも開ける。IconRail のアシスタントのパネルは外す(保存された選択が `assistant` なら、何も開いていない扱い)。
-  - 窓: 見出しをドラッグして動かし、端で大きさを変える。位置と大きさはブラウザに保存し、画面の外に出ないよう収める。たたむ(見出しだけにする)と閉じるを置く。たたんでも閉じても、応答の受け取りと会話は続く(会話はサーバーに保存済み。3章)。背後の画面は今までどおり操作できる(暗くしない、フォーカスを閉じ込めない)。
-  - 768px 未満: 画面の下から出るシート(全幅、高さを変えられる)にする。
-  - 中身(会話の選択、送信欄、プロンプト・Run・画像のカード)は今のパネルの中身をそのまま使う。
+- Add an "Assistant" panel (ID `assistant`) to the IconRail. Its content goes in the SidebarPanel, and its open state and width are saved like the existing panels. Under 768px, it goes into the drawer (ADR-0009 section 5).
+- At the top of the panel, the user can choose, start, rename, and delete conversations.
+- The message field has a button to attach stock images. Attachments are shown as thumbnails.
+- Responses are shown as they arrive (streaming). There is a stop button.
+- When the assistant gives a prompt, it is shown as a prompt card. The card has the buttons "Add to form" (appends to the end), "Replace form", and "Copy".
+  - Putting the prompt into the form uses the existing `requestPromptInsert`. When replacing, if a prompt has already been entered, ask for confirmation (same as `usePromptLoader`).
+- When the assistant creates a Run, a Run card is shown. The card shows the progress (SSE, with the existing `useRunEvents`) and thumbnails of the outputs. Choosing a thumbnail shows it in the result area of the studio (`?asset=`).
+- When the assistant changes a prompt set, a result card is shown. The card has the target set, the values before and after the change, and an "Undo" button (section 4).
+- When the administrator has disabled the assistant, the panel is not shown.
+- **Shortcut to open and close (2026-10-25):** Alt+A (Option+A on a Mac). Like the IconRail button, it opens the assistant if closed and closes it if open. It works the same way as Alt+N for a new generation (ADR-0009).
+- **Changed 2026-10-24 (user's instruction, in preparation for organizing the stock in Issue #8):** the assistant stops being a sidebar panel and becomes a floating window that can be shown on top of any screen (a dialog that leaves the background usable). The sidebar can open only one panel at a time, so it was not possible to watch changes in the stock and elsewhere while asking the assistant for something.
+  - How to open: a button at the bottom of the icon column of the sidebar. It can be opened from any screen (studio, history, map, and so on). The assistant panel is removed from the IconRail (if the saved selection is `assistant`, it is treated as nothing being open).
+  - Window: drag the heading to move it, and resize it from the edges. The position and size are saved in the browser, and the window is kept within the screen. It has buttons to collapse it (heading only) and close it. Receiving a response and the conversation continue even when it is collapsed or closed (conversations are saved on the server; section 3). The screen behind it can be used as before (it is not dimmed, and focus is not trapped).
+  - Under 768px: a sheet that comes up from the bottom of the screen (full width, adjustable height).
+  - The content (choosing a conversation, the message field, and the prompt, Run, and image cards) is the content of the current panel as is.
 
-### 3. 会話の保存
+### 3. Storing conversations
 
-- 新しいテーブルを2つ足す。会話は証跡ではないので、名前の変更と論理削除ができる。
+- Add two new tables. Conversations are not provenance, so they can be renamed and soft-deleted.
 
-  | テーブル | 列 |
+  | Table | Columns |
   |---|---|
-  | `assistant_conversation` | id、title、created_by_user_id、created_at、updated_at、deleted_at |
-  | `assistant_message` | id、conversation_id、position、role(`user` / `assistant` / `tool`)、content(JSON)、created_at |
+  | `assistant_conversation` | id, title, created_by_user_id, created_at, updated_at, deleted_at |
+  | `assistant_message` | id, conversation_id, position, role (`user` / `assistant` / `tool`), content (JSON), created_at |
 
-- `content` には、本文、添付の Asset ID、tool の呼び出しと結果を入れる。画像の中身(base64)は保存しない(ADR-0004)。
-- 見えるのは本人の会話だけ(ADR-0025)。個人モードでは全部見える。
-- 会話のタイトルは、最初の発言から作る。LLM は使わず、先頭を切り出す。
-- LLM に送る履歴は、直近から数えて上限の文字数までにする。上限は実装で決め、定数にする。
+- `content` holds the text, the IDs of attached Assets, and tool calls and their results. Image contents (base64) are not stored (ADR-0004).
+- Users see only their own conversations (ADR-0025). In personal mode, all of them are visible.
+- The title of a conversation is made from the first message. No LLM is used; the beginning is cut out.
+- The history sent to the LLM is limited to a maximum number of characters, counted back from the most recent. The limit is decided at implementation time and made a constant.
 
-### 4. プロンプトセットの書き込み
+### 4. Writing to prompt sets
 
-- アシスタントは、確認を挟まずにプロンプトセットを書き込む(ユーザーの決定)。
-- 書き込みの道具は次のとおり。削除の道具は作らない。
+- The assistant writes to prompt sets without asking for confirmation (the user's decision).
+- The write tools are as follows. No tool for deleting is built.
 
-  | 道具 | 内容 |
+  | Tool | Description |
   |---|---|
-  | `create_prompt_set` | 名前と項目でセットを作る |
-  | `rename_prompt_set` | セットの名前を変える |
-  | `add_prompt_set_items` | 項目を足す |
-  | `update_prompt_set_item` | 項目のラベル・本文・並び順を変える |
+  | `create_prompt_set` | Creates a set with a name and items |
+  | `rename_prompt_set` | Renames a set |
+  | `add_prompt_set_items` | Adds items |
+  | `update_prompt_set_item` | Changes the label, text, or order of an item |
 
-- プロンプトセットには版の履歴が無い(ADR-0009)。そのため、書き込むたびに、変更前の値を tool の結果としてメッセージに残す。
-- 結果のカードの「元に戻す」は、残した変更前の値に戻す。戻せるのは、その後に誰も対象を変えていないときだけにする(`updated_at` で比べる)。変わっていれば、戻さずにその旨を出す。
-- 作ったセットを「元に戻す」と、そのセットは論理削除になる。これは利用者の操作であり、アシスタントの道具ではない。
-- 書き込める範囲は、利用者が画面で書き込めるものと同じ(ADR-0025 の可視性)。プロンプトセットの API と同じドメイン関数を使う。今の `api/prompt_sets.py` にあるロジックは、`domain/prompt_sets.py` に移す。
-- ADR-0023 の「プロンプトセットの編集は提供しない」は、外部のエージェントについての決まりである。そのまま残す。アシスタントは利用者が見ている画面の中で動き、「元に戻す」を持つ。この点で外部のエージェントと異なる。
+- Prompt sets have no version history (ADR-0009). So each time the assistant writes, the values before the change are kept in the message as the tool result.
+- "Undo" on the result card restores the kept values. This is possible only if nobody has changed the target since (compared by `updated_at`). If it has changed, nothing is restored and the user is told so.
+- "Undo" for a created set soft-deletes that set. This is an action by the user, not a tool of the assistant.
+- What can be written is the same as what the user can write on screen (visibility in ADR-0025). The same domain functions as the prompt set API are used. The logic now in `api/prompt_sets.py` is moved to `domain/prompt_sets.py`.
+- "Editing of prompt sets is not offered" in ADR-0023 is a rule about external agents. It stays as it is. The assistant works inside the screen the user is looking at, and it has "Undo". In this it differs from an external agent.
 
-### 5. 読み取りの道具
+### 5. Read tools
 
-| 道具 | 内容 |
+| Tool | Description |
 |---|---|
-| `list_prompt_sets` | 本人に見えるプロンプトセットの名前と項目 |
-| `get_form_context` | 今の生成フォームの、プロバイダー・モデル・操作(Generate / Edit)、プロンプト、パラメーター、入力画像、グループ |
-| `propose_prompt` | プロンプトのカードを出す(2章)。フォームは変えない(フォームを変えるのは 11章の `update_form`) |
-| `get_capabilities` | プロバイダーとモデルごとのパラメーターの定義(フォームと同じ `capabilities()`) |
-| `get_run` | Run の状態と出力。待つ秒数を指定できる(9章) |
-| `view_assets` | Asset の画像を見る(6章と同じ縮めたプレビュー)。生成の結果を確かめるため |
+| `list_prompt_sets` | Names and items of the prompt sets visible to the user |
+| `get_form_context` | The provider, model, and operation (Generate / Edit), prompt, parameters, input images, and group in the current generation form |
+| `propose_prompt` | Shows a prompt card (section 2). Does not change the form (`update_form` in section 11 changes the form) |
+| `get_capabilities` | Parameter definitions per provider and model (the same `capabilities()` as the form) |
+| `get_run` | The state and outputs of a Run. The number of seconds to wait can be specified (section 9) |
+| `view_assets` | Looks at the images of Assets (the same shrunk preview as in section 6), to check generation results |
 
-- `get_form_context` の値は、送信のたびにブラウザが送る。サーバーはフォームの状態を持たない。同じ発言の中で `update_form`(11章)を呼んだ後は、変更を重ねた値を返す。
-- モデルごとのプロンプトの書き方(自然文かタグか)は、`get_form_context` のプロバイダーとモデルを見てアシスタントが判断する。モデルごとの規則を GAKEI には持たない。
+- The browser sends the values for `get_form_context` with every message. The server does not hold the state of the form. After `update_form` (section 11) is called within the same message, the values are returned with the changes applied.
+- How to write a prompt for each model (natural language or tags) is judged by the assistant from the provider and model in `get_form_context`. GAKEI does not hold rules per model.
 
-### 6. 画像の添付
+### 6. Attaching images
 
-- 添付できるのは、本人に見えるストックの Asset だけ。1回の発言につき上限の枚数を設け、定数にする(当初は 4)。
-- LLM には、派生画像のプレビューを縮めたものを送る。`ensure_derived` を通す(ADR-0036)。原本は送らない。
-- 接続先のモデルが画像を読めないときは、LLM のエラーをそのまま出す。画像を読めるかどうかを GAKEI では判定しない(ADR-0024 の VLM と同じ扱い)。
+- Only stock Assets visible to the user can be attached. There is a limit on the number per message, set as a constant (initially 4).
+- What is sent to the LLM is a shrunk version of the preview, a derived image. It goes through `ensure_derived` (ADR-0036). Originals are not sent.
+- If the model of the connection cannot read images, the LLM's error is shown as is. GAKEI does not determine whether a model can read images (the same treatment as the VLM in ADR-0024).
 
-### 7. LLM の呼び出し
+### 7. Calling the LLM
 
-> 2026-11-06 注記(ADR-0063): 接続先とモデル名は任意の上書きになった。上書きが無ければ、既定の送り先の外部の組を使う。
+> Note 2026-11-06 (ADR-0063): the connection and model name became an optional override. Without an override, the external pair of the default targets is used.
 
-- 管理者設定に「アシスタント」のページを足す。ページの種類は ADR-0031 の「機能」にする。
-  - 有効・無効(既定は無効)、接続先(ADR-0032 の一覧から選ぶ)、モデル名、LLM のリクエストの1時間の上限、生成の上限(9章)。
-  - `register_usage("assistant", ...)` で、接続先のカードに「アシスタント」と出す。
-- Responses と Chat Completions の両方で、tool calling とストリーミングを使う。接続先の API 形式で切り替える。
-- 1回の発言で、道具を呼ぶ回数に上限を設ける(当初は 40。9章)。上限に達したら、そこで止めて利用者に伝える。
-- 1時間の上限は、利用者ごとに LLM のリクエストを数える。プロセス内で数え、再起動で 0 に戻る(ADR-0024 8章と同じ)。上限に達したら、待たせずに断る。
-- システムプロンプトはコードに置く。利用者向けの文言ではないので、ロケールの JSON には置かない。応答の言語は、利用者の画面の言語に合わせるよう指示する。
-- `FAKE_PROVIDER=1` では、決まった応答と道具の呼び出しを返すダミーのエンジンにする。自動テストは実 API を呼ばない。
+- Add an "Assistant" page to the admin settings. The page type is "feature" in ADR-0031.
+  - Enabled or disabled (disabled by default), the connection (chosen from the list in ADR-0032), the model name, the hourly limit on LLM requests, and the limits on generation (section 9).
+  - `register_usage("assistant", ...)` shows "Assistant" on the connection's card.
+- Tool calling and streaming are used with both Responses and Chat Completions. Which one is used depends on the API style of the connection.
+- There is a limit on the number of tool calls per message (initially 40; section 9). When the limit is reached, the assistant stops there and tells the user.
+- The hourly limit counts LLM requests per user. It is counted in the process and goes back to 0 on restart (same as ADR-0024 section 8). When the limit is reached, the request is refused without waiting.
+- The system prompt is kept in the code. It is not a user-facing string, so it is not placed in the locale JSON. It instructs the model to answer in the language of the user's screen.
+- With `FAKE_PROVIDER=1`, a dummy engine returns fixed responses and tool calls. Automated tests do not call the real API.
 
 ### 8. API
 
-| メソッドとパス | 内容 |
+| Method and path | Description |
 |---|---|
-| `GET /api/assistant/conversations` | 本人の会話の一覧 |
-| `POST /api/assistant/conversations` | 会話を作る |
-| `GET /api/assistant/conversations/{id}` | 会話とメッセージ |
-| `PATCH /api/assistant/conversations/{id}` | 名前を変える |
-| `DELETE /api/assistant/conversations/{id}` | 論理削除 |
-| `POST /api/assistant/conversations/{id}/messages` | 発言を送る。応答は `text/event-stream` で返す |
-| `POST /api/assistant/undo/{message_id}` | 書き込みを元に戻す(4章) |
-| `GET` / `PATCH /api/settings/assistant` | 管理者設定(更新は `require_admin`) |
+| `GET /api/assistant/conversations` | List of the user's conversations |
+| `POST /api/assistant/conversations` | Create a conversation |
+| `GET /api/assistant/conversations/{id}` | A conversation and its messages |
+| `PATCH /api/assistant/conversations/{id}` | Rename |
+| `DELETE /api/assistant/conversations/{id}` | Soft delete |
+| `POST /api/assistant/conversations/{id}/messages` | Send a message. The response is returned as `text/event-stream` |
+| `POST /api/assistant/undo/{message_id}` | Undo a write (section 4) |
+| `GET` / `PATCH /api/settings/assistant` | Admin settings (updating is `require_admin`) |
 
-- 発言の送信は POST なので、ブラウザは `EventSource` ではなく `fetch` で応答を読む。
-- 利用者が途中で切ったら、LLM の呼び出しも止める。そこまでの応答は保存する。
+- Sending a message is a POST, so the browser reads the response with `fetch`, not `EventSource`.
+- If the user disconnects partway, the LLM call is stopped too. The response up to that point is saved.
 
-### 9. 生成
+### 9. Generation
 
-- 生成の道具は次のとおり。中身は MCP と同じく `domain/run_create.py` の `create_runs` を呼ぶ(ADR-0023)。検証、料金の見積もり、キューへの登録は画面からの Run と同じ。
+- The generation tools are as follows. Internally they call `create_runs` in `domain/run_create.py`, as MCP does (ADR-0023). Validation, cost estimates, and queuing are the same as for Runs from the screen.
 
-  | 道具 | 内容 |
+  | Tool | Description |
   |---|---|
-  | `generate_image` | Generate / Edit の Run を作る。プロバイダー、モデル、パラメーター、プロンプト、入力の Asset ID(主たる親と参照)、マスクの Asset ID、枚数、グループ ID を受ける。登録したら、すぐに `run_id` を返す |
-  | `cancel_run` | 自分が作った、まだ終わっていない Run を取り消す |
+  | `generate_image` | Creates a Generate / Edit Run. Takes the provider, model, parameters, prompt, input Asset IDs (primary parent and references), mask Asset ID, number of images, and group ID. Once the Run is registered, it returns the `run_id` immediately |
+  | `cancel_run` | Cancels a Run that the assistant created and that has not finished |
 
-- 指定の無い項目は、`get_form_context` で受け取った今のフォームの値を使う。利用者が「今の設定で」と言えば、そのまま生成できる。
-- 結果を見て次を作る作業(三面図を1枚ずつ、など)は、`generate_image` → `get_run`(完了まで待つ)→ `view_assets`(出来を確かめる)→ 次の `generate_image` の順に、アシスタントが道具を呼んで進める。前の出力を次の入力にすれば、系列(ADR-0003)にもそのまま残る。
-- 生成の前に利用者の確認は挟まない(プロンプトセットの書き込みと同じ)。
-- **記録:** アシスタントが作った Run は `run.origin = 'assistant'`、`created_by_user_id` は会話の利用者にする。Run 詳細に「実行元: アシスタント」を出す。どの会話から作ったかは、会話の tool の結果に残す(Run の列には足さない)。
-- **歯止め:** 生成の範囲は狭めない。ただし、暴走を止めるために次の2つを置く。どちらも管理者設定で変えられる。
-  - 1回の発言で作れる Run の数(既定 20)。
-  - 1時間あたりにアシスタントが作れる Run の数(利用者ごと。既定 60)。数え方は MCP の上限(ADR-0023 5章)と同じく、作った Run の件数を DB で数える。
-  - 超えたときは Run を作らずに、道具のエラーとしてアシスタントに返す。アシスタントはそれを利用者に伝える。
-- 1回の発言で道具を呼ぶ回数の上限(7章)は、生成の作業が収まるように 40 に上げる。`get_run` の待ちは1回 25 秒までにし、何度も呼んで待つ。
-- 止めるボタン(2章)を押すと、LLM の呼び出しを止める。その発言で作った Run のうち、まだ `queued` のものは取り消す。`running` のものはそのまま終わらせる。
-- 料金: `generate_image` の結果に、料金の目安(既存の pricing)を入れる。アシスタントは作った枚数と目安を利用者に伝える。
+- Items that are not specified use the current form values received through `get_form_context`. If the user says "with the current settings", the assistant can generate right away.
+- For work where it looks at a result and makes the next one (such as a three-view drawing, one image at a time), the assistant calls tools in this order: `generate_image`, `get_run` (wait until it finishes), `view_assets` (check how it came out), then the next `generate_image`. If the previous output is used as the next input, this also remains in the lineage (ADR-0003) as is.
+- The user is not asked for confirmation before generating (the same as writing to prompt sets).
+- **Records:** Runs created by the assistant have `run.origin = 'assistant'`, and `created_by_user_id` is the user of the conversation. The run details show "Origin: Assistant". Which conversation a Run came from is kept in the tool results of the conversation (it is not added to the columns of the Run).
+- **Safeguards:** what can be generated is not narrowed. However, to stop a runaway, the following two limits are set. Both can be changed in the admin settings.
+  - The number of Runs one message can create (default 20).
+  - The number of Runs the assistant can create per hour (per user; default 60). As with the MCP limit (ADR-0023 section 5), the number of Runs created is counted in the DB.
+  - When a limit is exceeded, no Run is created, and it is returned to the assistant as a tool error. The assistant tells the user.
+- The limit on tool calls per message (section 7) is raised to 40 so that generation work fits. One `get_run` call waits up to 25 seconds, and the assistant calls it repeatedly to wait longer.
+- Pressing the stop button (section 2) stops the LLM call. Of the Runs created by that message, those still `queued` are canceled. Those `running` are left to finish.
+- Cost: the result of `generate_image` includes the estimated cost (from the existing pricing). The assistant tells the user the number of images created and the estimate.
 
-### 10. ストックの捜索
+### 10. Finding images in the stock
 
-- 「夕方の海の画像を探して」「この画像に似たものを集めて」「このグループで、猫が写っているもの」のような頼みに答える。読み取りだけで、書き込みと課金は増えない。
-- 道具は次のとおり。中身は MCP の同名のツール(ADR-0023 7章、ADR-0033)と同じドメインの関数を呼ぶ。MCP の `server.py` の中にある検索の組み立ては、両方から使えるようにドメインに移す。
+- This answers requests such as "find images of the sea in the evening", "collect images similar to this one", and "the ones in this group with a cat in them". It only reads, so it adds no writes and no charges.
+- The tools are as follows. Internally they call the same domain functions as the MCP tools of the same names (ADR-0023 section 7, ADR-0033). The code that assembles a search, now in MCP's `server.py`, is moved to the domain so that both can use it.
 
-  | 道具 | 内容 |
+  | Tool | Description |
   |---|---|
-  | `search_assets` | ストックを探す。`keyword`(プロンプト、タイトル、タグの文字列)と `semantic`(画像の埋め込みで意味の近い順)。種類、グループ、タグで絞れる。件数は最大 50 |
-  | `find_similar_assets` | 指定した画像に似た画像を、近い順に返す |
-  | `get_asset` | 1枚の画像の情報。タイトル、タグ、生成したときのプロンプトとモデル、主たる親 |
-  | `list_groups` | 本人に見えるグループの一覧 |
-  | `list_tags` | 本人の画像に付いたタグと件数。前方一致で絞れる |
-  | `show_assets` | 見つけた画像をカードで示す。書き込みはしない |
+  | `search_assets` | Searches the stock. `keyword` (strings in prompts, titles, and tags) and `semantic` (closest in meaning, by image embeddings). Can be filtered by kind, group, and tag. Up to 50 results |
+  | `find_similar_assets` | Returns images similar to a given image, closest first |
+  | `get_asset` | Information about one image: title, tags, the prompt and model used to generate it, and the primary parent |
+  | `list_groups` | List of the groups visible to the user |
+  | `list_tags` | Tags on the user's images and their counts. Can be filtered by prefix |
+  | `show_assets` | Shows found images on a card. Does not write anything |
 
-- 見える範囲は REST と同じ(ADR-0025)。
-- 埋め込みが無効のとき、`semantic` と `find_similar_assets` は道具のエラーを返す。アシスタントは `keyword` に切り替えるか、その旨を伝える。
-- 検索の結果に画像の中身は入れない。結果は ID、タイトル、タグ、スコアなどの文字だけにする。中身を確かめたいときは、アシスタントが `view_assets`(6章)で見る。候補を見て絞り込み、最後に `show_assets` で示す、という流れにする。
-- **画面:** `show_assets` は、サムネイルの格子のカードにする。Run のカードと同じく、サムネイルを選ぶとスタジオの結果エリアに出し(`?asset=`)、ドラッグすると生成フォームの入力に使える。カードに「すべて添付」を置き、次の発言の添付(6章、最大4枚)に入れられる。添付は上限まで入れ、入りきらない分はその旨を出す。
-- `search_assets` と `find_similar_assets` の結果は、他の道具と同じく折りたたみの行で見せる。カードにするのは `show_assets` だけにして、候補の羅列でパネルを埋めない。
-- アシスタントが見つけた画像を生成の入力にするときは、今までどおり `generate_image` に Asset ID を渡す(9章)。
+- The visible scope is the same as REST (ADR-0025).
+- When embeddings are disabled, `semantic` and `find_similar_assets` return a tool error. The assistant switches to `keyword` or tells the user.
+- Search results do not include image contents. They contain only text such as IDs, titles, tags, and scores. When the assistant wants to check the contents, it looks at them with `view_assets` (section 6). The intended flow is to look at the candidates, narrow them down, and finally show them with `show_assets`.
+- **Screen:** `show_assets` becomes a card with a grid of thumbnails. As with the Run card, choosing a thumbnail shows it in the result area of the studio (`?asset=`), and dragging one lets it be used as an input in the generation form. The card has "Attach all", which adds the images to the attachments of the next message (section 6, up to 4). Images are attached up to the limit, and the user is told about any that did not fit.
+- Results of `search_assets` and `find_similar_assets` are shown as a collapsed line, like other tools. Only `show_assets` becomes a card, so that the panel is not filled with lists of candidates.
+- When the assistant uses a found image as an input for generation, it passes the Asset ID to `generate_image`, as before (section 9).
 
-### 11. 生成フォームの書き込み
+### 11. Writing to the generation form
 
-- アシスタントは、ブラウザの生成フォームの値を書き換えられる(ユーザーの決定)。確認は挟まない。
-- 道具は `update_form` の1つ。指定した項目だけを変える。
+- The assistant can change the values in the generation form in the browser (the user's decision). It does not ask for confirmation.
+- There is one tool, `update_form`. It changes only the items that are specified.
 
-  | 項目 | 内容 |
+  | Item | Description |
   |---|---|
-  | `provider`、`model` | プロバイダーとモデル |
+  | `provider`, `model` | Provider and model |
   | `operation` | Generate / Edit |
-  | `prompt` | プロンプト(置き換え) |
-  | `params` | パラメーター。指定したキーだけを変え、`null` のキーは既定に戻す |
-  | `inputs` | 入力画像(Asset ID と役割)。指定したら置き換える。`[]` で空にする |
-  | `asset_group_id` | 出力を入れるグループ。`null` でなしにする |
+  | `prompt` | Prompt (replaced) |
+  | `params` | Parameters. Only the specified keys are changed, and a key with `null` goes back to its default |
+  | `inputs` | Input images (Asset IDs and roles). Replaced when specified. `[]` empties them |
+  | `asset_group_id` | The group for the outputs. `null` sets it to none |
 
-- **書き込むのはブラウザのフォームだけ。** サーバーは値を検証して道具の結果に入れるだけで、フォームの値を保存しない。ブラウザは、その発言の応答を受けている間に届いた結果だけをフォームに反映する(`requestFormLoad`)。会話を開き直したときに、昔の書き込みを反映し直すことはしない。
-- **検証:** プロバイダーとモデルが今使えること、パラメーターのキーがそのモデルの `capabilities()` にあること、入力画像が本人に見えることを確かめる。値の範囲の細かい検証はフォーム(と生成のとき)に任せる。通らない項目があれば、道具のエラーにして何も変えない。
-- **画面:** 書き込みのたびに「フォームを変更」のカードを出し、変えた項目の変更前と変更後を示す。カードの「元に戻す」は、書き込む直前のフォームの値に戻す。変更前の値はブラウザが反映の直前に取り、そのページを開いている間だけ持つ(会話には保存しない。フォームの値は証跡でもサーバーの状態でもないため)。
-- スタジオの外にいるときに書き込まれた場合は、次にスタジオを開いたときにフォームに入る(今の `requestFormLoad` と同じ)。
-- `generate_image`(9章)の「指定の無い項目はフォームの値」は、`update_form` で変えた後の値を指す。
+- **It writes only to the form in the browser.** The server only validates the values and puts them in the tool result; it does not save the form values. The browser applies to the form only results that arrive while it is receiving the response to that message (`requestFormLoad`). Reopening a conversation does not apply old writes again.
+- **Validation:** check that the provider and model can be used now, that the parameter keys exist in that model's `capabilities()`, and that the input images are visible to the user. Detailed validation of value ranges is left to the form (and to generation time). If any item fails, it becomes a tool error and nothing is changed.
+- **Screen:** each write shows a "Form changed" card with the values before and after for the items that changed. "Undo" on the card restores the form values from just before the write. The browser takes the previous values just before applying the change and holds them only while the page is open (they are not saved in the conversation, because form values are neither provenance nor server state).
+- If the assistant writes while the user is outside the studio, the values go into the form the next time the studio is opened (same as the current `requestFormLoad`).
+- In "items that are not specified use the form values" for `generate_image` (section 9), the form values are those after the changes made by `update_form`.
 
-### 12. 生成結果の読み取り
+### 12. Reading generation results
 
-- ブラウザは送信のたびに、フォームの状態(5章)と一緒に、スタジオの結果エリアに出ている画像の Asset ID(`result_asset_id`)を送る。結果エリアに画像が無いとき、またはスタジオを開いていないときは送らない。サーバーはこの値も保存しない。
-- 道具 `view_result` を足す。1回の呼び出しで、次の2つを返す。
-  - 文字の情報: `get_asset`(10章)と同じ内容。タイトル、タグ(自動タグを含む)、生成したときのプロンプト・モデル・パラメーター、主たる親。
-  - 画像: `view_assets`(6章)と同じ縮めたプレビュー。`include_image = false` のときは送らず、文字の情報だけを返す。
-- `asset_id` を省くと `result_asset_id` の画像を見る。渡せば、本人に見えるほかの画像も同じように見られる(見える範囲は ADR-0025)。結果エリアに画像が無く、`asset_id` も無いときは、道具のエラーを返す。
-- 利用者が結果を直したいと頼んだとき(「顔が崩れている」「もっと明るく」など)は、アシスタントはまず `view_result` で結果の画像と元のプロンプトを見比べる。その上で、直す点だけを書いた Edit のプロンプトを作る。利用者が望めば、`update_form`(11章)でその結果を入力画像に入れる。システムプロンプトにこの手順を書く。
-- 接続先のモデルが画像を読めないときは、6章と同じく LLM のエラーをそのまま出す。その後は `include_image = false` で、タグとプロンプトから考えられる。
-- **履歴の参照(同日のユーザーの指示):** 「二つ前の結果」「さっきの2枚を比べて」のような頼みに答えられるよう、履歴から複数の画像を参照できるようにする。
-  - 道具 `list_recent_results` を足す。本人に見える Run を新しい順に返す(実行元を問わない。画面・アシスタント・MCP)。1件ごとに、Run の ID、作った日時、状態、操作、モデル、プロンプト(長いものは切る)、出力の Asset ID(並び順)、入力の Asset ID を返す。件数は既定 10、最大 50。終わっていない Run と失敗した Run も含め、状態で見分けられるようにする。グループで絞れる(出力を入れる先にそのグループを選んだ Run と、出力が今そのグループにいる Run)。一覧の土台は REST・MCP の Run の一覧と同じドメインの関数を使い、見える範囲も同じ(ADR-0025)。
-  - 「何個前」の数え方は Run の単位にする(1回の生成で複数枚を出した Run は1つと数える)。結果エリアの画像がどの Run の出力かは `view_result` の結果で分かるので、アシスタントはそれを起点に数えてもよい。どちらか曖昧なときは、候補を示して利用者に確かめる。
-  - `view_result` は `asset_ids` で複数の画像(最大 4。添付と同じ)を一度に見られるようにする。比べるときは並べて見る。
-  - 一覧の結果に画像の中身は入れない(10章と同じ)。見るのは `view_result` か `view_assets` で行う。
+- With every message, the browser sends the Asset ID of the image shown in the result area of the studio (`result_asset_id`), together with the state of the form (section 5). It is not sent when there is no image in the result area or the studio is not open. The server does not save this value either.
+- Add the tool `view_result`. One call returns the following two things.
+  - Text information: the same content as `get_asset` (section 10). Title, tags (including automatic tags), the prompt, model, and parameters used to generate the image, and the primary parent.
+  - Image: the same shrunk preview as `view_assets` (section 6). With `include_image = false`, it is not sent and only the text information is returned.
+- If `asset_id` is omitted, it looks at the image of `result_asset_id`. If given, other images visible to the user can be looked at the same way (the visible scope is ADR-0025). When there is no image in the result area and no `asset_id`, it returns a tool error.
+- When the user asks to fix a result ("the face is distorted", "make it brighter", and so on), the assistant first uses `view_result` to compare the resulting image with the original prompt. Then it writes an Edit prompt that covers only what is to be fixed. If the user wants, it puts that result into the input images with `update_form` (section 11). This procedure is written in the system prompt.
+- If the model of the connection cannot read images, the LLM's error is shown as is, as in section 6. After that, the assistant can work from the tags and prompt with `include_image = false`.
+- **Referring to history (user's instruction on the same day):** make it possible to refer to multiple images from the history, to answer requests such as "the result before last" or "compare those two from just now".
+  - Add the tool `list_recent_results`. It returns the Runs visible to the user, newest first (whatever their origin: screen, assistant, or MCP). For each, it returns the Run ID, creation time, status, operation, model, prompt (long ones are cut), output Asset IDs (in order), and input Asset IDs. The default is 10 and the maximum is 50. Unfinished and failed Runs are included and can be told apart by status. It can be filtered by group (Runs that chose the group as the destination of their outputs, and Runs whose outputs are in the group now). The list is based on the same domain function as the Run lists in REST and MCP, and the visible scope is the same (ADR-0025).
+  - "How many back" is counted in Runs (a Run that produced several images in one generation counts as one). The result of `view_result` shows which Run the image in the result area came from, so the assistant may count from there. When it is ambiguous, it shows the candidates and checks with the user.
+  - `view_result` can look at multiple images at once with `asset_ids` (up to 4, the same as attachments). To compare, the assistant looks at them side by side.
+  - The list does not include image contents (same as section 10). `view_result` or `view_assets` is used to look at them.
 
-### 13. ストックの整理
+### 13. Organizing the stock
 
-- 「未整理の画像にタグを付けてグループに入れる」「選んだ画像に『背景』のタグを付ける」「この似た画像をまとめて新しいグループにする」のような頼みに答える。
-- 書き込みは、プロンプトセット(4章)と同じく確認を挟まずに直接行い、「元に戻す」を付ける(ユーザーの決定)。削除の道具は作らない。グループからの取り外しとタグの削除は、画像やグループを消さないので含める。
-- **書き込みの道具:** 中身は、REST と同じドメインの関数(`domain/annotations.py`、`domain/asset_groups.py`)を呼ぶ。見える範囲と書き込める範囲も画面と同じ(ADR-0025)。
+- This answers requests such as "tag the unsorted images and put them into groups", "add the tag 'background' to the selected images", and "put these similar images together in a new group".
+- As with prompt sets (section 4), it writes directly without asking for confirmation, and comes with "Undo" (the user's decision). No tool for deleting is built. Removing images from a group and removing tags do not delete images or groups, so they are included.
+- **Write tools:** internally they call the same domain functions as REST (`domain/annotations.py`, `domain/asset_groups.py`). What can be seen and what can be written are also the same as on screen (ADR-0025).
 
-  | 道具 | 内容 |
+  | Tool | Description |
   |---|---|
-  | `add_tags` | 複数の画像に、複数のタグを付ける |
-  | `remove_tags` | 複数の画像から、複数のタグを外す |
-  | `set_title` | 1枚の画像のタイトルを変える。空にもできる |
-  | `create_group` | グループを作る。画像を渡せば、そのまま入れる |
-  | `rename_group` | グループの名前を変える |
-  | `move_to_group` | 複数の画像をグループに入れる。画像の所属は1つなので、別のグループからは移る(ADR-0022 3章) |
-  | `remove_from_group` | 複数の画像をグループから外す |
+  | `add_tags` | Adds multiple tags to multiple images |
+  | `remove_tags` | Removes multiple tags from multiple images |
+  | `set_title` | Changes the title of one image. It can also be emptied |
+  | `create_group` | Creates a group. If images are passed, they are put in it |
+  | `rename_group` | Renames a group |
+  | `move_to_group` | Puts multiple images into a group. An image belongs to one group only, so it moves out of any other group (ADR-0022 section 3) |
+  | `remove_from_group` | Removes multiple images from their group |
 
-- **人の編集と同じ扱い(ユーザーの決定):** タグとタイトルは、画面で人が編集したときと同じ関数で書く。付けたタグは `source = user`、外したタグは `removed = True`、タイトルは `title_source = user` になり、自動の再推定(ADR-0024 2章)で上書きしない。アシスタントが書いた印は付けない(4章のプロンプトセットと同じ。経緯は会話に残る)。
-- **1回の量:** 1回の道具の呼び出しで扱う画像は最大 200 枚にし、定数にする。課金は無いので、発言ごと・時間ごとの上限は置かない。道具を呼ぶ回数の上限(7章)はそのまま効く。
-- **元に戻す:** 書き込むたびに、対象の画像ごとの変更前の状態を tool の結果に残す。
-  - タグは、変えた (画像, タグ) の行の変更前(行が無い、`auto` とスコア、`user`、`removed`)を残し、そのとおりに戻す。自動で付いていたタグを外して戻すと、自動のタグに戻る。
-  - タイトルは、変更前のタイトルと `title_source` を残す。
-  - グループは、画像ごとの変更前の所属(無し、または元のグループ)を残す。作ったグループを戻すと、メンバーを元に戻してからグループを論理削除する。名前の変更は変更前の名前に戻す。
-  - 戻すのは、その後に誰も変えていない画像だけにする。画像ごとに、書き込んだ直後の状態と今の状態を比べる。変わっていた画像は戻さず、戻した枚数と戻さなかった枚数を出す(4章のセットは全体で比べるが、まとめて書く整理では一部だけでも戻せるほうが役に立つ)。
-- **ストックの選択(ユーザーの決定):** ブラウザは送信のたびに、ストックの選択モードで選んでいる画像の ID(`selected_asset_ids`、最大 200)を、フォームの状態(5章)と一緒に送る。選んでいなければ送らない。サーバーは保存しない。`get_form_context` の結果に入れ、アシスタントは「選んだ画像」をこれで知る。
-- **グループの提案(ユーザーの決定):** 読み取りの道具 `suggest_groups` を足す。ADR-0056 の `GET /api/asset-groups/suggestions` と同じドメインの関数を呼び、案ごとに画像の ID、件数、特徴的なタグ、既存のグループとの重なりを返す。保存はしない。アシスタントは案を見て、`create_group` や `move_to_group` で振り分ける。埋め込みが無効のときは、道具のエラーを返す。
-- **画面:** 書き込みのたびに、整理の結果のカードを出す。カードには、操作(タグを付けた、グループに入れた、など)、対象の枚数とサムネイルの一部、「元に戻す」を置く。サムネイルは `show_assets`(10章)のカードと同じく、選ぶとスタジオの結果エリアに出す。書き込みの後は、ストックとグループの一覧を読み直す。
-- **システムプロンプト:** 対象が曖昧なとき(「未整理の画像」が何を指すか、など)は、書き込む前に対象と件数を示して確かめるよう書く。タグの名前は、既にあるタグ(`list_tags`)に合わせるよう書く。
+- **Treated the same as human edits (the user's decision):** tags and titles are written with the same functions as when a person edits them on screen. Added tags get `source = user`, removed tags get `removed = True`, and titles get `title_source = user`, so automatic suggestions that run again (ADR-0024 section 2) do not overwrite them. There is no mark that the assistant wrote them (same as prompt sets in section 4; the history stays in the conversation).
+- **Amount per call:** one tool call handles up to 200 images, set as a constant. There is no charge, so there is no limit per message or per hour. The limit on the number of tool calls (section 7) still applies.
+- **Undo:** each write keeps the state before the change, for each target image, in the tool result.
+  - For tags, the state before the change is kept for each changed (image, tag) row (no row, `auto` and its score, `user`, or `removed`), and it is restored exactly. If an automatic tag is removed and then restored, it goes back to being an automatic tag.
+  - For titles, the previous title and `title_source` are kept.
+  - For groups, the previous membership of each image (none, or the original group) is kept. Undoing a created group puts its members back and then soft-deletes the group. A rename goes back to the previous name.
+  - Only images that nobody has changed since are restored. For each image, the state right after the write is compared with the current state. Images that have changed are not restored, and the numbers of images restored and not restored are shown (sets in section 4 are compared as a whole, but for organizing, which writes many images together, being able to restore only some of them is more useful).
+- **Selection in the stock (the user's decision):** with every message, the browser sends the IDs of the images selected in the selection mode of the stock (`selected_asset_ids`, up to 200) together with the state of the form (section 5). If nothing is selected, it does not send them. The server does not save them. They go into the result of `get_form_context`, which is how the assistant knows what "the selected images" are.
+- **Group suggestions (the user's decision):** add the read tool `suggest_groups`. It calls the same domain function as `GET /api/asset-groups/suggestions` in ADR-0056 and returns, for each suggestion, the image IDs, the count, characteristic tags, and the overlap with existing groups. It saves nothing. The assistant looks at the suggestions and sorts images with `create_group` and `move_to_group`. When embeddings are disabled, it returns a tool error.
+- **Screen:** each write shows a card with the result. The card has the operation (added tags, put into a group, and so on), the number of target images and some of their thumbnails, and "Undo". As on the `show_assets` card (section 10), choosing a thumbnail shows it in the result area of the studio. After a write, the stock and the list of groups are reloaded.
+- **System prompt:** it says that when the target is ambiguous (for example, what "unsorted images" refers to), the assistant should show the target and the count and check before writing. It also says to match tag names to existing tags (`list_tags`).
 
-### 14. LLM に送る情報
+### 14. Information sent to the LLM
 
-#### 14.1 画像を送る前の許可(ユーザーの決定)
+#### 14.1 Permission before sending images (the user's decision)
 
-- 対象は、アシスタントが道具で画像を見るとき(`view_assets` と、`include_image` が真の `view_result`)。利用者が自分で添付した画像(6章)は、添付の操作を許可とみなし、聞かない。
-- 道具が画像を読もうとしたら、その発言の処理を止め、許可のカードを出す。カードには、送る画像のサムネイル、送り先の接続先の名前、「1度だけ許可」「常に許可」「許可しない」を置く。
-  - **1度だけ許可:** その呼び出しの画像だけを送る。
-  - **常に許可:** ユーザーごとの設定(ADR-0049 6章の `user_preference`、キー `assistant.image_send`、値 `always`)に保存し、以後は聞かずに送る。ユーザー設定の画面で「毎回確かめる」に戻せる。
-  - **許可しない:** 画像を送らず、道具の結果を「利用者が画像の送信を断った」にする。アシスタントは文字の情報だけで続ける。
-- 待ち方: SSE の応答を開いたまま待つ。サーバーは許可を求めるイベント(要求の ID、Asset ID、接続先の名前)を送り、ブラウザは `POST /api/assistant/permissions/{request_id}` で答える(`once` / `always` / `deny`)。10 分答えが無いとき、止めるボタンを押したとき、接続が切れたときは「許可しない」と同じにする。待っている要求はプロセス内に持ち、再起動で消える。
-- 答えは tool のメッセージに残す。会話を開き直したときは、カードに答えを出す(ボタンは出さない)。
+- This applies when the assistant looks at images with a tool (`view_assets`, and `view_result` with `include_image` true). For images the user attached (section 6), attaching them is taken as permission and the user is not asked.
+- When a tool is about to read images, the processing of that message pauses and a permission card is shown. The card has thumbnails of the images to be sent, the name of the connection they would go to, and "Allow once", "Always allow", and "Don't allow".
+  - **Allow once:** sends only the images of that call.
+  - **Always allow:** saved in the per-user settings (`user_preference` in ADR-0049 section 6, key `assistant.image_send`, value `always`), and from then on images are sent without asking. It can be set back to "ask every time" on the user settings screen.
+  - **Don't allow:** the images are not sent, and the tool result becomes "the user declined to send the images". The assistant continues with text information only.
+- How it waits: the SSE response is kept open while waiting. The server sends an event asking for permission (request ID, Asset IDs, connection name), and the browser answers with `POST /api/assistant/permissions/{request_id}` (`once` / `always` / `deny`). No answer for 10 minutes, pressing the stop button, and a lost connection are all treated the same as "Don't allow". Waiting requests are held in the process and disappear on restart.
+- The answer is kept in the tool message. When the conversation is reopened, the card shows the answer (without the buttons).
 
-#### 14.2 画像の捜索は検索の道具から(ユーザーの決定)
+#### 14.2 Finding images starts with the search tools (the user's decision)
 
-- 画像を探すときは、まず `search_assets`、`find_similar_assets`、`list_group_assets`(14.4)の文字の情報で絞る。`view_assets` は、文字では決められないときに、絞った少数にだけ使う。システムプロンプトと道具の説明に書く。
-- **検索の方式(同日のユーザーの決定):** `search_assets` の `mode` に `hybrid` を足し、`keyword`(文字)と `semantic`(画像の埋め込み)を組み合わせて1つの順位にする。組み合わせ方は Reciprocal Rank Fusion(それぞれの順位から `1/(k+順位)` を足す。`k` は定数で当初 60)。3つの方式はどれも道具として選べる。既定は、埋め込みが使えるときは `hybrid`、使えないときは `keyword` にして、結果にその旨を入れる。`semantic` を明示して埋め込みが使えないときは、今までどおり道具のエラーにする。絞り込み(種類、グループ、タグ)と見える範囲、14.3 の絞り込み、14.4 の件数での打ち切りと `offset` は、3つの方式で同じにする。
+- To find images, first narrow down with the text information from `search_assets`, `find_similar_assets`, and `list_group_assets` (14.4). `view_assets` is used only when text cannot settle it, and only on the few images that remain. This is written in the system prompt and the tool descriptions.
+- **Search methods (the user's decision on the same day):** add `hybrid` to the `mode` of `search_assets`, which combines `keyword` (text) and `semantic` (image embeddings) into one ranking. They are combined with Reciprocal Rank Fusion (adding `1/(k+rank)` from each ranking; `k` is a constant, initially 60). All three methods can be chosen in the tool. The default is `hybrid` when embeddings are available and `keyword` when they are not, and the result says so. If `semantic` is specified explicitly and embeddings are not available, it is a tool error, as before. The filters (kind, group, tag), the visible scope, the restriction in 14.3, and the cut-off by count and `offset` in 14.4 are the same for all three methods.
 
-#### 14.3 X 以上の画像(ユーザーの決定)
+#### 14.3 Images rated X or above (the user's decision)
 
-- アシスタントの接続先の `locality`(ADR-0051 3章)が `external` のとき、段階が `x`、`xx`、`xxx` の画像(ADR-0049。人が選んだ段階を優先する)は、ID、種類、段階、グループだけを LLM に送る。タイトル、タグ、プロンプト、パラメーター、画像は送らず、`withheld: true` を付ける。
-- すべての道具の結果に効かせる: 検索、似た画像、`get_asset`、`view_result`、`list_recent_results` のプロンプト、`list_group_assets`、`show_assets`、整理の結果、`suggest_groups` の特徴的なタグ。`view_assets` と `view_result` は、その画像を送らない(許可も聞かない)。結果には「外部の接続先には送らない」とだけ返す。利用者の添付にも効かせ、送らなかったことを画面に出す。
-- `list_tags` の件数と `suggest_groups` の特徴的なタグは、X 以上の画像を数えずに作る。
-- 未判定の画像は対象にしない(段階が分からないため)。レーティングの判定を使っていなければ、この絞り込みは効かない。そのことを `docs/assistant.md` に書く。
-- 書き込みの道具は ID で働くので、X 以上の画像も、中身を見ずに整理できる。
-- 接続先が `local` のときは、この絞り込みをしない。ほかの決まり(14.1 の許可、Mod の `ai.before_send`)はそのまま効く。
-- `locality` で GAKEI の動作を変えるのは、これが初めてになる。ADR-0051 3章の「GAKEI はこの値で動作を変えない」に、この例外を書き足す。
+- When the `locality` (ADR-0051 section 3) of the assistant's connection is `external`, only the ID, kind, rating, and group are sent to the LLM for images rated `x`, `xx`, or `xxx` (ADR-0049; a rating chosen by a person takes priority). The title, tags, prompt, parameters, and image are not sent, and `withheld: true` is added.
+- This applies to the results of all tools: search, similar images, `get_asset`, `view_result`, prompts in `list_recent_results`, `list_group_assets`, `show_assets`, results of organizing, and characteristic tags in `suggest_groups`. `view_assets` and `view_result` do not send the images (and do not ask for permission). The result says only "not sent to an external connection". It also applies to the user's attachments, and the screen shows that they were not sent.
+- The counts in `list_tags` and the characteristic tags in `suggest_groups` are made without counting images rated X or above.
+- Images without a rating are not covered (because their level is unknown). If content rating is not in use, this restriction has no effect. This is written in `docs/assistant.md`.
+- The write tools work with IDs, so images rated X or above can also be organized without looking at their contents.
+- When the connection is `local`, this restriction does not apply. The other rules (the permission in 14.1, and `ai.before_send` for Mods) still apply as they are.
+- This is the first time `locality` changes the behavior of GAKEI. This exception is added to "GAKEI does not change its behavior based on this value" in ADR-0051 section 3.
 
-#### 14.4 道具の結果の大きさ
+#### 14.4 Size of tool results
 
-- **件数で打ち切る:** 一覧を返す道具(`search_assets`、`find_similar_assets`、`list_recent_results`、`list_tags`、`list_group_assets`)は、結果の文字数の上限(`TOOL_RESULT_MAX_CHARS`)に収まる件数で打ち切る。JSON の途中では切らない。結果に `returned`、分かれば `total`、続きがあれば `next_offset` を入れ、`offset` で続きを読めるようにする。文字数での最後の切り捨ては残すが、そのときは `truncated: true` を必ず付ける。
-- **1件を短くする:** 一覧の1件は、ID、種類、タイトル、タグの名前(人が付けたものを先に、最大 12 個)、段階、グループの名前にする。幅・高さ・作成日時・タグの出どころは `get_asset` だけで返す。
-- **`list_group_assets` を足す:** グループの画像を、上の短い形で全部返す(`offset` で続きを読む)。グループの中身をまとめて整理するときに使う。
-- **画面用の値を送らない:** 整理の結果の `preview`(焦点、段階)、`list_groups` の `cover_asset_id`・`position`・日時は、カードのために保存はするが、LLM には送らない。
+- **Cut off by count:** tools that return a list (`search_assets`, `find_similar_assets`, `list_recent_results`, `list_tags`, `list_group_assets`) stop at the number of items that fits within the character limit for results (`TOOL_RESULT_MAX_CHARS`). They do not cut in the middle of the JSON. The result includes `returned`, `total` if known, and `next_offset` if there is more, and the rest can be read with `offset`. The final truncation by characters remains, but in that case `truncated: true` is always added.
+- **Shorten each item:** an item in a list has the ID, kind, title, tag names (those added by people first, up to 12), rating, and group name. The width, height, creation time, and source of the tags are returned only by `get_asset`.
+- **Add `list_group_assets`:** it returns all images in a group in the short form above (the rest is read with `offset`). It is used to organize the contents of a group together.
+- **Do not send values meant for the screen:** `preview` in the results of organizing (focal point, rating), and `cover_asset_id`, `position`, and the dates in `list_groups`, are saved for the cards but not sent to the LLM.
 
-#### 14.5 履歴の古い道具の結果
+#### 14.5 Old tool results in the history
 
-- 今の発言の中でも、直近の 3 件より前の道具の結果で 2,000 字を超えるものは、短くして送る。画像の ID の一覧と件数は残し(後の書き込みで使うため)、タイトルやタグなどを落とす。保存してある結果は変えない。
+- Even within the current message, tool results older than the most recent 3 that exceed 2,000 characters are shortened before sending. The list of image IDs and the counts are kept (they are used in later writes), and titles, tags, and so on are dropped. The saved results do not change.
 
-#### 14.6 件数の照合
+#### 14.6 Checking counts
 
-- システムプロンプトに書く: `next_offset` があれば、書き込む前に続きを全部読む。対象の件数と書き込んだ件数が違えば、理由とともに伝える。
+- The system prompt says: if there is a `next_offset`, read everything that remains before writing. If the number of targets and the number written differ, tell the user, with the reason.
 
 ## Options Considered
 
-### 書き込みのしかた
+### How to write
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. 直接書き込み、変更前を残して「元に戻す」を付ける(採用) | ユーザーの決定。手間が少ない。版の履歴が無いことは、変更前を残して補う |
-| B. 提案を出し、利用者が適用する | 誤りを防げる。ただし手順が増え、対話の流れが止まる |
-| C. プロンプトセットに版の履歴を足す | 戻しやすい。ただし ADR-0009 が作らないとした「バージョン管理」に当たる |
+| A. Write directly, keep the previous values, and offer "Undo" (chosen) | The user's decision. Less effort. Keeping the previous values makes up for having no version history |
+| B. Show a proposal and let the user apply it | Prevents mistakes. However, it adds steps and interrupts the conversation |
+| C. Add version history to prompt sets | Easy to restore. However, it amounts to the "version control" that ADR-0009 decided not to build |
 
-### 会話の保存先
+### Where to store conversations
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. サーバーの DB(採用) | 端末をまたいで続けられる。「元に戻す」に必要な変更前の値も、ここに残せる |
-| B. ブラウザの localStorage | 作りは小さい。ただし端末をまたげず、「元に戻す」の材料がブラウザにしか残らない |
+| A. The DB on the server (chosen) | Conversations can continue across devices. The previous values needed for "Undo" can also be kept here |
+| B. localStorage in the browser | Small to build. However, it does not work across devices, and what "Undo" needs would exist only in the browser |
 
-### 道具の実装
+### How to implement the tools
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. ドメイン関数を直接呼ぶ(採用) | MCP(ADR-0023)と同じ方針。REST を経由しない |
-| B. MCP のツールを共用する | 定義は1つで済む。ただし MCP はプロンプトセットの編集を持たず、持たせる予定も無い |
+| A. Call domain functions directly (chosen) | The same approach as MCP (ADR-0023). Does not go through REST |
+| B. Share the MCP tools | One definition is enough. However, MCP has no editing of prompt sets, and there is no plan to add it |
 
-### 生成の扱い
+### How to handle generation
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. 生成させ、発言ごと・時間ごとの上限を歯止めにする(採用) | ユーザーの決定。繰り返しの作業を任せられる。暴走は上限と止めるボタンで抑える |
-| B. 生成させず、プロンプトのカードからフォームに入れるだけ | 課金の心配は無い。ただし「5枚作る」「1枚ずつ作る」を任せられない |
-| C. 生成の前に、毎回利用者の確認を挟む | 安全。ただし1枚ずつ作る作業では確認が続き、任せる意味が薄れる |
+| A. Let it generate, with limits per message and per hour as safeguards (chosen) | The user's decision. Repetitive work can be handed over. Runaways are contained by the limits and the stop button |
+| B. Do not let it generate; only put prompts from the card into the form | No worry about charges. However, "make 5 images" and "make them one at a time" cannot be handed over |
+| C. Ask the user for confirmation before every generation | Safe. However, when making images one at a time, the confirmations keep coming and there is less point in handing the work over |
 
 ## Consequences
 
-- ADR-0001 のゴールに「生成のアシスタント」を足す。
-- LLM の接続先(ADR-0032)を使う機能が3つになる(自動タイトル・タグ、埋め込み、アシスタント)。
-- tool calling とストリーミングの呼び出しを新しく作る。自動タイトル・タグのエンジンとは分ける。ただし、接続先の解決とクライアントのキャッシュは共用する。
-- プロンプトセットのロジックが `domain/prompt_sets.py` に移る。REST の振る舞いは変えない。
-- `run.origin` の値に `assistant` が加わる(ADR-0023 5章)。履歴と Run 詳細で、実行元を出し分ける。
-- アシスタントが書き込んだプロンプトセットに、書き込んだのがアシスタントだという印は付けない。経緯は会話に残る。
-- 後の段階で道具を足すときは、この ADR に章を足す。
-- アシスタントが付けたタグとタイトルは人の編集と見分けられない。自動の再推定で戻らないので、誤りは「元に戻す」か人の編集で直す。
+- Add "generation assistant" to the goals in ADR-0001.
+- Three features now use LLM connections (ADR-0032): automatic titles and tags, embeddings, and the assistant.
+- Calls with tool calling and streaming are newly built. They are kept separate from the engine for automatic titles and tags. However, resolving the connection and the client cache are shared.
+- The logic of prompt sets moves to `domain/prompt_sets.py`. The behavior of REST does not change.
+- `assistant` is added to the values of `run.origin` (ADR-0023 section 5). The history and run details show the origin accordingly.
+- Prompt sets written by the assistant carry no mark that the assistant wrote them. The history stays in the conversation.
+- When tools are added at a later stage, a section is added to this ADR.
+- Tags and titles added by the assistant cannot be told apart from human edits. Automatic suggestions that run again do not revert them, so mistakes are fixed with "Undo" or by a person editing them.
 
 ## Action Items
 
-1. ADR-0001 のゴールに追記し、この ADR を README の一覧に加える。
-2. バックエンド: `domain/prompt_sets.py` への切り出し、テーブル2つとマイグレーション、アシスタントの設定、エンジン(Responses / Chat、tool calling、ストリーミング、Fake)、道具(生成と `run.origin = 'assistant'` を含む)、API、テスト。
-3. フロント: アシスタントのパネル、会話の一覧、ストリーミングの表示、プロンプトのカード、書き込みの結果と「元に戻す」、Run のカード、実行元「アシスタント」の表示、画像の添付、管理者設定のページ、`npm run gen:api`、ロケール。
-4. `docs/assistant.md` を書く。
-5. Issue #8 に、この ADR で扱った範囲と残りを書く。
-6. ストックの捜索(10章): 検索の組み立てのドメインへの移動、道具、`show_assets` のカード、`docs/assistant.md` の追記。
-7. 生成フォームの書き込み(11章): `update_form` と検証、`get_form_context` への反映、フォームへの反映(`requestFormLoad`)、「フォームを変更」のカードと「元に戻す」、`docs/assistant.md` の追記。
-8. 生成結果の読み取り(12章): `result_asset_id` の送信、`view_result`(複数の画像)、`list_recent_results`、システムプロンプトの手順、`docs/assistant.md` の追記。
-9. ストックの整理(13章): 書き込みの道具と変更前の記録、画像ごとの「元に戻す」、`selected_asset_ids` の送信、`suggest_groups`、整理の結果のカード、システムプロンプト、`docs/assistant.md` の追記。
-10. LLM に送る情報(14章): 画像の許可(イベント、`POST /api/assistant/permissions/{request_id}`、`assistant.image_send`、カード、ユーザー設定)、X 以上の絞り込み、結果の件数での打ち切りと `offset`、`list_group_assets`、画面用の値の除外、古い結果の短縮、システムプロンプト、`docs/assistant.md`、ADR-0051 3章の追記。
+1. Add to the goals in ADR-0001, and add this ADR to the list in the README.
+2. Backend: extraction to `domain/prompt_sets.py`, the two tables and the migration, the assistant settings, the engine (Responses / Chat, tool calling, streaming, Fake), the tools (including generation and `run.origin = 'assistant'`), the API, and tests.
+3. Frontend: the assistant panel, the list of conversations, showing streamed responses, prompt cards, results of writes and "Undo", Run cards, showing the origin "Assistant", attaching images, the admin settings page, `npm run gen:api`, and locales.
+4. Write `docs/assistant.md`.
+5. Write in Issue #8 what this ADR covered and what remains.
+6. Finding images in the stock (section 10): moving the assembly of searches to the domain, the tools, the `show_assets` card, and the addition to `docs/assistant.md`.
+7. Writing to the generation form (section 11): `update_form` and its validation, reflecting it in `get_form_context`, applying it to the form (`requestFormLoad`), the "Form changed" card and "Undo", and the addition to `docs/assistant.md`.
+8. Reading generation results (section 12): sending `result_asset_id`, `view_result` (multiple images), `list_recent_results`, the procedure in the system prompt, and the addition to `docs/assistant.md`.
+9. Organizing the stock (section 13): the write tools and the record of previous values, "Undo" per image, sending `selected_asset_ids`, `suggest_groups`, the card for results of organizing, the system prompt, and the addition to `docs/assistant.md`.
+10. Information sent to the LLM (section 14): permission for images (the event, `POST /api/assistant/permissions/{request_id}`, `assistant.image_send`, the card, user settings), the restriction on X and above, cutting off results by count and `offset`, `list_group_assets`, leaving out values meant for the screen, shortening old results, the system prompt, `docs/assistant.md`, and the addition to ADR-0051 section 3.

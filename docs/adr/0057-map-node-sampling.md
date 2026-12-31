@@ -1,124 +1,124 @@
-# ADR-0057: マップのノードの抽出(全体から均等に選ぶ)
+# ADR-0057: Sampling the nodes of the map (choosing evenly across all images)
 
 **Status:** Proposed
 **Date:** 2026-11-01
 
 ## Context
 
-マップ(ADR-0033 8章、ADR-0047)は、絞り込みに合いベクトルのある画像(候補)を新しい順に並べ、上限(`limit`。500 / 1000 / 2000 / 5000、既定 1000)で先頭から切っている。`GET /api/embeddings/graph` と `GET /api/embeddings/graph/scores` は、どちらも `candidate_ids`(新しい順)の `[:limit]` を使う。
+The map (ADR-0033 section 8, ADR-0047) takes the images that match the filters and have a vector (the candidates), orders them newest first, and cuts the list from the top at the limit (`limit`. 500 / 1000 / 2000 / 5000, default 1000). Both `GET /api/embeddings/graph` and `GET /api/embeddings/graph/scores` use `[:limit]` of `candidate_ids` (newest first).
 
-利用者から次の報告があった。1つのグループに 1000 枚を超える生成をしたところ、マップが直近の 1000 件で埋まり、それより前の画像が1枚も出なくなった。上限を広げても、直近の作業の塊に点が密集するだけで、全体の分布や関連を俯瞰できない。
+A user reported the following. After generating over 1000 images in one group, the map was filled with the latest 1000, and not a single earlier image appeared. Raising the limit only packs more points into the cluster of recent work, and gives no overview of the overall distribution or relations.
 
-新しい順で切ると、並ぶのは「最近の作業」であって「手元の画像の全体」ではない。全体を見たいときにグループやタグで絞る方法は、グループに入っていない画像には効かず、絞っても同じ偏りが残る。
+Cutting newest first lays out "recent work", not "all the images at hand". Filtering by group or tag to see the whole does not help with images that are in no group, and the same bias remains after filtering.
 
-関連する決まり:
+Related rules:
 
-- ADR-0033: 埋め込みは `model_key` ごとに保存し、使うのは管理者が選んだ1つ。見える範囲(ADR-0025)で絞ってから使う。
-- ADR-0047 8章: 同じ引数なら `graph/scores` の `ids[i]` は `graph` の `nodes[i].id` と一致する。画面は ID で突き合わせる。
-- ADR-0054 3章: 履歴の似た画像の順に、球面 k-means(k ≈ √n、k-means++、乱数の種は固定、最大 8 回)と、プロセス内のキャッシュ(鍵は `model_key`、埋め込みの版、見る人の範囲、対象の id の要約)を使っている。
+- ADR-0033: Embeddings are stored per `model_key`, and only the one the administrator chose is used. They are narrowed to what the user can see (ADR-0025) before use.
+- ADR-0047 section 8: With the same arguments, `ids[i]` of `graph/scores` matches `nodes[i].id` of `graph`. The UI matches them by ID.
+- ADR-0054 section 3: The similar-images order in the history uses spherical k-means (k ≈ √n, k-means++, fixed random seed, up to 8 iterations) and an in-process cache (the key is the `model_key`, the embedding version, the viewer's scope, and a digest of the ids covered).
 
 ## Decision
 
-### 1. 抽出方法を選べるようにする
+### 1. Make the sampling method selectable
 
-| 抽出方法 | 値 | 内容 |
+| Sampling method | Value | Description |
 |---|---|---|
-| 全体から均等に(既定) | `spread` | 候補の全件をクラスタに分け、クラスタごとに配分して上限に収める(2章) |
-| 新しい順 | `recent` | 今の挙動。新しい順の先頭から上限まで |
+| Evenly across all (default) | `spread` | Splits all the candidates into clusters, and allocates to each cluster to fit within the limit (section 2) |
+| Newest first | `recent` | The current behavior. From the newest up to the limit |
 
-- 候補が上限以下なら、どちらも全件を並べる(抽出しない)。
-- ノードの並びは、どちらも候補の並び(新しい順)のまま返す。抽出は「どれを残すか」だけを決める。
-- 埋め込みは証跡ではない。抽出の結果も来歴の列には書かない(ADR-0033 1章と同じ)。
+- If the candidates are at or below the limit, both methods lay out all of them (no sampling).
+- Both methods return the nodes in the order of the candidates (newest first). Sampling decides only which ones to keep.
+- Embeddings are not provenance. The result of sampling is not written to the provenance columns either (same as ADR-0033 section 1).
 
-### 2. 全体から均等に選ぶ方法
+### 2. How to choose evenly across all
 
-1. 候補の全件のベクトル(正規化)に、球面 k-means を掛ける。k ≈ √n(上限を超えない)。ADR-0054 の部品(`history_sort` の k-means++ と繰り返し)を使い、最初の中心は最も新しい画像、乱数の種は固定する。
-2. **配分:** どのクラスタにも1枚は配り、残りを √(クラスタの大きさ) に比例して配る。クラスタの大きさを超える分は、ほかのクラスタへ回す。端数は取り分の大きい順に1枚ずつ配る。合計はちょうど上限になる。
-   - 大きさに比例させると、大きな塊(同じ作業の大量の生成)が上限の大半を取り、今と同じ偏りが残る。均等に配ると、数枚の塊と数百枚の塊が同じ扱いになり、分布の手がかりが消える。平方根はその間を取る。
-3. **クラスタの中の選び方:** 重心に近い順の次の点(代表点)と、選んだ点との最大の類似度が最も小さい点(最も離れた点)を、交互に選ぶ。同点は新しい画像を取る。代表点だけだと塊の中心に寄り、離れた点だけだと外れ値ばかりになるので、交互にして塊の広がりを残す。
-4. **代表数:** 間引いた画像を、同じクラスタの中で最も近い選んだ点に数える。選んだ点は自分を数えるので、どのノードも1以上で、合計は候補の数になる。
+1. Run spherical k-means on the (normalized) vectors of all the candidates. k ≈ √n (never over the limit). It uses the parts from ADR-0054 (k-means++ and the iterations in `history_sort`). The first center is the newest image, and the random seed is fixed.
+2. **Allocation:** Every cluster gets at least one image, and the rest is allocated in proportion to √(cluster size). Anything over a cluster's size goes to other clusters. Remainders are given out one at a time, starting with the largest share. The total is exactly the limit.
+   - With allocation proportional to size, large clusters (mass generation of the same work) take most of the limit, and the current bias remains. With equal allocation, a cluster of a few images and a cluster of hundreds are treated the same, and the clue to the distribution disappears. The square root sits between the two.
+3. **Choosing within a cluster:** Alternate between the next point in order of closeness to the centroid (a representative point) and the point whose highest similarity to the chosen points is lowest (the farthest point). Ties go to the newer image. Representative points alone gather near the center of the cluster, and far points alone are all outliers, so alternating keeps the spread of the cluster.
+4. **Number represented:** Each image left out is counted toward the closest chosen point in the same cluster. A chosen point counts itself, so the number is 1 or more for every node and the total equals the number of candidates.
 
-同じ入力なら同じ結果になる(乱数の種は固定、同点の扱いも決めてある)。
+The same input gives the same result (the random seed is fixed, and the handling of ties is defined).
 
-### 3. キャッシュ
+### 3. Cache
 
-- 抽出の結果(選んだ Asset の id と代表数)をプロセスの中に持つ。直近の数件だけ(`MapSampleCache`)。
-- 鍵は `model_key`、埋め込みの版(`Embedder.version(model_key)`)、見る人と絞り込みの範囲(利用者・グループ・タグ)、候補の id の要約(sha256)、上限。画像の追加・削除や埋め込みの更新で鍵が変わり、作り直す(ADR-0054 の `EmbeddingOrderCache` と同じ考え方)。
-- `graph` と `graph/scores` は同じ関数を通り、同じ鍵を引くので、同じ引数ならノードの並びが一致する(ADR-0047 8章の約束を保つ)。
-- 新しい順は計算が要らないのでキャッシュしない。
+- The result of sampling (ids of the chosen Assets and the numbers represented) is held in the process. Only the most recent few are kept (`MapSampleCache`).
+- The key is the `model_key`, the embedding version (`Embedder.version(model_key)`), the viewer and the filter scope (user, group, tags), a digest of the candidate ids (sha256), and the limit. Adding or deleting images or updating embeddings changes the key, and the result is computed again (the same idea as `EmbeddingOrderCache` in ADR-0054).
+- `graph` and `graph/scores` go through the same function and look up the same key, so with the same arguments the order of the nodes matches (keeping the promise in ADR-0047 section 8).
+- Newest first needs no computation, so it is not cached.
 
-### 4. 時間とメモリの目安
+### 4. Estimated time and memory
 
-- 主な計算は k-means の `n × k × 次元 × 繰り返し` と、クラスタの中の選択の `選ぶ数 × クラスタの大きさ × 次元`。**想定は 1万枚まで。**
-- n = 1万、768 次元、上限 1000 で、一般的な VM の CPU の numpy でおよそ1秒。上限 5000 でも塊が分かれていれば同程度。
-- ほとんど同じ画像が大半を占めて1つのクラスタが極端に大きいとき、上限 5000 では十数秒かかりうる(クラスタの中の選択が大きなクラスタに集中するため)。初回だけで、2回目からはキャッシュが効く。
-- メモリは候補の全件のベクトルの行列(1万 × 768 × 4 バイト = 約 30MB)と、n × k の類似度(約 4MB)。pgvector のときは、候補の全件のベクトルを一度読む(numpy の索引では、既にメモリにある行列から取り出す)。
+- The main computations are `n × k × dimensions × iterations` for k-means, and `number chosen × cluster size × dimensions` for choosing within clusters. **The design assumes up to 10,000 images.**
+- With n = 10,000, 768 dimensions, and a limit of 1000, numpy on the CPU of an ordinary VM takes about 1 second. With a limit of 5000 it takes about the same, as long as the clusters are separated.
+- When nearly identical images make up most of the set and one cluster is extremely large, a limit of 5000 can take well over ten seconds (because the choosing within clusters is concentrated in the large cluster). This applies only the first time. From the second time on, the cache takes effect.
+- Memory holds the matrix of all the candidates' vectors (10,000 × 768 × 4 bytes = about 30MB) and the n × k similarities (about 4MB). With pgvector, the vectors of all the candidates are read once (with the numpy index, they are taken from the matrix already in memory).
 
 ### 5. API
 
-- `GET /api/embeddings/graph` と `GET /api/embeddings/graph/scores` に `sampling`(`spread` / `recent`。既定 `spread`)を足す。ほかの引数(`limit`、`group_id`、`tag`)の既定と上限は変えない。
-- ノード(`EmbeddingGraphNode`)に `represents`(代表数、自分を含む)を足す。新しい順と、抽出しないときは 1。
-- 応答に、使った `sampling` を返す。
-- `total`(絞り込みに合い、ベクトルのある画像の数)と `truncated`(上限を超えたので、すべては返していない)の意味は変えない。
-- MCP には足さない(マップは画面の機能)。
+- Add `sampling` (`spread` / `recent`, default `spread`) to `GET /api/embeddings/graph` and `GET /api/embeddings/graph/scores`. The defaults and maximums of the other arguments (`limit`, `group_id`, `tag`) do not change.
+- Add `represents` (the number represented, including itself) to nodes (`EmbeddingGraphNode`). It is 1 for newest first and when nothing is sampled.
+- The response returns the `sampling` that was used.
+- The meanings of `total` (the number of images that match the filters and have a vector) and `truncated` (the limit was exceeded, so not everything is returned) do not change.
+- Nothing is added to MCP (the map is a UI feature).
 
-### 6. 画面
+### 6. UI
 
-- マップの「絞り込み」パネルの上限の隣に「抽出」(全体から均等に / 新しい順)のセレクトを置く。ボタンのバッジには数えない(上限と同じく規模の調整のため。ADR-0047 9章)。
-- 選択は URL(`sample=recent`。既定の全体から均等には URL に出さない)と、ブラウザの `gakei:map-prefs`(項目を足すだけなので版は 1 のまま)に覚える。優先は URL > 覚えた値 > 既定(ADR-0033 8章)。
-- **ノードの大きさ:** 代表数に応じて、サムネイルと点を少し大きく描く。倍率は `1 + 0.15 × log₂(代表数)` で、上限は 1.6 倍(16 枚以上)。大きくしすぎると周りを隠すので、塊の大きさの手がかりにとどめる。当たり判定も描いた大きさに合わせる。
-- **切り詰めの表示:** canvas の隅の断りを抽出方法に合わせる。全体から均等にのときは「全 N 枚から、似た画像の塊ごとに M 枚を選んで並べています。大きく描いた画像は、近くの似た画像を代表しています。」、新しい順のときは今の文言(新しい M 枚だけ)。
-- 文言は日本語と英語(ADR-0015)。
+- Put a "Sampling" select (Evenly across all / Newest first) next to the limit in the "Filters" panel of the map. It is not counted in the badge on the button (like the limit, it adjusts the scale. ADR-0047 section 9).
+- The choice is kept in the URL (`sample=recent`. The default, evenly across all, does not appear in the URL) and in `gakei:map-prefs` in the browser (this only adds an item, so the version stays 1). The order of precedence is URL > remembered value > default (ADR-0033 section 8).
+- **Node size:** Thumbnails and points are drawn slightly larger according to the number represented. The scale is `1 + 0.15 × log₂(number represented)`, up to 1.6 times (16 images or more). Making them too large would hide what is around them, so this is kept to a hint of the cluster's size. Hit testing also follows the drawn size.
+- **Notice when cut off:** The notice in the corner of the canvas matches the sampling method. For evenly across all, it is "Showing M of N images, picked from each cluster of similar images. Larger images stand for more similar images nearby." For newest first, it is the current text (only the newest M images).
+- The strings are in Japanese and English (ADR-0015).
 
 ## Options Considered
 
-### 抽出の方法
+### Sampling method
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. k-means のクラスタごとに √サイズ で配分(採用) | 大きな塊を抑えつつ、塊の大小も残る。部品は ADR-0054 にある。決定的 |
-| B. 新しい順のまま(上限を上げて対応) | 変更は要らないが、報告の偏りが直らない。上限を上げても直近の塊が密になるだけで、5000 を超えると描画が重くなる(ADR-0047 3章) |
-| C. グループで層を分ける(グループごとに配分) | グループの単位では均等になるが、グループに入っていない画像には効かない。1つのグループの中の偏り(報告のケース)も残る |
-| D. 一様な無作為抽出 | 計算は軽いが、件数の比がそのまま残る(大きな塊が上限の大半を取る)。乱数の種を固定しても、候補が1枚増えると選ばれる画像が大きく入れ替わる |
-| E. 全件の farthest-point sampling | 広がりは最もよく残るが、外れ値に寄り、塊の中心が薄くなる。計算は `上限 × n × 次元` で、1万枚・上限 5000 では重い |
+| A. Allocate by √size to each k-means cluster (adopted) | Holds back large clusters while still showing which clusters are large or small. The parts exist in ADR-0054. Deterministic |
+| B. Stay with newest first (and raise the limit) | No change needed, but the reported bias is not fixed. Raising the limit only makes the recent cluster denser, and above 5000 drawing gets heavy (ADR-0047 section 3) |
+| C. Stratify by group (allocate to each group) | Even at the level of groups, but does not help with images that are in no group. The bias inside a single group (the reported case) also remains |
+| D. Uniform random sampling | Light to compute, but keeps the ratio of counts as it is (large clusters take most of the limit). Even with a fixed random seed, adding one candidate replaces many of the chosen images |
+| E. Farthest-point sampling over everything | Keeps the spread best, but leans toward outliers and thins out the centers of clusters. The computation is `limit × n × dimensions`, which is heavy with 10,000 images and a limit of 5000 |
 
-### 配分
+### Allocation
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. √サイズ に比例(採用) | 大きな塊を抑え、小さな塊も必ず出る |
-| B. サイズに比例 | 件数の比のままで、偏りが残る |
-| C. 均等 | 塊の大小の手がかりが消える |
+| A. Proportional to √size (adopted) | Holds back large clusters, and small clusters always appear |
+| B. Proportional to size | Keeps the ratio of counts, so the bias remains |
+| C. Equal | The clue to the relative size of clusters disappears |
 
-### 代表数の見せ方
+### Showing the number represented
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. ノードを対数で少し大きくする(採用) | 説明の文を足さずに塊の大きさが分かる。上限を付けて周りを隠さない |
-| B. 数字のバッジ | 正確だが、数千のノードに数字を重ねると読めない |
-| C. 見せない | 間引いたことが分からず、薄い塊と濃い塊の区別が付かない |
+| A. Make nodes slightly larger on a logarithmic scale (adopted) | Shows the size of a cluster without adding explanatory text. With a cap, it does not hide what is around it |
+| B. A number badge | Exact, but numbers over thousands of nodes cannot be read |
+| C. Do not show it | Users cannot tell that images were left out, or tell sparse clusters from dense ones |
 
 ## Trade-off Analysis
 
-全体から均等に選ぶと、俯瞰はしやすくなる代わりに、直近の作業の画像がすべては並ばない。直近だけを見たいときのために新しい順を残し、切り替えられるようにした。
+Choosing evenly across all makes an overview easier, but not every image from recent work is laid out. Newest first is kept, and users can switch to it, for when they want to see only recent images.
 
-k-means の境目では、似た画像が別のクラスタに分かれ、片方の代表に数えられないことがある。代表数は目安で、厳密な「似た画像の数」ではない。眺める用途では許容できる。
+At the boundaries of k-means, similar images can be split into different clusters and not be counted toward the image on the other side. The number represented is a guide, not an exact "number of similar images". For browsing, this is acceptable.
 
-キャッシュの鍵に候補の要約を入れたので、生成のたびに作り直しになる。目安の規模なら1秒前後で、作り直すのはマップを開いた(取り直した)ときだけ。
+The cache key includes a digest of the candidates, so every generation causes a new computation. At the assumed scale this takes around 1 second, and it happens only when the map is opened (or fetched again).
 
-既定を全体から均等にしたので、ADR-0047 までの「ノードは新しい順に上限まで」という前提は、新しい順を選んだときだけのものになる。ノードの並び自体は新しい順のままなので、画面の突き合わせ(ID)と配置の計算は変わらない。
+With evenly across all as the default, the assumption up to ADR-0047 that "nodes are the newest up to the limit" now holds only when newest first is selected. The order of the nodes itself is still newest first, so matching in the UI (by ID) and the layout computation do not change.
 
 ## Consequences
 
-- `GET /api/embeddings/graph` と `GET /api/embeddings/graph/scores` に `sampling` が、ノードに `represents` が、応答に `sampling` が増える。
-- 上限を超える候補があるとき、既定でマップに出る画像が変わる(新しい順から、全体から均等にへ)。
-- 候補が多いとき、初回の表示に1秒前後(偏った場合は十数秒)の計算が加わる。
-- `history_sort` の k-means を、マップの抽出からも使う(`spherical_kmeans` として公開)。
+- `GET /api/embeddings/graph` and `GET /api/embeddings/graph/scores` gain `sampling`, nodes gain `represents`, and the response gains `sampling`.
+- When there are more candidates than the limit, the images that appear on the map by default change (from newest first to evenly across all).
+- With many candidates, the first display takes around 1 second more to compute (well over ten seconds in skewed cases).
+- The k-means in `history_sort` is also used for sampling the map (exposed as `spherical_kmeans`).
 
 ## Action Items
 
-1. [x] バックエンド: 抽出の純粋関数(配分、クラスタの中の選択、代表数)、キャッシュ、`sampling` と `represents`、テスト。
-2. [x] フロント: 「抽出」のセレクト、URL とブラウザに覚える値、代表数によるノードの大きさと当たり判定、切り詰めの文言(ja / en)。
-3. [x] `npm run gen:api`。
-4. [x] `docs/embeddings.md` のマップの説明。
-5. [ ] 大きなデータ(数千〜1万枚)での手触りの確認。
+1. [x] Backend: pure functions for sampling (allocation, choosing within clusters, number represented), the cache, `sampling` and `represents`, tests.
+2. [x] Frontend: the "Sampling" select, values kept in the URL and the browser, node size and hit testing by the number represented, and the cut-off strings (ja / en).
+3. [x] `npm run gen:api`.
+4. [x] The description of the map in `docs/embeddings.md`.
+5. [ ] Check the feel with large data (thousands to 10,000 images).
