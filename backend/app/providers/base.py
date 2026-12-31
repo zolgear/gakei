@@ -295,6 +295,20 @@ class ProviderError(Exception):
         super().__init__(message)
 
 
+class ProviderRateLimitedError(ProviderError):
+    """一時的なレート制限(429)。runner が待って送り直す(ADR-0065 4章)。
+
+    `retry_after` は相手が示した待ち時間(秒)。示していなければ None。残高や予算の不足のように、
+    待っても直らないものには使わない。
+    """
+
+    def __init__(
+        self, message: str, request_id: str | None = None, *, retry_after: float | None = None
+    ) -> None:
+        super().__init__("rateLimited", message, request_id)
+        self.retry_after = retry_after
+
+
 class ProviderUnavailableError(Exception):
     """プロバイダーが今使えない(接続できない等)。API 層で 409 にする。"""
 
@@ -309,6 +323,9 @@ class ImageProvider(Protocol):
     requires_api_key: bool
     # 参考価格(app/domain/pricing.py)を表示してよいか。
     supports_pricing: bool
+    # 上限の設定(app/domain/run_limits.py)の範囲で、Run を並べて実行してよいか(ADR-0065)。
+    # 無ければ False とみなし、1件ずつ実行する(手元の GPU を取り合う ComfyUI・SD WebUI)。
+    supports_parallel_runs: bool
 
     def capabilities(self) -> ProviderCapabilities: ...
 

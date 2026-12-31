@@ -220,6 +220,7 @@
     "errorCodes": {
       "contentFilter": "コンテンツフィルターにより拒否されました",
       "rateLimited": "レート制限により失敗しました(しばらくしてから再実行してください)",
+      "quotaExceeded": "残高または予算の上限に達しています。支払いの設定か、接続先の予算を確認してください",
       "interrupted": "サーバーの再起動により中断されました",
       "missingApiKey": "APIキーが設定されていません",
       "authError": "認証に失敗しました",
@@ -368,6 +369,20 @@
         "loading": "読み込み中…",
         "loadFailed": "モデルの設定を読み込めませんでした",
         "retry": "再読み込み"
+      },
+      "limits": {
+        "heading": "並列実行",
+        "maxConcurrentLabel": "同時に実行する数",
+        "perMinuteLabel": "1分あたりの上限",
+        "perMinuteHelp": "接続先の上限に合わせてください。値を入れたモデルは単独で、ほかのモデルは合計で数えます。",
+        "openAiLimitsLink": "OpenAI の上限を確認",
+        "requests": "リクエスト数",
+        "images": "画像数",
+        "common": "共通",
+        "unlimited": "制限なし",
+        "useCommon": "共通",
+        "invalidMaxConcurrent": "1〜{max} の整数を入れてください",
+        "invalidPerMinute": "1〜{max} の整数を入れるか、空欄にしてください"
       },
       "svgAuthorModel": {
         "label": "SVG を書くモデル",

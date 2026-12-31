@@ -1802,6 +1802,47 @@ class OpenAIModelsSettingsUpdateRequest(BaseModel):
     filter_by_connection: bool | None = None
 
 
+# -- OpenAI の同時実行数と1分あたりの上限(ADR-0065) ----------------------------
+
+
+class OpenAIModelRunLimits(BaseModel):
+    """モデルごとの1分あたりの上限。null は共通の値を使う。"""
+
+    model: str
+    label: str
+    requests_per_minute: int | None = None
+    images_per_minute: int | None = None
+
+
+class OpenAIRunLimitsResponse(BaseModel):
+    max_concurrent: int
+    # null は制限なし。
+    requests_per_minute: int | None = None
+    images_per_minute: int | None = None
+    # GAKEI の知るすべてのモデル(定義の順)。
+    models: list[OpenAIModelRunLimits]
+
+
+class OpenAIModelRunLimitsUpdate(BaseModel):
+    model: str
+    requests_per_minute: int | None = None
+    images_per_minute: int | None = None
+
+
+class OpenAIRunLimitsUpdateRequest(BaseModel):
+    """`PATCH /api/settings/openai-run-limits`。省略した項目は変えない(`model_fields_set` で
+    区別する)。
+
+    `max_concurrent` の null は既定に戻す。1分あたりの上限の null は制限なし。`models` は全体を
+    置き換える(載せなかったモデルは共通の値を使う)。範囲は `app/domain/run_limits.py` が確かめる。
+    """
+
+    max_concurrent: int | None = None
+    requests_per_minute: int | None = None
+    images_per_minute: int | None = None
+    models: list[OpenAIModelRunLimitsUpdate] | None = None
+
+
 # -- General settings (ADR-0009、ADR-0013 7章) -------------------------------
 # moderation(Generate 専用)と ComfyUI・SD WebUI のタイムアウトを画面から変える。優先順位は
 # 画面で保存した値(`app_setting`) > 環境変数 > 組み込みの既定値。

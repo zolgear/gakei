@@ -13,6 +13,8 @@
  * - 「保存で反映」: 使うモデル(ADR-0017 4章)。接続先で使えないモデルを選択肢から外す。接続先の
  *   モデル一覧に無いモデルを自動で外すかどうかと、管理者が手で外すモデル。
  *   `PATCH /api/settings/openai-models` に送り、モデルの選択肢(capabilities)を読み直す。
+ * - 「保存で反映」: 同時に実行する数と、1分あたりのリクエスト数・画像数(ADR-0065)。共通の値と、モデルごとの値
+ *   (空欄なら共通)。`PATCH /api/settings/openai-run-limits`。
  * - 「接続」: 接続先(`locality`。ADR-0051 3章。`ProviderLocalityCard`)。別の API なので、
  *   ページの保存には混ぜずダイアログでその場で送る。
  */
@@ -26,10 +28,12 @@ import {
   getOpenAiBaseUrlStatus,
   getOpenAiKeyStatus,
   getOpenAiModelsSettings,
+  getOpenAiRunLimits,
   setOpenAiBaseUrl,
   setOpenAiKey,
   updateGeneralSettings,
   updateOpenAiModelsSettings,
+  updateOpenAiRunLimits,
   type ModerationSetting,
   type OpenAIBaseUrlStatus,
   type OpenAIKeyStatus,
@@ -48,16 +52,30 @@ import {
   OPENAI_BASE_URL_STATUS_QUERY_KEY,
   OPENAI_KEY_STATUS_QUERY_KEY,
   OPENAI_MODELS_SETTINGS_QUERY_KEY,
+  OPENAI_RUN_LIMITS_QUERY_KEY,
 } from '../queryKeys'
+import {
+  MAX_CONCURRENT_MAX,
+  PER_MINUTE_MAX,
+  isValidMaxConcurrent,
+  isValidPerMinute,
+  isValidPerMinuteRow,
+  runLimitsDraft,
+  runLimitsPatch,
+  type PerMinuteDraft,
+  type RunLimitsDraft,
+} from '../runLimits'
 import { SettingsPageFrame } from '../SettingsPageFrame'
 import { ConnectionCard, QueryStatus, SettingsRow, SettingsSection, SettingsSwitch } from '../SettingsParts'
 import { useSettingsShell } from '../settingsShell'
+import type { DraftErrors } from '../settingsDraft'
 import { useSettingsDraft } from '../useSettingsDraft'
 import styles from '../settings.module.css'
+import limitStyles from './OpenAiSettingsPage.module.css'
 
 type ModerationValue = ModerationSetting['value']
 
-interface OpenAiDraft {
+interface OpenAiDraft extends RunLimitsDraft {
   /** null は「既定値に戻す」(保存すると画面の設定を消す)。 */
   moderation: ModerationValue | null
   /** SVG を書くモデル。空文字は未設定(組み込みの既定を使う)。 */
@@ -78,23 +96,36 @@ export function OpenAiSettingsPage() {
   const svgAuthorModel = generalQuery.data?.svg_author_model
   const modelsQuery = useQuery({ queryKey: OPENAI_MODELS_SETTINGS_QUERY_KEY, queryFn: getOpenAiModelsSettings })
   const models = modelsQuery.data
+  const limitsQuery = useQuery({ queryKey: OPENAI_RUN_LIMITS_QUERY_KEY, queryFn: getOpenAiRunLimits })
+  const limits = limitsQuery.data
+  const savedLimits = limits && runLimitsDraft(limits)
 
   const saved = useMemo<OpenAiDraft | undefined>(
     () =>
-      moderation && svgAuthorModel && models
+      moderation && svgAuthorModel && models && limits
         ? {
+            ...runLimitsDraft(limits),
             moderation: moderation.value,
             svgAuthorModel: svgAuthorModel.source === 'setting' ? svgAuthorModel.value : '',
             hiddenModels: models.models.filter((m) => m.hidden).map((m) => m.model),
             filterByConnection: models.filter_by_connection,
           }
         : undefined,
-    [moderation, svgAuthorModel, models],
+    [moderation, svgAuthorModel, models, limits],
   )
   const draft = useSettingsDraft<OpenAiDraft>({
     saved,
-    validate: (values) =>
-      models && values.hiddenModels.length >= models.models.length ? { hiddenModels: o.models.needOne } : {},
+    validate: (values) => {
+      const errors: DraftErrors<OpenAiDraft> = {}
+      if (models && values.hiddenModels.length >= models.models.length) errors.hiddenModels = o.models.needOne
+      if (!isValidMaxConcurrent(values.maxConcurrent)) {
+        errors.maxConcurrent = fmt(o.limits.invalidMaxConcurrent, { max: MAX_CONCURRENT_MAX })
+      }
+      const invalidPerMinute = fmt(o.limits.invalidPerMinute, { max: PER_MINUTE_MAX })
+      if (!isValidPerMinuteRow(values.common)) errors.common = invalidPerMinute
+      if (!values.models.every(isValidPerMinuteRow)) errors.models = invalidPerMinute
+      return errors
+    },
     save: async (patch) => {
       const body: Parameters<typeof updateGeneralSettings>[0] = {}
       if (patch.moderation !== undefined) body.moderation = patch.moderation
@@ -112,6 +143,8 @@ export function OpenAiSettingsPage() {
         // モデルの選択肢が変わる
         void queryClient.invalidateQueries({ queryKey: ['capabilities'] })
       }
+      const limitsBody = runLimitsPatch(patch)
+      if (limitsBody) queryClient.setQueryData(OPENAI_RUN_LIMITS_QUERY_KEY, await updateOpenAiRunLimits(limitsBody))
     },
   })
 
@@ -184,6 +217,91 @@ export function OpenAiSettingsPage() {
         )}
       </SettingsSection>
 
+      <SettingsSection heading={o.limits.heading}>
+        <QueryStatus
+          isLoading={limitsQuery.isLoading}
+          isError={limitsQuery.isError}
+          loadingText={g.loading}
+          errorText={g.loadFailed}
+          retryText={g.retry}
+          onRetry={() => void limitsQuery.refetch()}
+        />
+        {limits && draft.values && (
+          <>
+            <SettingsRow
+              label={o.limits.maxConcurrentLabel}
+              htmlFor="gakei-openai-max-concurrent"
+              changed={draft.isChanged('maxConcurrent')}
+            >
+              <input
+                id="gakei-openai-max-concurrent"
+                type="number"
+                className={`${styles.input} ${styles.numberInput}`}
+                min={1}
+                max={MAX_CONCURRENT_MAX}
+                step={1}
+                inputMode="numeric"
+                value={draft.values.maxConcurrent}
+                aria-invalid={draft.errors.maxConcurrent ? true : undefined}
+                disabled={draft.saving}
+                onChange={(e) => draft.set('maxConcurrent', e.target.value)}
+              />
+              {draft.errors.maxConcurrent && <p className={styles.errorText}>{draft.errors.maxConcurrent}</p>}
+            </SettingsRow>
+            <SettingsRow
+              label={o.limits.perMinuteLabel}
+              description={
+                <>
+                  {o.limits.perMinuteHelp}{' '}
+                  <a href="https://platform.openai.com/settings/organization/limits" target="_blank" rel="noreferrer">
+                    {o.limits.openAiLimitsLink}
+                  </a>
+                </>
+              }
+            >
+              <table className={limitStyles.table}>
+                <thead>
+                  <tr>
+                    <td />
+                    <th scope="col">{o.limits.requests}</th>
+                    <th scope="col">{o.limits.images}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <PerMinuteRow
+                    label={o.limits.common}
+                    placeholder={o.limits.unlimited}
+                    value={draft.values.common}
+                    saved={savedLimits?.common}
+                    disabled={draft.saving}
+                    onChange={(next) => draft.set('common', next)}
+                  />
+                  {draft.values.models.map((row, index) => (
+                    <PerMinuteRow
+                      key={row.model}
+                      label={limits.models[index]?.label ?? row.model}
+                      placeholder={o.limits.useCommon}
+                      value={row}
+                      saved={savedLimits?.models[index]}
+                      disabled={draft.saving}
+                      onChange={(next) =>
+                        draft.set(
+                          'models',
+                          draft.values!.models.map((m) => (m.model === row.model ? { ...next, model: m.model } : m)),
+                        )
+                      }
+                    />
+                  ))}
+                </tbody>
+              </table>
+              {(draft.errors.common ?? draft.errors.models) && (
+                <p className={styles.errorText}>{draft.errors.common ?? draft.errors.models}</p>
+              )}
+            </SettingsRow>
+          </>
+        )}
+      </SettingsSection>
+
       <SettingsSection heading={o.generationHeading}>
         <QueryStatus
           isLoading={generalQuery.isLoading}
@@ -246,6 +364,46 @@ export function OpenAiSettingsPage() {
         )}
       </SettingsSection>
     </SettingsPageFrame>
+  )
+}
+
+interface PerMinuteRowProps {
+  label: string
+  placeholder: string
+  value: PerMinuteDraft
+  /** 保存済みの値(変えた欄に印を付けるため)。 */
+  saved: PerMinuteDraft | undefined
+  disabled: boolean
+  onChange: (next: PerMinuteDraft) => void
+}
+
+/** 1分あたりの上限の表の1行(共通、またはモデル)。 */
+function PerMinuteRow({ label, placeholder, value, saved, disabled, onChange }: PerMinuteRowProps) {
+  const { t } = useI18n()
+  const l = t.settings.openai.limits
+  return (
+    <tr>
+      <th scope="row">{label}</th>
+      {(['requests', 'images'] as const).map((unit) => (
+        <td key={unit}>
+          <input
+            type="number"
+            className={styles.input}
+            data-changed={saved && saved[unit] !== value[unit] ? 'true' : undefined}
+            min={1}
+            max={PER_MINUTE_MAX}
+            step={1}
+            inputMode="numeric"
+            aria-label={`${label} ${l[unit]}`}
+            placeholder={placeholder}
+            value={value[unit]}
+            aria-invalid={isValidPerMinute(value[unit]) ? undefined : true}
+            disabled={disabled}
+            onChange={(e) => onChange({ requests: value.requests, images: value.images, [unit]: e.target.value })}
+          />
+        </td>
+      ))}
+    </tr>
   )
 }
 

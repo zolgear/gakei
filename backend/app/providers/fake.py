@@ -76,6 +76,7 @@ class FakeProvider:
     label = "Fake"
     requires_api_key = False
     supports_pricing = True
+    supports_parallel_runs = True
 
     def __init__(
         self, *, moderation: str = "low", session_factory: sessionmaker | None = None

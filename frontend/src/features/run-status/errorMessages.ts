@@ -9,6 +9,7 @@ import { msg } from '../../i18n'
 const KNOWN_CODES = [
   'contentFilter',
   'rateLimited',
+  'quotaExceeded',
   'interrupted',
   'missingApiKey',
   'authError',
@@ -38,7 +39,7 @@ function knownErrorCode(code: string | null | undefined): KnownErrorCode | null 
   return (KNOWN_CODES as readonly string[]).includes(key) ? (key as KnownErrorCode) : null
 }
 
-const NO_DETAIL_CODES = new Set<KnownErrorCode>(['contentFilter', 'rateLimited', 'interrupted'])
+const NO_DETAIL_CODES = new Set<KnownErrorCode>(['contentFilter', 'rateLimited', 'quotaExceeded', 'interrupted'])
 
 export function describeError(code: string | null | undefined, message: string | null | undefined): string {
   const t = msg().runStatus.errorCodes

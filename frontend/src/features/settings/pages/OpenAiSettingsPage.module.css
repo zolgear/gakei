@@ -1,0 +1,24 @@
+/* 1分あたりの上限の表(共通の行と、モデルごとの行) */
+.table {
+  width: 100%;
+  max-width: 440px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.table th {
+  padding: 0 12px 0 0;
+  color: var(--color-text);
+  font-weight: 400;
+  text-align: left;
+}
+
+.table thead th {
+  padding: 0 0 4px 8px;
+  color: var(--color-text-muted);
+}
+
+.table td {
+  width: 110px;
+  padding: 4px 0 4px 8px;
+}

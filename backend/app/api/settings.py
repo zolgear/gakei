@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 
 import openai
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -51,6 +52,7 @@ from app.domain import content_rating as content_rating_domain
 from app.domain import embeddings as embeddings_domain
 from app.domain import locality as locality_domain
 from app.domain import prompt_embeddings as prompt_embeddings_domain
+from app.domain import run_limits as run_limits_domain
 from app.domain.schemas import (
     AnnotationBackfillResponse,
     AnnotationConnectionCalls,
@@ -78,9 +80,12 @@ from app.domain.schemas import (
     OpenAIBaseUrlUpdateRequest,
     OpenAIKeyStatusResponse,
     OpenAIKeyUpdateRequest,
+    OpenAIModelRunLimits,
     OpenAIModelSetting,
     OpenAIModelsSettingsResponse,
     OpenAIModelsSettingsUpdateRequest,
+    OpenAIRunLimitsResponse,
+    OpenAIRunLimitsUpdateRequest,
     ProviderLocalitiesResponse,
     ProviderLocalitiesUpdateRequest,
     ProviderLocalitySetting,
@@ -377,6 +382,80 @@ def update_openai_models_settings(
     if body.filter_by_connection is not None:
         general_settings.save_openai_filter_by_connection(db, body.filter_by_connection)
     return _openai_models_response(db, registry)
+
+
+# -- OpenAI の同時実行数と1分あたりの上限(ADR-0065) ------------------------------
+
+
+def _run_limits_response(db: Session) -> OpenAIRunLimitsResponse:
+    limits = run_limits_domain.get_run_limits(db)
+    return OpenAIRunLimitsResponse(
+        max_concurrent=limits.max_concurrent,
+        requests_per_minute=limits.requests_per_minute,
+        images_per_minute=limits.images_per_minute,
+        models=[
+            OpenAIModelRunLimits(
+                model=model.model,
+                label=model.label,
+                requests_per_minute=limits.own_limit("requests", model.model),
+                images_per_minute=limits.own_limit("images", model.model),
+            )
+            for model in openai_spec.build_capabilities("openai").models
+        ],
+    )
+
+
+@router.get(
+    "/openai-run-limits",
+    response_model=OpenAIRunLimitsResponse,
+    operation_id="get_openai_run_limits",
+)
+def get_openai_run_limits(
+    db: Session = Depends(get_session),
+    _user: CurrentUser = Depends(require_admin),
+) -> OpenAIRunLimitsResponse:
+    return _run_limits_response(db)
+
+
+@router.patch(
+    "/openai-run-limits",
+    response_model=OpenAIRunLimitsResponse,
+    operation_id="update_openai_run_limits",
+)
+def update_openai_run_limits(
+    body: OpenAIRunLimitsUpdateRequest,
+    db: Session = Depends(get_session),
+    _user: CurrentUser = Depends(require_admin),
+) -> OpenAIRunLimitsResponse:
+    limits = run_limits_domain.get_run_limits(db)
+    fields_set = body.model_fields_set
+    if "max_concurrent" in fields_set:
+        limits = replace(
+            limits,
+            max_concurrent=run_limits_domain.DEFAULT_MAX_CONCURRENT
+            if body.max_concurrent is None
+            else body.max_concurrent,
+        )
+    if "requests_per_minute" in fields_set:
+        limits = replace(limits, requests_per_minute=body.requests_per_minute)
+    if "images_per_minute" in fields_set:
+        limits = replace(limits, images_per_minute=body.images_per_minute)
+    if body.models is not None:
+        limits = replace(
+            limits,
+            models={
+                item.model: run_limits_domain.ModelLimits(
+                    requests_per_minute=item.requests_per_minute,
+                    images_per_minute=item.images_per_minute,
+                )
+                for item in body.models
+            },
+        )
+    try:
+        run_limits_domain.save_run_limits(db, limits)
+    except run_limits_domain.RunLimitsValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _run_limits_response(db)
 
 
 # -- 接続先(`locality`。ADR-0051 3章) -------------------------------------------

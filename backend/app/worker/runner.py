@@ -2,8 +2,11 @@
 (ローカルMVPでは別プロセス worker の代わりに、api プロセス内で動かす。ADR-0008 参照)。
 
 ADR-0013: プロバイダーごとに実行レーン(asyncio タスク)を1本持つ。GPU で数分かかる
-ComfyUI の実行が、OpenAI の実行を待たせないようにするため。同じプロバイダーの中は、
-これまでどおり直列に実行する。
+ComfyUI の実行が、OpenAI の実行を待たせないようにするため。
+
+ADR-0065: `supports_parallel_runs` のプロバイダー(OpenAI)のレーンは、管理者が決めた上限の範囲で
+Run を並べて実行する。取り出しは利用者の間で公平にし、429 はレーンの側で待って送り直す。ほかの
+プロバイダーは、レーンの中を直列に実行する。
 
 状態遷移は queued → running → succeeded | failed | canceled。
 更新してよいのは run.status / started_at / finished_at /
@@ -16,20 +19,24 @@ from __future__ import annotations
 import asyncio
 import itertools
 import logging
+import random
 import shutil
 import uuid
-from datetime import UTC, datetime
+from collections import Counter
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.domain import asset_groups as asset_groups_domain
 from app.domain import assets as assets_domain
-from app.domain import content_withholding
+from app.domain import content_withholding, run_limits
 from app.domain.models import (
     Asset,
     AssetKind,
@@ -53,13 +60,17 @@ from app.mods.runtime import Denial
 from app.providers.base import (
     ImageProvider,
     InputImage,
+    ProgressCallback,
     ProgressEvent,
     ProviderError,
+    ProviderRateLimitedError,
     RunRequest,
+    RunResult,
     StepProgressEvent,
 )
 from app.providers.registry import ProviderRegistry
 from app.worker.progress import ProgressBus
+from app.worker.rate_gate import WINDOW_SECONDS, RateGate
 
 if TYPE_CHECKING:
     from app.mods.runtime import ModRuntime
@@ -75,6 +86,17 @@ _POLL_INTERVAL_SECONDS = 1.0
 # 失敗したときの、やり直しまでの間隔(秒)。使い切ったら最後の値で繰り返す。
 _RECORD_RETRY_DELAYS_SECONDS: tuple[float, ...] = (1.0, 2.0, 5.0, 10.0, 30.0)
 _TRANSIENT_DB_ERRORS = (DBAPIError, PoolTimeoutError)
+
+# 429 の後に送り直すまでの間隔(秒。`Retry-After` が無いとき)。倍にしながら上限まで広げる。
+_RATE_LIMIT_FIRST_DELAY_SECONDS = 5.0
+_RATE_LIMIT_MAX_DELAY_SECONDS = 60.0
+# 最初の 429 からこの時間を過ぎても受け付けられなければ、Run を失敗にする。
+_RATE_LIMIT_GIVE_UP_SECONDS = 600.0
+_RESEND_POLL_SECONDS = 0.5
+
+# 出力の取り込み(4K の画像の展開と派生の作成)を同時に行う数。並べて実行した Run がまとめて
+# 終わっても、メモリを使いすぎないようにする。
+_MAX_CONCURRENT_INGESTS = 2
 
 
 def _utcnow() -> datetime:
@@ -144,17 +166,104 @@ def _pick_and_start_run(session_factory: sessionmaker, provider_name: str) -> Ru
         if candidate is None:
             return None
 
-        result = session.execute(
-            update(Run)
-            .where(Run.id == candidate.id, Run.status == RunStatus.QUEUED)
-            .values(status=RunStatus.RUNNING, started_at=_utcnow())
-        )
-        session.commit()
-        if result.rowcount == 0:
-            return None
+        return _start_run(session, candidate.id)
 
-        session.refresh(candidate)
-        return candidate
+
+def _start_run(session: Session, run_id: uuid.UUID) -> Run | None:
+    """`queued` の Run を `running` にする。他の処理が先に状態を変えていれば None。"""
+    result = session.execute(
+        update(Run)
+        .where(Run.id == run_id, Run.status == RunStatus.QUEUED)
+        .values(status=RunStatus.RUNNING, started_at=_utcnow())
+    )
+    session.commit()
+    if result.rowcount == 0:
+        return None
+    return session.get(Run, run_id, populate_existing=True)
+
+
+def _pick_and_start_parallel_run(
+    session_factory: sessionmaker,
+    provider_name: str,
+    gate: RateGate,
+    running_by_user: Mapping[uuid.UUID | None, int],
+    last_started: Mapping[uuid.UUID | None, int],
+) -> Run | None:
+    """上限に空きがあれば、次の Run を1件 `running` にする(ADR-0065 3章)。
+
+    実行中の数が少ない利用者、同じなら最後に始めてから長い利用者の順に選び、同じ利用者の中では
+    古い順。枠が足りないモデルの Run は飛ばして、別の枠の Run を先に始めてよい。ただし、枠が
+    足りなくて待たせた Run があれば、その枠は後ろの Run に使わせない(枚数の多い Run が、少ない
+    Run に追い越され続けないように)。
+    """
+    with session_factory() as session:
+        limits = run_limits.get_run_limits(session)
+        if sum(running_by_user.values()) >= limits.max_concurrent:
+            return None
+        # 同じ利用者・同じモデルの中は古い順なので、それぞれの先頭だけを見る。
+        position = (
+            func.row_number()
+            .over(
+                partition_by=(Run.created_by_user_id, Run.model),
+                order_by=(Run.queued_at.asc(), Run.id.asc()),
+            )
+            .label("position")
+        )
+        heads = (
+            select(Run.id, position)
+            .where(Run.status == RunStatus.QUEUED, Run.provider == provider_name)
+            .subquery()
+        )
+        rows = session.execute(
+            select(Run.id, Run.created_by_user_id, Run.model, Run.params)
+            .join(heads, heads.c.id == Run.id)
+            .where(heads.c.position == 1)
+            .order_by(Run.queued_at.asc(), Run.id.asc())
+        ).all()
+        rows = sorted(
+            rows,
+            key=lambda row: (
+                running_by_user.get(row.created_by_user_id, 0),
+                last_started.get(row.created_by_user_id, 0),
+            ),
+        )
+        reserved = gate.reserved_pools(limits)
+        for row in rows:
+            if not gate.can_start(row.model) or not reserved.isdisjoint(limits.pools(row.model)):
+                continue
+            images = run_limits.image_count(row.params)
+            full = gate.full_pools(limits, row.model, images)
+            if full:
+                reserved.update(full)
+                continue
+            run = _start_run(session, row.id)
+            if run is not None:
+                gate.record((run.id, 0), run.model, images)
+                return run
+        return None
+
+
+def _recently_started(
+    session_factory: sessionmaker, provider_name: str
+) -> list[tuple[uuid.UUID, str, int, float]]:
+    """直近 60 秒に始めた Run の (id, モデル, 枚数, 何秒前か)。再起動の前に送った分も数えるため。"""
+    now = _utcnow()
+    with session_factory() as session:
+        rows = session.execute(
+            select(Run.id, Run.model, Run.params, Run.started_at).where(
+                Run.provider == provider_name,
+                Run.started_at > now - timedelta(seconds=WINDOW_SECONDS),
+            )
+        ).all()
+    return [
+        (
+            row.id,
+            row.model,
+            run_limits.image_count(row.params),
+            max(0.0, (now - row.started_at).total_seconds()),
+        )
+        for row in rows
+    ]
 
 
 def _load_inputs(
@@ -407,6 +516,25 @@ def _finish_run_failed(
         mods.notify()
 
 
+def _runs_in_parallel(provider: ImageProvider | None) -> bool:
+    return bool(getattr(provider, "supports_parallel_runs", False))
+
+
+@dataclass
+class _Lane:
+    """1つのレーンで実行中の Run と、利用者ごとの公平のための記録。"""
+
+    running: dict[asyncio.Task, uuid.UUID | None] = field(default_factory=dict)
+    # 利用者ごとの、最後に Run を始めた順番(大きいほど新しい)。
+    last_started: dict[uuid.UUID | None, int] = field(default_factory=dict)
+    started_count: int = 0
+
+    def add(self, task: asyncio.Task, user_id: uuid.UUID | None) -> None:
+        self.started_count += 1
+        self.last_started[user_id] = self.started_count
+        self.running[task] = user_id
+
+
 class Runner:
     """lifespan で起動する asyncio タスク群。プロバイダーごとに1レーン持つ(ADR-0013)。"""
 
@@ -436,6 +564,9 @@ class Runner:
             name: asyncio.Event() for name in registry.providers
         }
         self._stop_event = asyncio.Event()
+        # 並べて実行するプロバイダーの、1分あたりの上限の記録(ADR-0065)。
+        self._gates: dict[str, RateGate] = {}
+        self._ingest_slots = asyncio.Semaphore(_MAX_CONCURRENT_INGESTS)
         self._tasks: list[asyncio.Task] = []
         self._event_loop: asyncio.AbstractEventLoop | None = None
 
@@ -478,6 +609,12 @@ class Runner:
         )
         if self.mods is not None:
             self.mods.notify()
+        for name, provider in self.registry.providers.items():
+            if not _runs_in_parallel(provider):
+                continue
+            recent = await asyncio.to_thread(_recently_started, self.session_factory, name)
+            for run_id, model, images, age in recent:
+                self._gate(name).record((run_id, 0), model, images, age=age)
         self._tasks = [
             asyncio.create_task(self._loop(name), name=f"gakei-runner-{name}")
             for name in self.registry.providers
@@ -507,13 +644,20 @@ class Runner:
         for task in self._tasks:
             await task
 
+    def _gate(self, provider_name: str) -> RateGate:
+        return self._gates.setdefault(provider_name, RateGate())
+
     async def _loop(self, provider_name: str) -> None:
         wake_event = self._wake_events[provider_name]
+        lane = _Lane()
+
+        def finished(task: asyncio.Task) -> None:
+            lane.running.pop(task, None)
+            wake_event.set()
+
         while not self._stop_event.is_set():
             try:
-                picked = await asyncio.to_thread(
-                    _pick_and_start_run, self.session_factory, provider_name
-                )
+                picked = await self._pick_next(provider_name, lane)
             except Exception:
                 logger.exception(
                     "次に実行する run の取得に失敗しました(provider=%s)", provider_name
@@ -532,9 +676,35 @@ class Runner:
                 wake_event.clear()
                 continue
 
-            # 差し替え(テストでのスタブ差し込み含む)を実行のたびに反映できるよう、
-            # レジストリを都度引く(レーン開始時点の参照をキャッシュしない)。
-            provider = self.registry.get(provider_name)
+            task = asyncio.create_task(
+                self._run_picked(picked, provider_name), name=f"gakei-run-{picked.id}"
+            )
+            lane.add(task, picked.created_by_user_id)
+            task.add_done_callback(finished)
+
+        # 停止の合図の後は新しく始めず、実行中のものが終わるのを待つ。
+        if lane.running:
+            await asyncio.gather(*lane.running, return_exceptions=True)
+
+    async def _pick_next(self, provider_name: str, lane: _Lane) -> Run | None:
+        if _runs_in_parallel(self.registry.get(provider_name)):
+            return await asyncio.to_thread(
+                _pick_and_start_parallel_run,
+                self.session_factory,
+                provider_name,
+                self._gate(provider_name),
+                Counter(lane.running.values()),
+                dict(lane.last_started),
+            )
+        if lane.running:
+            return None
+        return await asyncio.to_thread(_pick_and_start_run, self.session_factory, provider_name)
+
+    async def _run_picked(self, picked: Run, provider_name: str) -> None:
+        # 差し替え(テストでのスタブ差し込み含む)を実行のたびに反映できるよう、
+        # レジストリを都度引く(レーン開始時点の参照をキャッシュしない)。
+        provider = self.registry.get(provider_name)
+        try:
             if provider is None:
                 await self._mark_failed(
                     picked.id,
@@ -542,14 +712,75 @@ class Runner:
                     t("worker.providerNotRegistered", provider=provider_name),
                     None,
                 )
-                continue
+                return
+            await self._execute_run(picked, provider)
+        except Exception:
+            # _execute_run 内の失敗は原則 failed として記録されるが、
+            # それでも漏れた例外を、レーンの外へ出さずに記録する最後の砦。
+            logger.exception("run %s の処理で想定外の例外が発生しました", picked.id)
 
+    async def _send(
+        self,
+        run: Run,
+        provider: ImageProvider,
+        request: RunRequest,
+        on_progress: ProgressCallback,
+    ) -> RunResult:
+        """プロバイダーを呼ぶ。429 なら、そのモデルを止めて待ち、送り直す(ADR-0065 4章)。"""
+        if not _runs_in_parallel(provider):
+            return await provider.execute(request, on_progress)
+        gate = self._gate(run.provider)
+        images = run_limits.image_count(run.params)
+        # 送る前のチェックなどで時間がかかることがあるので、取り出した時刻を送る時刻に改める。
+        gate.record((run.id, 0), run.model, images)
+        give_up_at: float | None = None
+        for attempt in itertools.count():
             try:
-                await self._execute_run(picked, provider)
-            except Exception:
-                # _execute_run 内の失敗は原則 failed として記録されるが、
-                # それでも漏れた例外でループ自体が死なないようにする最後の砦。
-                logger.exception("run %s の処理で想定外の例外が発生しました", picked.id)
+                return await provider.execute(request, on_progress)
+            except ProviderRateLimitedError as e:
+                if give_up_at is None:
+                    give_up_at = gate.now() + _RATE_LIMIT_GIVE_UP_SECONDS
+                delay = e.retry_after
+                if delay is None:
+                    delay = min(
+                        _RATE_LIMIT_FIRST_DELAY_SECONDS * 2 ** min(attempt, 10),
+                        _RATE_LIMIT_MAX_DELAY_SECONDS,
+                    ) * random.uniform(1.0, 1.25)
+                if gate.now() + delay > give_up_at:
+                    raise
+                logger.info(
+                    "run %s が 429 を受けました。%s を %.1f 秒止めて送り直します(%d 回目)",
+                    run.id,
+                    run.model,
+                    delay,
+                    attempt + 1,
+                )
+                gate.pause(run.model, delay)
+                if not await self._wait_to_resend(
+                    gate, (run.id, attempt + 1), run.model, images, give_up_at
+                ):
+                    raise
+        raise AssertionError("到達しない")
+
+    async def _wait_to_resend(
+        self, gate: RateGate, key: tuple[uuid.UUID, int], model: str, images: int, give_up_at: float
+    ) -> bool:
+        """送り直せるまで待つ。時間切れか停止の合図なら False。"""
+
+        def load_limits() -> run_limits.RunLimits:
+            with self.session_factory() as session:
+                return run_limits.get_run_limits(session)
+
+        with gate.waiting(model):
+            while True:
+                if await self._stopped_within(_RESEND_POLL_SECONDS):
+                    return False
+                if not gate.is_paused(model) and gate.try_resend(
+                    await asyncio.to_thread(load_limits), key, model, images
+                ):
+                    return True
+                if gate.now() >= give_up_at:
+                    return False
 
     async def _execute_run(self, run: Run, provider: ImageProvider) -> None:
         await self.progress_bus.publish(run.id, {"type": "status", "status": "running"})
@@ -582,6 +813,7 @@ class Runner:
                 },
             )
 
+        sent = False
         try:
             # ADR-0051 4章: `deny` の判定を受けた・画像を残さなかった入力があれば、送る前の
             # チェック(`ai.before_send`)を呼ぶ前に断る(Run を作った後に判定が届いた場合)。
@@ -610,18 +842,20 @@ class Runner:
                 params=run.params or {},
                 inputs=inputs,
             )
-            result = await provider.execute(request, on_progress)
-            output_ids = await asyncio.to_thread(
-                _finish_run_succeeded,
-                self.session_factory,
-                self.store,
-                run.id,
-                result,
-                self.annotator,
-                self.embedder,
-                self.focal_worker,
-                self.mods,
-            )
+            sent = True
+            result = await self._send(run, provider, request, on_progress)
+            async with self._ingest_slots:
+                output_ids = await asyncio.to_thread(
+                    _finish_run_succeeded,
+                    self.session_factory,
+                    self.store,
+                    run.id,
+                    result,
+                    self.annotator,
+                    self.embedder,
+                    self.focal_worker,
+                    self.mods,
+                )
         except ProviderError as e:
             await self._mark_failed(run.id, e.code, e.message, e.request_id)
         except assets_domain.IngestError as e:
@@ -642,6 +876,9 @@ class Runner:
                 },
             )
         finally:
+            if not sent and _runs_in_parallel(provider):
+                # 送らずに終わった分は、1分あたりの上限に数えない。
+                self._gate(run.provider).forget((run.id, 0))
             await asyncio.to_thread(_cleanup_partial_dir, partial_dir)
 
     async def _stopped_within(self, seconds: float) -> bool:

@@ -316,6 +316,7 @@
 
 /* 変えた欄は縁をアクセント色にする(ADR-0031 3章) */
 .row[data-changed='true'] .rowControl .input,
+.input[data-changed='true'],
 .row[data-changed='true'] .rowControl .select {
   border-color: var(--color-accent);
   box-shadow: 0 0 0 1px var(--color-accent);
@@ -347,6 +348,7 @@
 }
 
 .input[aria-invalid='true'],
+.input[data-changed='true'][aria-invalid='true'],
 .row[data-changed='true'] .rowControl .input[aria-invalid='true'] {
   border-color: var(--color-danger);
   box-shadow: none;

@@ -1890,6 +1890,24 @@ export interface paths {
         patch: operations["update_openai_models_settings"];
         trace?: never;
     };
+    "/api/settings/openai-run-limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Openai Run Limits */
+        get: operations["get_openai_run_limits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Openai Run Limits */
+        patch: operations["update_openai_run_limits"];
+        trace?: never;
+    };
     "/api/settings/provider-localities": {
         parameters: {
             query?: never;
@@ -7758,6 +7776,29 @@ export interface components {
             /** Api Key */
             api_key: string;
         };
+        /**
+         * OpenAIModelRunLimits
+         * @description モデルごとの1分あたりの上限。null は共通の値を使う。
+         */
+        OpenAIModelRunLimits: {
+            /** Model */
+            model: string;
+            /** Label */
+            label: string;
+            /** Requests Per Minute */
+            requests_per_minute?: number | null;
+            /** Images Per Minute */
+            images_per_minute?: number | null;
+        };
+        /** OpenAIModelRunLimitsUpdate */
+        OpenAIModelRunLimitsUpdate: {
+            /** Model */
+            model: string;
+            /** Requests Per Minute */
+            requests_per_minute?: number | null;
+            /** Images Per Minute */
+            images_per_minute?: number | null;
+        };
         /** OpenAIModelSetting */
         OpenAIModelSetting: {
             /** Model */
@@ -7785,6 +7826,35 @@ export interface components {
             hidden_models?: string[] | null;
             /** Filter By Connection */
             filter_by_connection?: boolean | null;
+        };
+        /** OpenAIRunLimitsResponse */
+        OpenAIRunLimitsResponse: {
+            /** Max Concurrent */
+            max_concurrent: number;
+            /** Requests Per Minute */
+            requests_per_minute?: number | null;
+            /** Images Per Minute */
+            images_per_minute?: number | null;
+            /** Models */
+            models: components["schemas"]["OpenAIModelRunLimits"][];
+        };
+        /**
+         * OpenAIRunLimitsUpdateRequest
+         * @description `PATCH /api/settings/openai-run-limits`。省略した項目は変えない(`model_fields_set` で
+         *     区別する)。
+         *
+         *     `max_concurrent` の null は既定に戻す。1分あたりの上限の null は制限なし。`models` は全体を
+         *     置き換える(載せなかったモデルは共通の値を使う)。範囲は `app/domain/run_limits.py` が確かめる。
+         */
+        OpenAIRunLimitsUpdateRequest: {
+            /** Max Concurrent */
+            max_concurrent?: number | null;
+            /** Requests Per Minute */
+            requests_per_minute?: number | null;
+            /** Images Per Minute */
+            images_per_minute?: number | null;
+            /** Models */
+            models?: components["schemas"]["OpenAIModelRunLimitsUpdate"][] | null;
         };
         /**
          * OperationCapabilities
@@ -14877,6 +14947,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpenAIModelsSettingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_openai_run_limits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gakei_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenAIRunLimitsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_openai_run_limits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gakei_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenAIRunLimitsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenAIRunLimitsResponse"];
                 };
             };
             /** @description Validation Error */
