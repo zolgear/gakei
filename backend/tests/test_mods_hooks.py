@@ -125,7 +125,7 @@ def test_image_run_allowed_runs_and_reports_finished(client: TestClient) -> None
     run_id = _create_run(client)
     detail = wait_for_run_terminal(client, run_id)
     assert detail["status"] == "succeeded"
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         names = [e["event"] for e in hook.events]
         if "run.finished" in names and "asset.ingested" in names:
@@ -151,7 +151,7 @@ def test_upload_and_cancel_are_queued(client_no_runner: TestClient) -> None:
     _upload(client, "sketch")
     run_id = _create_run(client)
     assert client.post(f"/api/runs/{run_id}/cancel").status_code == 200
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline and len(hook.events) < 2:
         time.sleep(0.05)
     by_name = {e["event"]: e["subject"] for e in hook.events}
@@ -163,7 +163,7 @@ def test_upload_and_cancel_are_queued(client_no_runner: TestClient) -> None:
     )
     # フックが呼ばれた後に配達の行が done になるので、少し待つ(遅い環境で delivering が残る)
     statuses: set[str] = set()
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         with client.app.state.session_factory() as db:
             statuses = {r.status for r in db.execute(select(ModDelivery)).scalars()}
@@ -178,7 +178,7 @@ def test_source_filter(client: TestClient) -> None:
     _install(client, hook, events=["asset.ingested"], filters={"sources": ["mask"]})
     _upload(client, "upload")
     _upload(client, "mask")
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline and not hook.events:
         time.sleep(0.05)
     time.sleep(0.3)
@@ -197,7 +197,7 @@ def test_annotation_denied_marks_annotation_failed(client: TestClient) -> None:
     )
     assert response.status_code == 200, response.text
     asset = _upload(client)
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 30
     body: dict = {}
     while time.monotonic() < deadline:
         body = client.get(f"/api/assets/{asset['id']}").json()

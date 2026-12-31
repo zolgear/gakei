@@ -151,7 +151,7 @@ def _wait_prompt(
     statuses: tuple[str, ...] = ("succeeded", "failed"),
     sha: str | None = None,
 ) -> RunPromptEmbedding:
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         rows = [r for r in _prompt_rows(client, run_id) if r.model_key == EG2_KEY]
         if rows and rows[0].status in statuses and (sha is None or rows[0].text_sha256 == sha):

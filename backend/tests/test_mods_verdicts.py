@@ -174,7 +174,7 @@ def _deny(client: TestClient, asset_id: str, mod_id: str = "manual") -> None:
     content_withholding.purge(client.app.state.store, targets)
 
 
-def _wait(predicate, timeout: float = 10.0) -> None:  # noqa: ANN001
+def _wait(predicate, timeout: float = 30.0) -> None:  # noqa: ANN001
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():

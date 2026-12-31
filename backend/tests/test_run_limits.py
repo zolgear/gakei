@@ -336,7 +336,7 @@ def _submit(client: TestClient, repeat: int = 1) -> list[str]:
 
 
 def _wait_until(condition: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 30
     while not condition():
         assert time.monotonic() < deadline, "The condition was not met in time"
         time.sleep(0.01)

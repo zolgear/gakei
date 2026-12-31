@@ -119,7 +119,7 @@ def _wait_embedded(w: World, *asset_ids: str) -> None:
     """有効なモデルで埋め込みが終わるまで待つ(文章での検索・似た画像の結果を固定するため)。"""
     model_key = w.rest("C", "GET", "/api/capabilities").json()["embeddings"]["model_key"]
     pending = {uuid.UUID(a) for a in asset_ids}
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         with w.client.app.state.session_factory() as db:
             done = db.execute(

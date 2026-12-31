@@ -1,8 +1,12 @@
-"""`GET /api/capabilities` が外部のサーバー(SD WebUI・ComfyUI)を待たないこと。
+"""`GET /api/capabilities` does not wait for external servers (SD WebUI, ComfyUI).
 
-手元の値をすぐ返し、古いか無ければ裏で取り直す(同時に1つだけ)。Run の作成などが使う
-`capabilities()` / `availability()` は、これまでどおり古ければその場で問い合わせる。
-偽の接続先だけを使う(実の WebUI・ComfyUI には触れない)。
+It returns the value at hand and refreshes a missing or stale one in the background (one at a
+time). `capabilities()` / `availability()`, used when creating Runs, still ask on the spot when
+the value is stale. Only fake endpoints are used (never a real WebUI or ComfyUI).
+
+These tests do not measure elapsed time. CI runners sometimes stall for several seconds, so any
+limit in seconds fails now and then. Instead, the fake endpoint is held until the test opens it,
+and the tests check that the result came back while the endpoint was still being held.
 """
 
 from __future__ import annotations
@@ -16,21 +20,19 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
-from app.providers.background_cache import BackgroundRefreshCache
+from app.providers.background_cache import FIRST_CHECK_GRACE_SECONDS, BackgroundRefreshCache
 from app.providers.comfyui.provider import ComfyUIProvider
 from app.providers.sdwebui.provider import SdWebuiProvider
 from tests.sdwebui_fake import FakeSdWebui
 
 URL = "http://127.0.0.1:7860"
-# 「すぐ返る」の上限。最初の問い合わせを待つ猶予(0.2 秒)を含めても十分に短い。
-FAST_SECONDS = 0.5
-# HTTP を通すときの上限。DB への問い合わせも含み、遅い CI(PostgreSQL)では 1 秒を超えることがある。
-# 接続先は 10 秒止めているので、これより十分短ければ「待たずに返った」と言える。
-FAST_HTTP_SECONDS = 3.0
+# Only keeps a broken test from hanging forever. If the code under test waits for the held
+# endpoint, the hold ends here and the "still being held" checks fail.
+HOLD_LIMIT_SECONDS = 60.0
 
 
 class _Gate:
-    """開くまで要求を止めておく、偽の接続先の前段。止まっている要求の数を数える。"""
+    """Sits in front of a fake endpoint and holds requests until opened. Counts them."""
 
     def __init__(self, handler: Callable[[httpx.Request], httpx.Response]) -> None:
         self._handler = handler
@@ -45,7 +47,7 @@ class _Gate:
                 self.total += 1
                 self.waiting += 1
             try:
-                self.opened.wait(10)
+                self.opened.wait(HOLD_LIMIT_SECONDS)
             finally:
                 with self.lock:
                     self.waiting -= 1
@@ -65,14 +67,14 @@ def _provider(transport: httpx.MockTransport, session_factory: sessionmaker) -> 
 
 
 def _wait_idle(provider: SdWebuiProvider) -> None:
-    provider._availability_cache.wait_idle()
-    provider._catalog_cache.wait_idle()
+    provider._availability_cache.wait_idle(HOLD_LIMIT_SECONDS)
+    provider._catalog_cache.wait_idle(HOLD_LIMIT_SECONDS)
 
 
-def _timed[T](fn: Callable[[], T]) -> tuple[T, float]:
-    started = time.monotonic()
-    value = fn()
-    return value, time.monotonic() - started
+def _assert_still_checking(provider: SdWebuiProvider) -> None:
+    """Neither background request has finished, so whatever just returned did not wait for them."""
+    assert provider._availability_cache.refreshing
+    assert provider._catalog_cache.refreshing
 
 
 # -- BackgroundRefreshCache ------------------------------------------------------------
@@ -158,6 +160,25 @@ def test_cache_get_waits_when_stale() -> None:
     assert cache.get() == 2
 
 
+def test_cache_first_wait_gives_up_at_the_deadline() -> None:
+    release = threading.Event()
+    cache: BackgroundRefreshCache[int] = BackgroundRefreshCache(
+        lambda: int(release.wait(HOLD_LIMIT_SECONDS)), lambda _v: 10.0, name="test"
+    )
+    try:
+        assert cache.peek() == (False, None)
+        cache.wait_first(time.monotonic() + 0.01)
+        # Returned at the deadline, not when the request finished.
+        assert cache.refreshing
+        assert cache.peek() == (False, None)
+    finally:
+        release.set()
+    cache.wait_idle(HOLD_LIMIT_SECONDS)
+    assert cache.peek() == (True, 1)
+    # The wait that `status_snapshot` allows for the first check stays unnoticeable.
+    assert FIRST_CHECK_GRACE_SECONDS <= 0.5
+
+
 # -- SD WebUI -------------------------------------------------------------------------
 
 
@@ -167,25 +188,26 @@ def test_sdwebui_snapshot_does_not_wait_for_unreachable_server(
     gate = _Gate(_refuse)
     provider = _provider(gate.transport(), db_session_factory)
     try:
-        snapshot, elapsed = _timed(provider.status_snapshot)
-        assert elapsed < FAST_SECONDS
+        snapshot = provider.status_snapshot()
+        _assert_still_checking(provider)
         assert snapshot.checking is True
         assert snapshot.available is False
         assert snapshot.unavailable_reason
         assert snapshot.capabilities.models == []
 
-        # 取り直し中に何度呼んでも、問い合わせは増えない(一覧と到達性で1つずつ)
+        # Calls during the refresh start no more refreshes (one each for list and reachability)
+        threads = (provider._availability_cache._thread, provider._catalog_cache._thread)
         for _ in range(5):
-            _, elapsed = _timed(provider.status_snapshot)
-            assert elapsed < FAST_SECONDS
-        assert gate.total == 2
+            provider.status_snapshot()
+            _assert_still_checking(provider)
+        assert threads == (provider._availability_cache._thread, provider._catalog_cache._thread)
+        assert gate.total <= 2
     finally:
         gate.opened.set()
     _wait_idle(provider)
 
-    # 接続できないと分かった後は、確かめ中ではなく「使えない」
-    snapshot, elapsed = _timed(provider.status_snapshot)
-    assert elapsed < FAST_SECONDS
+    # Once known to be unreachable, it is "unavailable", not "checking"
+    snapshot = provider.status_snapshot()
     assert snapshot.checking is False
     assert snapshot.available is False
     assert snapshot.unavailable_reason
@@ -269,21 +291,21 @@ def test_comfyui_snapshot_does_not_wait(
 
     def slow_check(base_url: str, timeout: float = 1.0):  # noqa: ANN202
         calls.append(base_url)
-        release.wait(10)
+        release.wait(HOLD_LIMIT_SECONDS)
         return (False, "接続できません", None)
 
     monkeypatch.setattr("app.providers.comfyui.provider.check_available", slow_check)
     provider = ComfyUIProvider("http://127.0.0.1:8188", db_session_factory, 60.0)
     try:
         for _ in range(3):
-            snapshot, elapsed = _timed(provider.status_snapshot)
-            assert elapsed < FAST_SECONDS
+            snapshot = provider.status_snapshot()
+            assert provider._availability_cache.refreshing
             assert snapshot.checking is True
             assert snapshot.available is False
-        assert len(calls) == 1
     finally:
         release.set()
-    provider._availability_cache.wait_idle()
+    provider._availability_cache.wait_idle(HOLD_LIMIT_SECONDS)
+    assert len(calls) == 1
     snapshot = provider.status_snapshot()
     assert snapshot.checking is False
     assert snapshot.available is False
@@ -300,9 +322,9 @@ def test_capabilities_endpoint_does_not_wait_for_sdwebui(
     provider = _provider(gate.transport(), db_session_factory)
     client.app.state.registry.set_provider("sdwebui", provider)  # type: ignore[attr-defined]
     try:
-        response, elapsed = _timed(lambda: client.get("/api/capabilities"))
+        response = client.get("/api/capabilities")
+        _assert_still_checking(provider)
         assert response.status_code == 200
-        assert elapsed < FAST_HTTP_SECONDS
         entry = next(p for p in response.json()["providers"] if p["provider"] == "sdwebui")
         assert entry["checking"] is True
         assert entry["available"] is False
@@ -314,8 +336,7 @@ def test_capabilities_endpoint_does_not_wait_for_sdwebui(
         gate.opened.set()
     _wait_idle(provider)
 
-    response, elapsed = _timed(lambda: client.get("/api/capabilities"))
-    assert elapsed < FAST_HTTP_SECONDS
+    response = client.get("/api/capabilities")
     entry = next(p for p in response.json()["providers"] if p["provider"] == "sdwebui")
     assert entry["checking"] is False
     assert entry["available"] is False

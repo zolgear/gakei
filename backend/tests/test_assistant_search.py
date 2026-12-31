@@ -103,7 +103,7 @@ def _group(client: TestClient, name: str, asset_ids: list[str]) -> str:
 def _wait_embedded(client: TestClient, *asset_ids: str) -> None:
     model_key = client.get("/api/capabilities").json()["embeddings"]["model_key"]
     pending = {uuid.UUID(a) for a in asset_ids}
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         with client.app.state.session_factory() as db:
             done = db.execute(

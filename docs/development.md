@@ -22,6 +22,11 @@ cd frontend && npm test && npm run lint && npm run build
 
 After changing the API, run `npm run gen:api` in `frontend/` to regenerate the TypeScript types.
 
+CI runners sometimes stall for several seconds, so write tests whose result does not depend on speed:
+
+- **Do not assert that something finished within N seconds.** Check the state instead. For example, to show that a call does not wait for a server, hold the fake server's response and check that the call returned while it was still held (`backend/tests/test_capabilities_nonblocking.py`).
+- **When waiting for background work, poll for the exact thing you check next,** with a limit of 30 seconds. A worker may still have steps left after it records `succeeded`.
+
 ## Localization
 
 UI strings are not written in code; they live in one JSON file per language (`frontend/src/i18n/locales/` for the UI, `backend/app/locales/` for the server). See [localization.md](localization.md) for how to add strings, fix translations, and add a language.
