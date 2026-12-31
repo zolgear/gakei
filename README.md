@@ -4,7 +4,7 @@ English | [日本語](docs/ja/README.md)
 
 **A self-hosted studio for AI images that records how each one was made, and shows you.**
 
-![A 30-second tour: asking for an edit, comparing the result, following the lineage graph, reading the recorded prompt, and finding images again](docs/images/demo-en.webp)
+https://github.com/user-attachments/assets/6a5f1e38-c58f-46fe-8f6a-469292c20d9b
 
 ## It starts with a café
 
