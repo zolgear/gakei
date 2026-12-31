@@ -1,8 +1,8 @@
 # Features
 
-English | [日本語](features.ja.md)
+English | [日本語](ja/features.md)
 
-What GAKEI can do, by task. For the idea behind it, see the [README](../README.md). The linked guides are in Japanese.
+What GAKEI can do, by task. For the idea behind it, see the [README](../README.md).
 
 Features marked **off by default** are turned on in the admin settings.
 
@@ -67,7 +67,7 @@ Features marked **off by default** are turned on in the admin settings.
 | Feature | What it does | Guide |
 |---|---|---|
 | Sign-in (OIDC) | Google, Keycloak, and others. Each person sees only their own images. **Off by default** | [auth.md](auth.md) |
-| Licensed materials (beta) | Limits entrusted materials to permitted people and purposes, and records their use for reports to the rights holder. Needs sign-in. **Off by default** | [ip-materials.md](ip-materials.md) |
+| IP materials (beta) | Limits entrusted copyrighted materials to permitted people and purposes, and records their use for reports to the rights holder. Needs sign-in. **Off by default** | [ip-materials.md](ip-materials.md) |
 | PostgreSQL | Replaces SQLite for metadata | [postgresql.md](postgresql.md) |
 | Azure Blob Storage / S3 | Replaces the local directory for images | [object-storage.md](object-storage.md) |
 

@@ -1,10 +1,10 @@
 # GAKEI
 
-[English](README.md) | 日本語
+[English](../../README.md) | 日本語
 
 **AI で作った画像の「どう作ったか」を記録し、見えるようにする。自分の環境で動かす画像生成ツール。**
 
-![約30秒の紹介: 直しを頼み、結果を見比べ、系列グラフをたどり、記録されたプロンプトを読み、画像を探し出す](docs/images/demo-ja.webp)
+![約30秒の紹介: 直しを頼み、結果を見比べ、系列グラフをたどり、記録されたプロンプトを読み、画像を探し出す](../images/demo-ja.webp)
 
 ## はじまりは、一軒のカフェ
 
@@ -24,7 +24,7 @@ GAKEI では、「生成」を押すと記録も一緒に作られる。プロ�
 
 画像を編集すると、GAKEI は新しい画像を元の画像と結び付ける。カフェの試行錯誤は、上から下へ読める一枚の図になる。
 
-![系列グラフ: 昼のカフェから、秋と雨の夜の2つに枝分かれしている](docs/images/lineage-branch-ja.webp)
+![系列グラフ: 昼のカフェから、秋と雨の夜の2つに枝分かれしている](../images/lineage-branch-ja.webp)
 
 途中でやめた秋のカフェも、ここに残っている。開いて、何を頼んだかを確かめ、そこから続きを作れる。
 
@@ -40,7 +40,7 @@ GAKEI は自分の PC やサーバーで動く。画像は手元のフォルダ�
 
 次に猫のことを聞かれたら、その絵を開いて見せればいい。
 
-**[機能の一覧を見る →](docs/features.ja.md)**
+**[機能の一覧を見る →](features.md)**
 
 ## 必要なもの
 
@@ -62,9 +62,9 @@ cd gakei
 
 - **更新:** `git pull` してから、もう一度 `./run.sh`(`run.bat`)を実行する。画面のソースが変わっていれば自動でビルドし直す。
 - **起動オプション:** `--port 8001`、`--data-dir <絶対パス>`、`--no-browser`(ブラウザを開かない)、`--host`。
-- **データ:** 生成した画像、SQLite、画面で保存した API キー(`secrets.json`)は `data/` にできる。バックアップや削除はこのディレクトリごと行う。中の画像ファイルを直接消したり動かしたりしない(画像が表示できなくなる。削除は画面から。[docs/configuration.md](docs/configuration.md))。
+- **データ:** 生成した画像、SQLite、画面で保存した API キー(`secrets.json`)は `data/` にできる。バックアップや削除はこのディレクトリごと行う。中の画像ファイルを直接消したり動かしたりしない(画像が表示できなくなる。削除は画面から。[docs/ja/configuration.md](configuration.md))。
 
-環境変数での設定(API キー、接続先、保存先、タイムアウトなど)は [docs/configuration.md](docs/configuration.md) にまとめてある。通常は設定しなくてよい。
+環境変数での設定(API キー、接続先、保存先、タイムアウトなど)は [docs/ja/configuration.md](configuration.md) にまとめてある。通常は設定しなくてよい。
 
 ## Docker
 
@@ -112,7 +112,7 @@ docker compose up -d --build
 
 起動したら `http://127.0.0.1:8000` を開く。リポジトリ直下に `.env` があれば読み込む(`HOST`/`PORT`/`DATA_DIR` はコンテナ用の値で上書きする)。
 
-- **PostgreSQL を同梱している(ADR-0027)。** `.env` に `POSTGRES_PASSWORD` を指定しないと起動しない。SQLite のまま使いたい場合は、`compose.yaml` の中のコメントに従って PostgreSQL 関連の設定をコメントアウトする。使い方と移行手順は [docs/postgresql.md](docs/postgresql.md)。
+- **PostgreSQL を同梱している(ADR-0027)。** `.env` に `POSTGRES_PASSWORD` を指定しないと起動しない。SQLite のまま使いたい場合は、`compose.yaml` の中のコメントに従って PostgreSQL 関連の設定をコメントアウトする。使い方と移行手順は [docs/ja/postgresql.md](postgresql.md)。
 - **更新:** `git pull && docker compose up -d --build`
 
 ### 共通の注意事項
@@ -121,25 +121,25 @@ docker compose up -d --build
   ```bash
   docker run --rm -v gakei-data:/data -v "$PWD":/backup busybox tar czf /backup/gakei-data.tgz -C /data .
   ```
-- **公開範囲:** 既定は `127.0.0.1` のみ。`docker run` の場合は `-p` の指定を変え、リポジトリの `compose.yaml` の場合は `GAKEI_BIND=0.0.0.0`(と `GAKEI_PORT`)で LAN やインターネットに公開できるが、既定では認証がないので、公開する場合は管理者設定の「認証」で OIDC の認証を有効にする([docs/auth.md](docs/auth.md))か、認証付きのリバースプロキシを前段に置く。
+- **公開範囲:** 既定は `127.0.0.1` のみ。`docker run` の場合は `-p` の指定を変え、リポジトリの `compose.yaml` の場合は `GAKEI_BIND=0.0.0.0`(と `GAKEI_PORT`)で LAN やインターネットに公開できるが、既定では認証がないので、公開する場合は管理者設定の「認証」で OIDC の認証を有効にする([docs/ja/auth.md](auth.md))か、認証付きのリバースプロキシを前段に置く。
 - **ComfyUI:** 同じホストで動く ComfyUI には `http://host.docker.internal:8188` で接続する(設定 → ComfyUI)。Docker で `host.docker.internal` を使うには `docker run` に `--add-host=host.docker.internal:host-gateway` を足す(リポジトリの `compose.yaml` は設定済み)。
-- **画像を Azure Blob Storage / S3 互換ストレージに置ける(ADR-0028)。** `STORAGE_BACKEND` ほかの環境変数で切り替える。アバターや `secrets.json` のために、ボリューム(`DATA_DIR`)は引き続き要る。設定例と移行手順は [docs/object-storage.md](docs/object-storage.md)。
+- **画像を Azure Blob Storage / S3 互換ストレージに置ける(ADR-0028)。** `STORAGE_BACKEND` ほかの環境変数で切り替える。アバターや `secrets.json` のために、ボリューム(`DATA_DIR`)は引き続き要る。設定例と移行手順は [docs/ja/object-storage.md](object-storage.md)。
 - **レプリカは1つだけ。** ジョブの実行が api プロセス内で行われるため、DB が SQLite・PostgreSQL のどちらでも、同じ DB / ボリュームを複数のコンテナで共有しない。
 
-使っている版は設定画面の「GAKEI について」に出る。リリースの一覧は GitHub の [Releases](https://github.com/zolgear/gakei/releases)(手順は [docs/release.md](docs/release.md))。
+使っている版は設定画面の「GAKEI について」に出る。リリースの一覧は GitHub の [Releases](https://github.com/zolgear/gakei/releases)(手順は [docs/release.md](../release.md))。
 
 ## 注意事項
 
-- **既定では認証がない。** 既定では `127.0.0.1` だけで待ち受け、同じ PC からしか開けない。複数人で使う場合は、管理者設定の「認証」で OIDC の接続(Google、Keycloak など)と管理者のメールを設定し、テストログインに成功してから認証を有効にすると、ログインが必要になる(再起動は要らない)。管理者のメールに載せた人だけが API キーなどの管理者設定を変えられる。`.env` で設定することもでき、誰もログインできなくなったときは `.env` に `AUTH_MODE=none` を書いて再起動すれば一時的に無効にできる。手順は [docs/auth.md](docs/auth.md)。
+- **既定では認証がない。** 既定では `127.0.0.1` だけで待ち受け、同じ PC からしか開けない。複数人で使う場合は、管理者設定の「認証」で OIDC の接続(Google、Keycloak など)と管理者のメールを設定し、テストログインに成功してから認証を有効にすると、ログインが必要になる(再起動は要らない)。管理者のメールに載せた人だけが API キーなどの管理者設定を変えられる。`.env` で設定することもでき、誰もログインできなくなったときは `.env` に `AUTH_MODE=none` を書いて再起動すれば一時的に無効にできる。手順は [docs/ja/auth.md](auth.md)。
 - **別の端末から使う場合は、SSH のポートフォワードを使う。** 例: `ssh -L 8000:127.0.0.1:8000 <サーバー>`。`--host 0.0.0.0` で LAN に公開すると、同じネットワークの誰でも、登録したキーで画像を生成したり、キーを差し替えたりできる。
 - **API キーは `data/secrets.json` に平文で保存される。** `data/` を他人と共有しない。
 - **ComfyUI Desktop の既定のポートは 8000 で、GAKEI と重なる。** 両方を使うときは、GAKEI を `--port 8792` などで起動する。
 
 ## 開発
 
-GAKEI は [Claude Code](https://claude.com/claude-code) の AI エージェントで実装している。変更を加えるときも Claude Code の利用を勧める。リポジトリ直下の [CLAUDE.md](CLAUDE.md) に、コマンド、構成、作業上のルールをまとめてあり、エージェントはこれを読んでから作業する。手で変更する場合も、まず CLAUDE.md に目を通してほしい。
+GAKEI は [Claude Code](https://claude.com/claude-code) の AI エージェントで実装している。変更を加えるときも Claude Code の利用を勧める。リポジトリ直下の [CLAUDE.md](../../CLAUDE.md) に、コマンド、構成、作業上のルールをまとめてあり、エージェントはこれを読んでから作業する。手で変更する場合も、まず CLAUDE.md に目を通してほしい。
 
-新しく書くコード中のコメントと文書は英語にしている。`docs/` の設計資料を含む既存のものは、多くがまだ日本語で、少しずつ英語に移している。画面、サーバーが返すメッセージ、起動スクリプトの表示は、日本語と英語の両方に対応している。
+新しく書くコード中のコメントと文書は英語にしている。`docs/` の案内は英語と日本語の両方がある(`release.md` と `localization.md` は英語だけ)。`docs/adr/` の設計判断の記録と、既存のコード中のコメントの多くはまだ日本語で、少しずつ英語に移している。画面、サーバーが返すメッセージ、起動スクリプトの表示は、日本語と英語の両方に対応している。
 
 ### ローカルで動かす
 
@@ -161,8 +161,8 @@ API を変えたら、`frontend/` で `npm run gen:api` を実行して TypeScri
 
 ### ローカライズ
 
-画面の文言はコードに直接書かず、言語ごとの JSON に置いている(フロントは `frontend/src/i18n/locales/`、サーバーは `backend/app/locales/`)。文言の追加、翻訳の修正、言語の追加の手順は [docs/localization.md](docs/localization.md) を参照。
+画面の文言はコードに直接書かず、言語ごとの JSON に置いている(フロントは `frontend/src/i18n/locales/`、サーバーは `backend/app/locales/`)。文言の追加、翻訳の修正、言語の追加の手順は [docs/localization.md](../localization.md) を参照。
 
 ## ライセンス
 
-[Apache License 2.0](LICENSE)。著作権表示は [NOTICE](NOTICE) を参照。
+[Apache License 2.0](../../LICENSE)。著作権表示は [NOTICE](../../NOTICE) を参照。

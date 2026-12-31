@@ -1,106 +1,108 @@
-# 環境変数
+# Environment variables
 
-GAKEI は環境変数、またはリポジトリ直下の `.env` から設定を読む。通常は設定しなくても動く。API キーは起動後の設定画面から登録できる。
+English | [日本語](ja/configuration.md)
 
-`.env` を使う場合は、[`.env.example`](../.env.example)(英語。日本語版は [`.env.example.ja`](../.env.example.ja))をリポジトリ直下に `.env` としてコピーして編集する。`.env` はコミットしない。項目は「OpenAI」「保存先とサーバー」「ComfyUI」(SD WebUI も同じ区画)「認証」の4つの区画に分けてあり、`#KEY=value` の行は無効な設定(値は既定値)、`# 文章` の行は説明である。
+GAKEI reads its settings from environment variables or from `.env` at the repository root. Usually you don't need to set anything. You can register the API key from the Settings screen after startup.
 
-## 優先順位
+To use `.env`, copy [`.env.example`](../.env.example) (English; the Japanese version is [`.env.example.ja`](../.env.example.ja)) to `.env` at the repository root and edit it. Never commit `.env`. The file has four sections: "OpenAI", "Storage and server", "ComfyUI" (which also covers SD WebUI), and "Authentication". A `#KEY=value` line is a setting that is off (the value shown is the default), and a `# text` line is an explanation.
 
-同じ項目を複数の場所で指定した場合は、上にあるものが優先される。
+## Precedence
 
-1. 起動オプション(`--host`、`--port`、`--data-dir`)
-2. 環境変数
+If the same item is set in more than one place, the one higher in this list wins.
+
+1. Startup options (`--host`, `--port`, `--data-dir`)
+2. Environment variables
 3. `backend/.env`
-4. リポジトリ直下の `.env`
-5. 設定画面で保存した API キー / 接続先(Base URL)
+4. `.env` at the repository root
+5. The API key and connection (Base URL) saved from the Settings screen
 
-`OPENAI_API_KEY` と `OPENAI_BASE_URL` は、設定画面で保存した値があっても環境変数(`.env` を含む)が常に優先される(上の優先順位の5番目)。画面から変更・削除できるのは、環境変数が指定されていないときだけ。
+For `OPENAI_API_KEY` and `OPENAI_BASE_URL`, the environment variable (including `.env`) always wins, even if a value is saved from the Settings screen (number 5 in the list above). You can change or delete them on the screen only when the environment variable is not set.
 
-次の項目は例外で、設定画面で保存すると、以降は画面の設定が環境変数より優先される(環境変数は、画面で保存するまでの既定値として使う)。
+The following items are exceptions. Once you save them on the Settings screen, the screen takes precedence over the environment variable from then on. The environment variable is only the default until you save on the screen.
 
-- ComfyUI の接続先(`COMFYUI_URL`): 設定画面で一度でも接続または切り離しをしたとき。設定画面で「無効にする」を押したときは、`COMFYUI_URL` があっても無効のまま(URL は環境変数の値を見せる。「有効にする」で戻す)
-- `MODERATION`: 設定 → OpenAI(`/settings/openai`)で変えて、ページ上部の「保存」を押したとき
-- `COMFYUI_TIMEOUT_SECONDS`: 設定 → ComfyUI(`/settings/comfyui`)で変えて、ページ上部の「保存」を押したとき
-- SD WebUI の接続先(`SDWEBUI_URL`): 設定画面で一度でも接続または切り離しをしたとき。設定画面で「無効にする」を押したときは、`SDWEBUI_URL` があっても無効のまま(URL は環境変数の値を見せる。「有効にする」で戻す)
-- `SDWEBUI_TIMEOUT_SECONDS`: 設定 → SD WebUI(`/settings/sdwebui`)で変えて保存したとき
+- The ComfyUI connection (`COMFYUI_URL`): from the first time you connect or disconnect on the Settings screen. If you pressed "Disable" there, ComfyUI stays disabled even when `COMFYUI_URL` is set (the URL shown is the one from the environment variable; press "Enable" to turn it back on)
+- `MODERATION`: once you have changed it under Settings → OpenAI (`/settings/openai`) and pressed "Save" at the top of the page
+- `COMFYUI_TIMEOUT_SECONDS`: once you have changed it under Settings → ComfyUI (`/settings/comfyui`) and pressed "Save" at the top of the page
+- The SD WebUI connection (`SDWEBUI_URL`): from the first time you connect or disconnect on the Settings screen. If you pressed "Disable" there, SD WebUI stays disabled even when `SDWEBUI_URL` is set (the URL shown is the one from the environment variable; press "Enable" to turn it back on)
+- `SDWEBUI_TIMEOUT_SECONDS`: once you have changed it under Settings → SD WebUI (`/settings/sdwebui`) and saved
 
-## 一覧
+## Variables
 
-| 変数 | 既定 | 内容 |
+| Variable | Default | Description |
 |---|---|---|
-| `OPENAI_API_KEY` | なし | OpenAI の API キー。設定画面で保存したキーより優先される |
-| `OPENAI_BASE_URL` | なし(OpenAI 本体) | OpenAI 互換 API(LiteLLM などのプロキシ)の接続先。通常 `/v1` まで含む(例: `http://127.0.0.1:4000/v1`)。設定画面で保存した値より優先される。ループバック以外への `http` を指定すると、起動時に警告を出す。接続先のモデル一覧に無いモデルは、モデルの選択肢から外れる(一覧を取得できない接続先では全部出る)。一覧と合わないときは、管理者設定 → OpenAI の「モデル」で、出すモデルを選ぶか、一覧での絞り込みを切る(ADR-0017 4章) |
-| `DATA_DIR` | `./data` | 画像、画面で保存した API キー・接続先の保存先。`DATABASE_URL` 未指定時は SQLite のファイルもここに置く。変える場合は絶対パスで書く |
-| `HOST` | `127.0.0.1` | 待ち受けるアドレス |
-| `PORT` | `8000` | 待ち受けるポート |
-| `ALLOWED_HOSTS` | 空 | 個人モード(認証なし)で受け付けるホスト名(カンマ区切り。大文字小文字は無視。例: `gakei.lan,photo-box`)。個人モードでは、ブラウザが送る `Host` のホストが IP アドレス、`localhost`、`PUBLIC_BASE_URL` のホスト、ここに書いたホスト名のどれでもない要求を 421 で断る(DNS リバインディング対策。ADR-0019 2章)。IP アドレスか `localhost` で開くなら指定は要らない。LAN の別の PC からホスト名で開くときに、そのホスト名を書く。oidc モードでは `Host` を確かめない |
-| `SECURITY_HEADERS` | `true` | 応答にセキュリティのヘッダーを付ける。全応答に `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`(フレームへの埋め込みを禁止)、`Referrer-Policy: same-origin`(別のサイトへ URL を Referer で渡さない。共有のページは ADR-0029 のとおり `no-referrer`)を、画面の HTML に Content-Security-Policy(スクリプトは同じオリジンのファイルだけ、`frame-ancestors 'none'` など)を付ける。リバースプロキシで自分の値を付けるときだけ `false` にする(共有のページの `no-referrer` は `false` でも付く)。GAKEI を他のページの `iframe` に埋め込むことはできない |
-| `DATABASE_URL` | なし(SQLite) | メタデータの DB を PostgreSQL にする場合の接続先(`postgresql://user:pass@host:5432/gakei`。ADR-0027)。指定しても、画像のために `DATA_DIR` は引き続き必要。詳しくは [postgresql.md](postgresql.md) |
-| `STORAGE_BACKEND` | `local` | 画像の原本と派生の保存先。`local`(`DATA_DIR`)、`azure_blob`(Azure Blob Storage)、`s3`(S3 互換ストレージ)。ADR-0028。`local` 以外でも、アバターや `secrets.json` などのために `DATA_DIR` は引き続き必要。詳しくは [object-storage.md](object-storage.md) |
-| `AZURE_STORAGE_CONTAINER` | なし | `azure_blob` のときのコンテナ名(必須)。コンテナは先に作っておく |
-| `AZURE_STORAGE_CONNECTION_STRING` | なし | `azure_blob` の接続文字列(アカウントのキーを含む)。`AZURE_STORAGE_ACCOUNT_URL` とはどちらか一方 |
-| `AZURE_STORAGE_ACCOUNT_URL` | なし | `azure_blob` のアカウントの URL(`https://<アカウント名>.blob.core.windows.net`)。認証は `DefaultAzureCredential`(マネージド ID、`az login` など) |
-| `S3_BUCKET` | なし | `s3` のときのバケット名(必須)。バケットは先に作っておく。資格情報は `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` や IAM ロールなど、boto3 の標準の探し方に任せる |
-| `S3_REGION` | なし | `s3` のリージョン(Cloudflare R2 は `auto`) |
-| `S3_ENDPOINT_URL` | なし(AWS S3) | AWS 以外の S3 互換ストレージの接続先(例: `https://<アカウント ID>.r2.cloudflarestorage.com`) |
-| `S3_FORCE_PATH_STYLE` | `false` | `true` でパス形式の URL で接続する(仮想ホスト形式を受けない互換ストレージ向け) |
-| `OPENAI_MAX_RETRIES` | `4` | 5xx や接続のエラーの再試行回数。再試行は OpenAI SDK が行う。429(レート制限)は、この回数に関わらず GAKEI が待って送り直す([並列実行とレート制限](#並列実行とレート制限)) |
-| `OPENAI_TIMEOUT_SECONDS` | `600` | 1リクエストのタイムアウト(秒)。4K や高品質の生成は数分かかる |
-| `MODERATION` | `low` | Generate のときに送る表現の制限。`auto` または `low`。設定画面(設定 → OpenAI)で保存すると、そちらが優先される |
-| `COMFYUI_URL` | なし(無効) | ローカルの ComfyUI の URL(例: `http://127.0.0.1:8188`)。通常は設定画面(設定 → ComfyUI)から接続する。ループバック以外を指定すると、起動時に警告を出す |
-| `COMFYUI_TIMEOUT_SECONDS` | `1800` | ComfyUI の1回の実行を待つ上限(秒)。設定画面(設定 → ComfyUI)で保存すると、そちらが優先される |
-| `SDWEBUI_URL` | なし(無効) | Stable Diffusion WebUI(A1111 互換の API)の URL(例: `http://127.0.0.1:7860`)。通常は設定画面(設定 → SD WebUI)から接続する。ユーザー名・パスワードを URL に含めることはできない(Basic 認証は画面で設定する)。ループバック以外を指定すると、起動時に警告を出す。詳しくは [sdwebui.md](sdwebui.md) |
-| `SDWEBUI_TIMEOUT_SECONDS` | `600` | SD WebUI の1回の実行を待つ上限(秒)。設定画面(設定 → SD WebUI)で保存すると、そちらが優先される |
-| `MODS_DIR` | `DATA_DIR/mods` | Python の Mod を置くフォルダ(ADR-0051)。Mod ごとのフォルダにマニフェスト `gakei-mod.toml` と Python のモジュールを置く。置いただけでは動かず、管理者設定の「Mod」で有効にしたものだけを読み込む。Mod は GAKEI と同じ権限で動くので、ほかの人が書き込めるフォルダにしない。詳しくは [mods.md](mods.md) |
-| `AUTH_MODE` | なし(`none`) | `none`(個人モード。認証なし)か `oidc`(OIDC でログイン。ADR-0019)。通常は書かず、管理者設定の「認証」で切り替える(ADR-0034)。書くと画面の設定より優先し、画面では切り替えられなくなる。締め出されたときは `AUTH_MODE=none` を書いて再起動する。手順は [auth.md](auth.md) |
-| `OIDC_ISSUER` | なし | OIDC 発行者の URL(例: `https://keycloak.example.com/realms/gakei`)。末尾に `/.well-known/openid-configuration` を付けた Discovery 文書を読む。oidc のとき必須。画面の設定が優先する |
-| `OIDC_CLIENT_ID` | なし | IdP に登録したクライアント ID。oidc のとき必須。画面の設定が優先する |
-| `OIDC_CLIENT_SECRET` | なし | クライアントシークレット。空なら public client(PKCE のみ)として扱う。`DATA_DIR/secrets.json` に画面で保存したものがあればそちらを使う。画面で接続を登録した後(または画面で有効にした後)は、この値は読まない |
-| `OIDC_SCOPES` | `openid profile email` | 要求するスコープ(空白区切り)。画面の設定が優先する |
-| `PUBLIC_BASE_URL` | なし | 利用者がブラウザで開く URL(例: `https://gakei.example.com`)。IdP からの戻り先は `{PUBLIC_BASE_URL}/api/auth/callback`。`https` ならセッション Cookie に `Secure` を付ける。oidc のとき必須。認証の設定では画面の値が優先する。共有リンク(`{PUBLIC_BASE_URL}/s/{トークン}`)と MCP の接続先の表示にも使う(無ければリクエストの URL から組み立てる。[sharing.md](sharing.md)) |
-| `AUTH_ADMIN_EMAILS` | 空 | 管理者にするメールアドレス(カンマ区切り。大文字小文字は無視)。リクエストのたびに評価する(ログインし直す必要もセッションを消す必要もない。L-3、2026-09-27 追記)。画面の設定が優先する |
-| `AUTH_ALLOWED_EMAIL_DOMAINS` | 空(制限なし) | ログインを許すメールアドレスのドメイン(カンマ区切り。例: `example.co.jp,example.com`)。Google のように誰でもアカウントを持てる IdP では必ず指定する。`AUTH_ADMIN_EMAILS` の人は常に許す。これもリクエストのたびに評価する(L-3、2026-09-27 追記)。画面の設定が優先する |
-| `AUTH_SESSION_HOURS` | `720` | ログインしてからセッションが切れるまでの時間。1〜720(30日)の範囲(I-10、2026-09-27 追記)。既定は 30日(2026-10-01 改訂。以前は 12)。画面の設定が優先する |
-| `AUTH_SECRET` | なし | ログイン手続き中の一時 Cookie の署名鍵。未指定なら起動時に生成して `DATA_DIR/secrets.json` に保存する。画面では扱わない |
+| `OPENAI_API_KEY` | None | OpenAI API key. Takes precedence over the key saved from the Settings screen |
+| `OPENAI_BASE_URL` | None (OpenAI itself) | Base URL of an OpenAI-compatible API (a proxy such as LiteLLM). Usually includes `/v1` (e.g. `http://127.0.0.1:4000/v1`). Takes precedence over the value saved from the Settings screen. If you set an `http` URL that is not loopback, GAKEI prints a warning at startup. Models missing from the endpoint's model list are removed from the model choices (if the list cannot be fetched, all models are offered). If the list does not match what you need, go to Admin settings → OpenAI, "Models", and choose the models to offer or turn off filtering by the list (ADR-0017, section 4) |
+| `DATA_DIR` | `./data` | Where images and the API key and connection saved from the screen are stored. When `DATABASE_URL` is unset, the SQLite file also lives here. If you change it, use an absolute path |
+| `HOST` | `127.0.0.1` | Listen address |
+| `PORT` | `8000` | Listen port |
+| `ALLOWED_HOSTS` | Empty | Host names accepted in personal mode (no authentication), comma-separated and case-insensitive (e.g. `gakei.lan,photo-box`). In personal mode, GAKEI rejects a request with 421 unless the host in the browser's `Host` header is an IP address, `localhost`, the `PUBLIC_BASE_URL` host, or a name listed here (a defense against DNS rebinding; ADR-0019, section 2). You don't need this if you open GAKEI by IP address or `localhost`. Set it when you open GAKEI by host name from another PC on the LAN. In oidc mode, `Host` is not checked |
+| `SECURITY_HEADERS` | `true` | Adds security headers to responses. All responses get `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` (no embedding in frames), and `Referrer-Policy: same-origin` (URLs are not passed to other sites in Referer; share pages use `no-referrer`, as described in ADR-0029). The app's HTML gets a Content-Security-Policy (scripts only from files on the same origin, `frame-ancestors 'none'`, and so on). Set to `false` only when a reverse proxy adds its own values (`no-referrer` on share pages is added even with `false`). GAKEI cannot be embedded in an `iframe` on another page |
+| `DATABASE_URL` | None (SQLite) | Connection URL when you use PostgreSQL for the metadata database (`postgresql://user:pass@host:5432/gakei`. ADR-0027). `DATA_DIR` is still required for images. See [postgresql.md](postgresql.md) |
+| `STORAGE_BACKEND` | `local` | Where image originals and derived images are stored: `local` (`DATA_DIR`), `azure_blob` (Azure Blob Storage), or `s3` (S3-compatible storage). ADR-0028. Even when it is not `local`, `DATA_DIR` is still required for avatars, `secrets.json`, and so on. See [object-storage.md](object-storage.md) |
+| `AZURE_STORAGE_CONTAINER` | None | Container name for `azure_blob` (required). Create the container beforehand |
+| `AZURE_STORAGE_CONNECTION_STRING` | None | Connection string for `azure_blob` (contains the account key). Set either this or `AZURE_STORAGE_ACCOUNT_URL`, not both |
+| `AZURE_STORAGE_ACCOUNT_URL` | None | Account URL for `azure_blob` (`https://<account name>.blob.core.windows.net`). Authenticates with `DefaultAzureCredential` (managed identity, `az login`, and so on) |
+| `S3_BUCKET` | None | Bucket name for `s3` (required). Create the bucket beforehand. Credentials are found by boto3's standard lookup, such as `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` or an IAM role |
+| `S3_REGION` | None | Region for `s3` (`auto` for Cloudflare R2) |
+| `S3_ENDPOINT_URL` | None (AWS S3) | Endpoint of S3-compatible storage other than AWS (e.g. `https://<account ID>.r2.cloudflarestorage.com`) |
+| `S3_FORCE_PATH_STYLE` | `false` | Set to `true` to connect with path-style URLs (for compatible storage that does not accept virtual-hosted-style URLs) |
+| `OPENAI_MAX_RETRIES` | `4` | Number of retries for 5xx and connection errors, done by the OpenAI SDK. For 429 (rate limits), GAKEI waits and sends the request again regardless of this number ([Parallel runs and rate limits](#parallel-runs-and-rate-limits)) |
+| `OPENAI_TIMEOUT_SECONDS` | `600` | Timeout per request, in seconds. 4K and high-quality images can take several minutes |
+| `MODERATION` | `low` | Content moderation level sent with Generate: `auto` or `low`. A value saved on the Settings screen (Settings → OpenAI) takes precedence |
+| `COMFYUI_URL` | None (disabled) | URL of a local ComfyUI (e.g. `http://127.0.0.1:8188`). Normally you connect from the Settings screen (Settings → ComfyUI) instead. If the URL is not loopback, GAKEI prints a warning at startup |
+| `COMFYUI_TIMEOUT_SECONDS` | `1800` | Longest time to wait for one ComfyUI run, in seconds. A value saved on the Settings screen (Settings → ComfyUI) takes precedence |
+| `SDWEBUI_URL` | None (disabled) | URL of Stable Diffusion WebUI (A1111-compatible API) (e.g. `http://127.0.0.1:7860`). Normally you connect from the Settings screen (Settings → SD WebUI) instead. The URL cannot contain a user name or password (set Basic auth credentials on the screen). If the URL is not loopback, GAKEI prints a warning at startup. See [sdwebui.md](sdwebui.md) |
+| `SDWEBUI_TIMEOUT_SECONDS` | `600` | Longest time to wait for one SD WebUI run, in seconds. A value saved on the Settings screen (Settings → SD WebUI) takes precedence |
+| `MODS_DIR` | `DATA_DIR/mods` | Folder for Python Mods (ADR-0051). Each Mod has its own folder with a manifest, `gakei-mod.toml`, and a Python module. Placing a Mod here does not run it. GAKEI loads only the Mods enabled under "Mods" in the admin settings. Mods run with the same permissions as GAKEI, so do not use a folder that other people can write to. See [mods.md](mods.md) |
+| `AUTH_MODE` | None (`none`) | `none` (personal mode, no authentication) or `oidc` (sign-in with OIDC; ADR-0019). Normally leave this unset and switch the mode under "Authentication" in the admin settings (ADR-0034). If set, it takes precedence over the screen, and the mode can no longer be switched there. If you are locked out, set `AUTH_MODE=none` and restart. For the steps, see [auth.md](auth.md) |
+| `OIDC_ISSUER` | None | OIDC issuer URL (e.g. `https://keycloak.example.com/realms/gakei`). GAKEI reads the discovery document at this URL with `/.well-known/openid-configuration` appended. Required for oidc. The setting on the screen takes precedence |
+| `OIDC_CLIENT_ID` | None | Client ID registered at the IdP. Required for oidc. The setting on the screen takes precedence |
+| `OIDC_CLIENT_SECRET` | None | Client secret. If empty, GAKEI acts as a public client (PKCE only). If a secret saved from the screen exists in `DATA_DIR/secrets.json`, that one is used. Once you have registered a connection on the screen (or enabled authentication on the screen), this value is not read |
+| `OIDC_SCOPES` | `openid profile email` | Scopes to request (space-separated). The setting on the screen takes precedence |
+| `PUBLIC_BASE_URL` | None | The URL users open in the browser (e.g. `https://gakei.example.com`). The IdP returns to `{PUBLIC_BASE_URL}/api/auth/callback`. With `https`, the session cookie gets `Secure`. Required for oidc. For authentication, the value on the screen takes precedence. Also used for share links (`{PUBLIC_BASE_URL}/s/{token}`) and for the MCP connection URL shown on the screen (if unset, they are built from the request URL. [sharing.md](sharing.md)) |
+| `AUTH_ADMIN_EMAILS` | Empty | Email addresses of admins (comma-separated, case-insensitive). Evaluated on every request, so nobody has to sign in again and no session has to be deleted (L-3, added 2026-09-27). The setting on the screen takes precedence |
+| `AUTH_ALLOWED_EMAIL_DOMAINS` | Empty (no restriction) | Email domains allowed to sign in (comma-separated, e.g. `example.co.jp,example.com`). Always set this with an IdP where anyone can have an account, such as Google. People in `AUTH_ADMIN_EMAILS` are always allowed. Also evaluated on every request (L-3, added 2026-09-27). The setting on the screen takes precedence |
+| `AUTH_SESSION_HOURS` | `720` | Hours from sign-in until the session expires. Must be between 1 and 720 (30 days) (I-10, added 2026-09-27). The default is 30 days (revised 2026-10-01; it was 12 before). The setting on the screen takes precedence |
+| `AUTH_SECRET` | None | Signing key for the temporary cookie used during sign-in. If unset, it is generated at startup and saved in `DATA_DIR/secrets.json`. Not available on the screen |
 
-認証の設定は、管理者設定の「認証」(`/settings/authentication`)でも行える(ADR-0034)。`AUTH_MODE` を除く認証の変数(`OIDC_*`、`PUBLIC_BASE_URL`、`AUTH_ADMIN_EMAILS`、`AUTH_ALLOWED_EMAIL_DOMAINS`、`AUTH_SESSION_HOURS`)は、画面で保存していない項目の初期値になる。画面から認証を有効にすると、`.env` から来ていた値は DB(シークレットは `secrets.json`)に書き写され、以後は `.env` から消しても動く。`AUTH_MODE` だけは `.env` が画面より優先する(緊急の無効化に使う。[auth.md](auth.md) の「締め出されたとき」)。
+You can also configure authentication under "Authentication" in the admin settings (`/settings/authentication`) (ADR-0034). The authentication variables other than `AUTH_MODE` (`OIDC_*`, `PUBLIC_BASE_URL`, `AUTH_ADMIN_EMAILS`, `AUTH_ALLOWED_EMAIL_DOMAINS`, `AUTH_SESSION_HOURS`) are the initial values for items not saved on the screen. When you enable authentication on the screen, the values that came from `.env` are copied to the database (the secret goes to `secrets.json`), and GAKEI keeps working even if you later remove them from `.env`. `AUTH_MODE` is the only one where `.env` takes precedence over the screen (it is used for an emergency disable; see "If you are locked out" in [auth.md](auth.md)).
 
-実効のモードが oidc で、発行者、クライアント ID、`PUBLIC_BASE_URL`(`OIDC_ISSUER`、`OIDC_CLIENT_ID`、`PUBLIC_BASE_URL`。画面の設定と `.env` を合わせて見る)のいずれかが無いと、起動を中止して足りない項目を表示する。モードが画面の設定から来ているときは、`.env` に `AUTH_MODE=none` を書いて再起動するよう案内する。`OIDC_ISSUER` と `PUBLIC_BASE_URL` の形式(`http`/`https` で、ホストを含む URL であること)も起動時に検査し、不正なら起動を中止する。ループバック(`127.0.0.1` など)以外への `http` は、起動は続けるが警告を出す(L-4、2026-09-27 追記)。
+If the effective mode is oidc and the issuer, client ID, or `PUBLIC_BASE_URL` is missing (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `PUBLIC_BASE_URL`, counting both the settings on the screen and `.env`), GAKEI refuses to start and lists what is missing. If the mode comes from the setting on the screen, the message tells you to add `AUTH_MODE=none` to `.env` and restart. GAKEI also checks the format of `OIDC_ISSUER` and `PUBLIC_BASE_URL` at startup (each must be an `http`/`https` URL that includes a host) and refuses to start if either is invalid. With an `http` URL to any host other than loopback (`127.0.0.1` and so on), GAKEI still starts but prints a warning (L-4, added 2026-09-27).
 
-`DATA_DIR` に相対パスを書くと、サーバーの作業ディレクトリ(`backend/`)からの位置として解釈される。
+A relative path in `DATA_DIR` is interpreted from the server's working directory (`backend/`).
 
-`DATA_DIR/assets/` の原本は、プロバイダー・モデル別、月別のフォルダに保存される(例: `assets/openai/gpt-image-2.5/2026-09/20260929-093015_1a2b3c4d.png`。アップロードは `assets/uploads/`、マスクは `assets/masks/`、スケッチは `assets/sketches/`。ADR-0026)。以前のバージョンで保存した画像は `assets/{2文字}/` に残り、移さない。同じ内容の画像は、最初に保存した場所の 1 つのファイルを共有する。
+Originals in `DATA_DIR/assets/` are stored in folders by provider and model, then by month (e.g. `assets/openai/gpt-image-2.5/2026-09/20260929-093015_1a2b3c4d.png`. Uploads go to `assets/uploads/`, masks to `assets/masks/`, and sketches to `assets/sketches/`. ADR-0026). Images saved by earlier versions stay in `assets/{2 characters}/` and are not moved. Images with the same content share one file, in the place where it was first saved.
 
-設定画面からダウンロードしたモデルは `DATA_DIR/models/` に置く(自動タグの WD Tagger は `models/wd/`、画像の埋め込みの CLIP は `models/clip/`。[auto-tags.md](auto-tags.md)、[embeddings.md](embeddings.md))。`STORAGE_BACKEND` を変えても、モデルは `DATA_DIR` に置く。消しても設定画面からダウンロードし直せる。画像の埋め込みに環境変数は無く、管理者設定の「埋め込み」で設定する。
+Models downloaded from the Settings screen are stored in `DATA_DIR/models/` (WD Tagger for automatic tags in `models/wd/`, CLIP for image embeddings in `models/clip/`. [auto-tags.md](auto-tags.md), [embeddings.md](embeddings.md)). Models stay in `DATA_DIR` even if you change `STORAGE_BACKEND`. If you delete them, you can download them again from the Settings screen. Image embeddings have no environment variables. Configure them under "Embeddings" in the admin settings.
 
-**`DATA_DIR` の中のファイルを、ファイルマネージャーなどで直接消したり動かしたり名前を変えたりしないこと。** DB に記録した場所と合わなくなり、画像が表示できなくなる。画像の削除は画面から行う。`DATA_DIR` をフォルダごとバックアップに取るのは構わない。設定を残したまま画像と履歴を初期化したいときは、GAKEI を止めて画像を消した(退避した)後に、DB を合わせるツールを実行する([reconcile-storage.md](reconcile-storage.md))。
+**Do not delete, move, or rename files inside `DATA_DIR` directly, for example with a file manager.** They would no longer match the locations recorded in the database, and the images would stop displaying. Delete images from the screen instead. Backing up `DATA_DIR` as a whole folder is fine. To reset images and history but keep the settings, stop GAKEI, delete the images (or move them away), and then run the tool that brings the database in line ([reconcile-storage.md](reconcile-storage.md)).
 
-`STORAGE_BACKEND` を `azure_blob` か `s3` にすると、原本と派生は `DATA_DIR` ではなく、コンテナ(バケット)の中に同じキーで保存される。起動時に接続と読み書きを確かめ、できなければ起動を中止する。ローカルから移すツールもある([object-storage.md](object-storage.md))。
+If you set `STORAGE_BACKEND` to `azure_blob` or `s3`, originals and derived images are stored under the same keys in the container (bucket) instead of `DATA_DIR`. At startup, GAKEI checks that it can connect, read, and write, and refuses to start if it cannot. There is also a tool to move images from local storage ([object-storage.md](object-storage.md)).
 
-## 並列実行とレート制限
+## Parallel runs and rate limits
 
-OpenAI の生成は、上限の範囲で並べて実行する(ADR-0065)。上限は管理者設定の「OpenAI」の「並列実行」で決め、保存すると次に始まる実行から効く。環境変数は無い。ComfyUI と SD WebUI は1件ずつ実行する。
+GAKEI runs OpenAI generations in parallel, within limits you set (ADR-0065). Set them under "Parallel runs" on the "OpenAI" page of the admin settings. Saved changes apply from the next run that starts. There is no environment variable for this. ComfyUI and SD WebUI run one at a time.
 
-| 項目 | 既定 | 内容 |
+| Item | Default | Description |
 |---|---|---|
-| 同時に実行する数 | 4 | 1〜100。増やすほど、メモリと接続を多く使う |
-| リクエスト数(共通) | 制限なし | 1分あたりのリクエスト数(RPM) |
-| 画像数(共通) | 20 | 1分あたりの画像数(IPM)。1回に複数枚を作る生成は、その枚数で数える |
-| モデルごとの値 | 共通 | 値を入れたモデルは単独で数える。ほかのモデルは、共通の値に対して合計で数える |
+| Concurrent runs | 4 | 1 to 100. Higher values use more memory and connections |
+| Requests (Shared) | No limit | Requests per minute (RPM) |
+| Images (Shared) | 20 | Images per minute (IPM). A generation that makes several images counts as that many |
+| Per-model values | Shared | A model with its own value is counted separately. The other models are counted together against the shared value |
 
-- **OpenAI:** 画像モデルの上限は画像数(IPM)で決まる。組織の [Limits](https://platform.openai.com/settings/organization/limits) ページの値を「画像数」に入れる。モデルごとに上限が別なら、モデルの行に入れる。
-- **LiteLLM などのプロキシ、Azure OpenAI:** デプロイメントや API キーに決めた RPM を「リクエスト数」に入れる。デプロイメントごとに違うときは、モデルの行に入れる。画像数の上限が無ければ、「画像数」は空欄にする。
-- 複数の人が待っているときは、実行中の数が少ない人の分から始める。1人だけが使っているときは、その人が枠を全部使える。
-- 上限を超えて 429 が返ったときは、そのモデルの新しい開始を止め、待ってから送り直す。10 分たっても受け付けられなければ失敗にする。残高や予算の不足は、待たずに失敗にする。
+- **OpenAI:** the limit for image models is the number of images (IPM). Enter the value from your organization's [Limits](https://platform.openai.com/settings/organization/limits) page in "Images". If a model has its own limit, enter it in that model's row.
+- **Proxies such as LiteLLM, and Azure OpenAI:** enter the RPM set for your deployment or API key in "Requests". If it differs between deployments, enter it in each model's row. If there is no limit on images, leave "Images" empty.
+- When several people are waiting, GAKEI starts with the person who has the fewest runs in progress. When only one person is using it, that person can use all the slots.
+- If a limit is exceeded and 429 comes back, GAKEI stops starting new runs for that model, waits, and sends the request again. If it is still not accepted after 10 minutes, the run fails. If the cause is an exhausted balance or budget, the run fails right away without waiting.
 
-## Docker(ADR-0016、ADR-0021)
+## Docker (ADR-0016, ADR-0021)
 
-`compose.yaml` で起動する場合、コンテナ内の `HOST`/`PORT`/`DATA_DIR` は `0.0.0.0`/`8000`/`/data` に固定されており、`.env` で指定しても上書きされない。ホスト側に公開するアドレスとポートは、代わりに Compose 専用の変数で指定する。
+When you start with `compose.yaml`, `HOST`/`PORT`/`DATA_DIR` inside the container are fixed to `0.0.0.0`/`8000`/`/data`, and values in `.env` do not override them. To set the address and port published on the host, use these Compose-only variables instead.
 
-`ghcr.io/zolgear/gakei` の公開イメージを使う場合(clone 不要)も同様で、`docker run -e` や `--env-file` で渡した環境変数がそのまま使える。手順は README の Docker の節を参照。
+The same applies to the published image `ghcr.io/zolgear/gakei` (no clone needed): environment variables passed with `docker run -e` or `--env-file` work as they are. For the steps, see the Docker section of the README.
 
-| 変数 | 既定 | 内容 |
+| Variable | Default | Description |
 |---|---|---|
-| `GAKEI_BIND` | `127.0.0.1` | ホスト側の待ち受けアドレス |
-| `GAKEI_PORT` | `8000` | ホスト側の待ち受けポート |
-| `POSTGRES_PASSWORD` | なし(必須) | リポジトリの `compose.yaml` に同梱した PostgreSQL(ADR-0027)のパスワード。未指定だと `docker compose up` が起動しない。SQLite で使う場合の切り替え方は [postgresql.md](postgresql.md) |
+| `GAKEI_BIND` | `127.0.0.1` | Listen address on the host |
+| `GAKEI_PORT` | `8000` | Listen port on the host |
+| `POSTGRES_PASSWORD` | None (required) | Password for the PostgreSQL bundled in the repository's `compose.yaml` (ADR-0027). `docker compose up` refuses to start without it. To use SQLite instead, see [postgresql.md](postgresql.md) |
