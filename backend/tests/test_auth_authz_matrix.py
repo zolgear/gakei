@@ -64,8 +64,8 @@ def test_all_non_auth_endpoints_require_login(client_oidc: TestClient) -> None:
 
 
 def test_all_settings_and_comfyui_mutations_require_admin(client_oidc: TestClient) -> None:
-    """`/api/settings/*`、`/api/comfyui/*`、`/api/sdwebui/*`(ADR-0038)、`/api/gemini/*`
-    (ADR-0064)の非 GET は、一般ユーザーなら全て 403 になる。"""
+    """Every non-GET under `/api/settings/*`, `/api/comfyui/*`, `/api/sdwebui/*` (ADR-0038), and
+    `/api/gemini/*` (ADR-0064) returns 403 for a regular user."""
     login_as(client_oidc, "matrix-user@example.com", "Matrix User")
 
     failures: list[str] = []

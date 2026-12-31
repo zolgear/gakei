@@ -1559,8 +1559,8 @@ export function deleteSdWebuiCredentials(): Promise<SdWebuiStatus> {
   return request('/api/sdwebui/credentials', { method: 'DELETE' })
 }
 
-// -- Gemini(Nano Banana 3。実験。ADR-0064) --------------------------------------
-// キーは一部も返らない(設定済みかと出どころだけ)。変更は管理者だけ。
+// -- Gemini (Nano Banana 3, experimental, ADR-0064) -----------------------------------
+// No part of the key is returned (only whether it is set and its source). Changes are admin-only.
 
 export type GeminiStatus = components['schemas']['GeminiStatusResponse']
 
@@ -1568,7 +1568,7 @@ export function getGeminiStatus(): Promise<GeminiStatus> {
   return request('/api/gemini/status')
 }
 
-/** 保存の前に、サーバーが料金のかからない API でキーを確かめる(無効なら 400 で保存しない)。 */
+/** Before saving, the server checks the key with a free API (an invalid key gives 400 and is not saved). */
 export function setGeminiKey(apiKey: string): Promise<GeminiStatus> {
   return request('/api/gemini/key', {
     method: 'PUT',

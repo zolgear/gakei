@@ -1,17 +1,18 @@
-"""Gemini(Nano Banana 3)のプロバイダー(ADR-0064。実験)。
+"""The Gemini (Nano Banana 3) provider (ADR-0064, experimental).
 
-`google-genai` の `client.aio.models.generate_content` を呼ぶ(ADR-0064 2章: Interactions API
-ではなく generateContent を使う。例外と型が公開の API として安定しているため)。
+Calls `client.aio.models.generate_content` of `google-genai` (ADR-0064 section 2: generateContent
+instead of the Interactions API, because its exceptions and types are stable public API).
 
-設計のポイント:
+Design points:
 
-- `run.params` の値を、そのまま `GenerateContentConfig` の項目に渡す(ADR-0003)。キーの名前と値の
-  綴りは API と同じにしてある(`image_size` の `1K`、`thinking_level` の `MEDIUM` など)。指定の
-  無い項目は送らない(モデルの既定に任せる)。
-- 1回の実行で返る画像は1枚(`n` は持たない。複数枚は繰り返し回数で。ADR-0042)。
-- 応答の考える途中の画像(`part.thought`)は出力にしない。
-- 画像はバイト列のまま扱い、`RunResult`・例外のメッセージ・ログに base64 や API キーを残さない。
-- キーは実行時に解決する(キーが無ければ `availability` が False を返し、Run を作らない)。
+- Values in `run.params` go to the fields of `GenerateContentConfig` unchanged (ADR-0003). Key
+  names and value spellings match the API (`1K` for `image_size`, `MEDIUM` for `thinking_level`,
+  and so on). Fields that are not set are not sent (the model's default applies).
+- One run returns one image (no `n`; more images come from the repeat count, ADR-0042).
+- Images that are part of thinking (`part.thought`) are not outputs.
+- Images stay as bytes. No base64 or API key is left in `RunResult`, exception messages, or logs.
+- The key is resolved at run time (without a key, `availability` returns False and no Run is
+  created).
 """
 
 from __future__ import annotations
@@ -44,7 +45,8 @@ from app.providers.base import (
 PROVIDER_NAME = "gemini"
 MODEL_NANO_BANANA_3 = "gemini-nano-banana-3"
 
-# ADR-0064 3章: 段1で出す値。8K は拡大(料金も大きい)なので、参考価格(段3)を入れてから決める。
+# ADR-0064 section 3: the values offered in stage 1. 8K is upscaled (and costs much more), so
+# decide on it after estimated prices (stage 3) are in.
 IMAGE_SIZES = ["512", "1K", "2K", "4K"]
 ASPECT_RATIOS = [
     "1:1",
@@ -62,19 +64,21 @@ ASPECT_RATIOS = [
     "1:8",
     "8:1",
 ]
-# 開発者向けガイドに載っている3段階だけを出す(SDK の型には LOW と XHIGH もある)。
+# Offer only the three levels in the developer guide (the SDK's type also has LOW and XHIGH).
 THINKING_LEVELS = ["MINIMAL", "MEDIUM", "HIGH"]
 PERSON_GENERATIONS = ["ALLOW_ALL", "ALLOW_ADULT", "ALLOW_NONE"]
 
-# ADR-0064 3章: 参照画像の上限。公式の上限は未確認(ガイドの例は6枚)。実機で確かめて直す。
+# ADR-0064 section 3: the limit on reference images. The official limit is unconfirmed (the guide's
+# example uses six). Check it with the real API and adjust.
 MAX_INPUT_IMAGES = 14
-# 入力画像1枚の上限(inline で送る。要求全体の上限は 20MB 前後のため小さめにする)。
+# The limit per input image (sent inline; kept small because the whole request is limited to
+# about 20MB).
 MAX_INPUT_IMAGE_BYTES = 7 * 1024 * 1024
 PROMPT_MAX_LENGTH = 32_000
-# 429・5xx の再試行の回数(1回目を含む)。
+# Attempts for 429 and 5xx, including the first one.
 RETRY_ATTEMPTS = 3
 
-# 安全のために止められたことを表す終わり方(`FinishReason`)。
+# Finish reasons (`FinishReason`) that mean generation was stopped for safety.
 _CONTENT_FILTER_FINISH_REASONS = {
     "SAFETY",
     "IMAGE_SAFETY",
@@ -85,7 +89,7 @@ _CONTENT_FILTER_FINISH_REASONS = {
     "RECITATION",
     "IMAGE_RECITATION",
 }
-# 応答の文をエラーのメッセージに載せるときの長さの上限。
+# The maximum length of response text put into an error message.
 _TEXT_DETAIL_MAX = 300
 
 
@@ -147,7 +151,7 @@ def build_capabilities() -> ProviderCapabilities:
             OperationCapabilities(
                 operation="generate", params=params, max_input_images=0, min_input_images=0
             ),
-            # 段1は参照画像だけ。マスク編集は段2(ADR-0064 3章)。
+            # Stage 1 has reference images only. Masked edits are stage 2 (ADR-0064 section 3).
             OperationCapabilities(
                 operation="edit",
                 params=params,
@@ -175,18 +179,18 @@ def build_capabilities() -> ProviderCapabilities:
 
 
 class GeminiProvider:
-    """`ImageProvider` プロトコルの Gemini 実装。
+    """The Gemini implementation of the `ImageProvider` protocol.
 
-    クライアントはキーでキャッシュし、画面でキーを変えたら次の実行で作り直す。`client` は
-    テストで差し替えるための口(実 API を呼ばない)。
+    The client is cached per key and rebuilt on the next run after the key changes on the screen.
+    `client` lets tests inject a fake (so the real API is never called).
     """
 
     name = PROVIDER_NAME
     label = "Gemini"
-    # `requires_api_key` は OpenAI のキーの事前チェック(ADR-0012)に使う印なので False。
-    # Gemini のキーの有無は `availability` で見る。
+    # `requires_api_key` marks the OpenAI key pre-check (ADR-0012), so it is False here.
+    # Whether a Gemini key exists is checked in `availability`.
     requires_api_key = False
-    # 参考価格は段3(ADR-0064 3章)。
+    # Estimated prices are stage 3 (ADR-0064 section 3).
     supports_pricing = False
 
     def __init__(self, settings: Settings | None = None, client: Any | None = None) -> None:
@@ -210,11 +214,11 @@ class GeminiProvider:
         return True, None
 
     def finalize_params(self, db: Session, draft: RunDraft) -> dict[str, Any]:
-        # 送る値をそのまま保存する(ADR-0003)。既定値で埋めない。
+        # Store the values as sent (ADR-0003). Do not fill in defaults.
         return dict(draft.params)
 
     def repeat_seed(self, first_params: dict[str, Any], index: int) -> int | None:
-        # seed は出さない(ADR-0064 3章)。
+        # No seed (ADR-0064 section 3).
         return None
 
     def _resolve_client(self) -> Any:
@@ -253,7 +257,7 @@ class GeminiProvider:
 
 
 def build_config(params: dict[str, Any]) -> types.GenerateContentConfig:
-    """`run.params` から送る設定を組み立てる。指定の無い項目は送らない。"""
+    """Build the config to send from `run.params`. Fields that are not set are not sent."""
     image_config: dict[str, Any] = {}
     for key in ("image_size", "aspect_ratio", "person_generation"):
         if params.get(key) is not None:
@@ -278,7 +282,7 @@ def _build_contents(run: RunRequest) -> list[Any]:
 
 
 def result_from_response(response: Any) -> RunResult:
-    """応答から出力の画像を取り出す。1枚も無ければ、理由の分かるエラーにする。"""
+    """Take the output images from the response. If there are none, raise an error that says why."""
     request_id = getattr(response, "response_id", None)
     usage = _usage_to_dict(getattr(response, "usage_metadata", None))
 
@@ -350,7 +354,7 @@ def _usage_to_dict(usage: Any) -> dict[str, Any] | None:
 
 
 def _convert_api_error(e: genai_errors.APIError) -> ProviderError:
-    """SDK の例外を `ProviderError` に変換する。メッセージに API キーを含めない。"""
+    """Convert an SDK exception to a `ProviderError`. The message never contains the API key."""
     code = getattr(e, "code", None)
     status = getattr(e, "status", None) or ""
     detail = getattr(e, "message", None) or ""

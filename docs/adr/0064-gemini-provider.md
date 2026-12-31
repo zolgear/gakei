@@ -1,101 +1,101 @@
-# ADR-0064: Gemini(Nano Banana 3)をプロバイダーに加える
+# ADR-0064: Add Gemini (Nano Banana 3) as a provider
 
 **Status:** Proposed
 **Date:** 2026-12-12
 
 ## Context
 
-2026-12-08 に、Google が画像のモデル Nano Banana 3(モデル ID `gemini-nano-banana-3`)を出した。Gemini API の有料枠(Google AI Studio の API キー)と、Gemini for business(Google Cloud のプロジェクト。`location="global"` だけ)で使える。画像の生成に無料枠は無い。計画は Issue #251 にまとめた。
+On 2026-12-08, Google released the image model Nano Banana 3 (model ID `gemini-nano-banana-3`). It is available on the paid tier of the Gemini API (a Google AI Studio API key) and on Gemini for business (a Google Cloud project, `location="global"` only). There is no free tier for image generation. The plan is in Issue #251.
 
-今の GAKEI は、外部の画像の API として OpenAI だけを使う(ほかは手元の ComfyUI と SD WebUI。ADR-0013、ADR-0038)。ADR-0001 は「他プロバイダー対応」を非ゴール(Phase 3)にしているので、この ADR はそれを改める。
+GAKEI currently uses OpenAI as its only external image API (the others are a local ComfyUI and SD WebUI, ADR-0013 and ADR-0038). ADR-0001 lists "support for other providers" as a non-goal (Phase 3), so this ADR amends it.
 
-使えるもの(2026-12-12 に、公式の発表、開発者向けガイド、`google-genai` 3.9.0 の型で確かめた):
+What is available (checked on 2026-12-12 against the official announcement, the developer guide, and the types of `google-genai` 3.9.0):
 
-- 呼び方は2つある。新しい Interactions API(`client.interactions.create`)と、これまでの `generateContent`(`client.models.generate_content`)。ガイドの新しい機能(SVG、レイヤー)は Interactions 側に書かれている。
-- `generateContent` の `ImageConfig`: `aspect_ratio`(1:1、2:3、3:2、3:4、4:3、4:5、5:4、9:16、16:9、21:9、1:4、4:1、1:8、8:1)、`image_size`(`512` / `1K` / `2K` / `4K` / `8K`。省くとモデルの既定)、`person_generation`(`ALLOW_ALL` / `ALLOW_ADULT` / `ALLOW_NONE`)。`output_mime_type` は「Gemini API では使えない」と型の説明にある。
-- 考える量: `ThinkingConfig.thinking_level`(ガイドは `MINIMAL` / `MEDIUM`(既定) / `HIGH`)。
-- 編集: 入力の画像を参照画像として複数渡せる(ガイドの例は6枚。上限は書かれていない)。マスク編集は、元の画像とマスク(白が編集する範囲)を組で渡す。
-- 出力には SynthID の透かしと C2PA の Content Credentials が入る。
+- There are two ways to call it: the new Interactions API (`client.interactions.create`) and the existing `generateContent` (`client.models.generate_content`). The guide documents the new features (SVG, layers) on the Interactions side.
+- `ImageConfig` of `generateContent`: `aspect_ratio` (1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, 1:4, 4:1, 1:8, 8:1), `image_size` (`512` / `1K` / `2K` / `4K` / `8K`; the model default when omitted), and `person_generation` (`ALLOW_ALL` / `ALLOW_ADULT` / `ALLOW_NONE`). The type's description says `output_mime_type` is "not supported in the Gemini API".
+- Thinking: `ThinkingConfig.thinking_level` (the guide lists `MINIMAL` / `MEDIUM` (default) / `HIGH`).
+- Editing: several input images can be passed as reference images (the guide's example uses six; no limit is stated). A masked edit passes the source image and a mask (white marks the area to edit) as a pair.
+- Outputs carry a SynthID watermark and C2PA Content Credentials.
 
 ## Decision
 
-### 1. 範囲
+### 1. Scope
 
-- プロバイダーの ID は `gemini`、表示名は「Gemini」。モデルは `gemini-nano-banana-3`(表示名「Nano Banana 3」)の1つ。
-- **既定は無効。** 管理者が 設定 → Gemini で有効にする(4章)。OpenAI・ComfyUI・SD WebUI と同時に有効にでき、Run ごとに選ぶ(ADR-0013 2章)。系列はプロバイダーをまたいでつながる。
-- 利用者向けには **実験的な機能** と示す。
-- 接続先は **Gemini API(API キー)だけ** にする。Gemini for business(Google Cloud のプロジェクトとサービスアカウント)は、使う人が出てから別に決める。
-- 段に分けて PR を出す(Issue #251)。この ADR と同じ PR に入れるのは段1。
-  - **段1:** Generate と、参照画像の Edit。
-  - **段2:** マスク編集と透過の背景。
-  - **段3:** 参考価格。
-  - **段4:** SVG、拡大、レイヤーへの分解(作るかどうかから)。
+- The provider ID is `gemini` and its display name is "Gemini". It has one model, `gemini-nano-banana-3` (display name "Nano Banana 3").
+- **Off by default.** An admin turns it on under Settings → Gemini (section 4). It can be on at the same time as OpenAI, ComfyUI, and SD WebUI, and is chosen per Run (ADR-0013 section 2). Lineage connects across providers.
+- It is shown to users as an **experimental feature**.
+- The only connection is the **Gemini API (API key)**. Gemini for business (a Google Cloud project and a service account) is decided separately once someone needs it.
+- The work ships in stages, one PR each (Issue #251). Stage 1 goes in the same PR as this ADR.
+  - **Stage 1:** Generate, and Edit with reference images.
+  - **Stage 2:** masked edits and transparent backgrounds.
+  - **Stage 3:** estimated prices.
+  - **Stage 4:** SVG, upscaling, and splitting into layers (starting with whether to build them).
 
-### 2. 呼び方: SDK の `generateContent`
+### 2. How to call it: `generateContent` in the SDK
 
-- `google-genai`(Python 3.11 以上)の `client.aio.models.generate_content` を使う。
-- Interactions API は使わない。SDK の Interactions の例外の型が非公開のモジュール(`_interactions_errors`)にしかなく、版を上げたときに壊れやすいため。`generateContent` は例外(`google.genai.errors.APIError`、`ClientError`、`ServerError`)と型が公開されている。段4で Interactions にしか無い機能を使うときに、改めて決める。
-- `httpx` で REST を直接呼ぶ案は採らない(送る形を自分で保つことになる)。SDK で増える依存は `google-auth`、`tenacity` など6つで、軽い。
+- Use `client.aio.models.generate_content` of `google-genai` (Python 3.11 or later).
+- Do not use the Interactions API. The exception types of the SDK's Interactions exist only in a private module (`_interactions_errors`), which is likely to break on upgrades. `generateContent` has public exceptions (`google.genai.errors.APIError`, `ClientError`, `ServerError`) and public types. If stage 4 needs features that only Interactions has, decide again then.
+- Do not call REST directly with `httpx` (we would have to maintain the request shape ourselves). The SDK adds six dependencies, such as `google-auth` and `tenacity`, which is light.
 
-### 3. 段1のモデルとパラメーター
+### 3. Model and parameters in stage 1
 
-- **Generate:** プロンプトだけを送る。**Edit:** プロンプトと、入力の画像を位置の順に送る。入力の上限は 14 枚にする(公式の上限は未確認。実機で確かめて直す)。マスクは受けない(段2)。
-- パラメーターは API の項目名と綴りのまま、`run.params` に保存する(ADR-0003)。指定の無い項目は送らない(モデルの既定に任せる)。
-  - `image_size`: `512` / `1K` / `2K` / `4K`(既定の表示は 1K)。`8K` は拡大で料金も大きいので、参考価格(段3)を入れてから決める。
-  - `aspect_ratio`: 上の14種。既定は無し(モデルが決める)。
-  - `thinking_level`: `MINIMAL` / `MEDIUM` / `HIGH`(既定の表示は MEDIUM)。SDK の型にある `LOW` と `XHIGH` は、ガイドに無いので出さない。
-  - `person_generation`: `ALLOW_ALL` / `ALLOW_ADULT` / `ALLOW_NONE`。既定は無し。
-- 出力の形式(PNG か JPEG か)は選ばせない。Gemini API では指定できないため。保存は返った MIME のまま。
-- **1回の実行で1枚。** GAKEI の枚数 `n` は持たない(capabilities の `n_min` = `n_max` = 1)。複数枚は繰り返し回数で作る(ADR-0042)。seed も持たない。途中経過の画像(`partial_images`)も無い。
-- 応答の、考える途中の画像(`part.thought`)は出力にしない。文だけで画像が無い応答は失敗にし、その文(300字まで、キーの形の文字列は伏せる)をエラーの文言に入れる。
-- `usage` には `usage_metadata` をそのまま残す。`provider_request_id` は `response_id`。
-- エラーの区分は OpenAI に合わせる。429 は `rateLimited`、401・403 と「API key」を含む 400 は `authError`、タイムアウトと接続の失敗は `connectionError`、安全のための制限(プロンプトの `block_reason`、画像の `finish_reason` の `SAFETY` / `IMAGE_SAFETY` / `PROHIBITED_CONTENT` など)は `contentFilter`。それ以外は `providerError` で、API の文言を残し、キーの形の文字列だけを伏せる。
-- 429 と 5xx は、SDK の再試行で3回まで送る。タイムアウトは `GEMINI_TIMEOUT_SECONDS`(既定 600 秒)。
+- **Generate:** sends the prompt only. **Edit:** sends the prompt and the input images in position order. Inputs are limited to 14 images (the official limit is unconfirmed; check it with the real API and adjust). Masks are not accepted (stage 2).
+- Parameters are stored in `run.params` with the API's field names and spelling (ADR-0003). Fields that are not set are not sent (the model's default applies).
+  - `image_size`: `512` / `1K` / `2K` / `4K` (shown default: 1K). `8K` is upscaled and costs much more, so decide on it after estimated prices (stage 3) are in.
+  - `aspect_ratio`: the 14 values above. No default (the model decides).
+  - `thinking_level`: `MINIMAL` / `MEDIUM` / `HIGH` (shown default: MEDIUM). `LOW` and `XHIGH`, which are in the SDK's type, are not offered because the guide does not list them.
+  - `person_generation`: `ALLOW_ALL` / `ALLOW_ADULT` / `ALLOW_NONE`. No default.
+- The output format (PNG or JPEG) is not selectable, because the Gemini API cannot set it. Outputs are saved with the MIME type returned.
+- **One image per run.** GAKEI's count `n` is not offered (capabilities `n_min` = `n_max` = 1). More images are made with the repeat count (ADR-0042). There is no seed, and no intermediate images (`partial_images`).
+- Images in the response that are part of thinking (`part.thought`) are not outputs. A response with text but no image is a failure, and the text (up to 300 characters, with key-like strings masked) goes into the error message.
+- `usage` keeps `usage_metadata` as returned. `provider_request_id` is `response_id`.
+- Error categories follow OpenAI's: 429 is `rateLimited`; 401, 403, and a 400 that mentions "API key" are `authError`; timeouts and connection failures are `connectionError`; safety blocks (the prompt's `block_reason`, or an image `finish_reason` of `SAFETY` / `IMAGE_SAFETY` / `PROHIBITED_CONTENT` and similar) are `contentFilter`. Everything else is `providerError`, keeping the API's message with only key-like strings masked.
+- 429 and 5xx are retried by the SDK, up to 3 attempts. The timeout is `GEMINI_TIMEOUT_SECONDS` (600 seconds by default).
 
-### 4. 設定と API キー
+### 4. Settings and the API key
 
-- API キーは、環境変数 `GEMINI_API_KEY` と、画面で保存した値(`DATA_DIR/secrets.json` の `gemini_api_key`)。環境変数が優先し、その間は画面から変更・削除できない(OpenAI と同じ。ADR-0012、ADR-0017)。キーは応答・ログ・例外の文言に一部も出さない。
-- 保存の前に、料金のかからない API(モデルの一覧)を1回呼んでキーを確かめる。無効なら保存しない。
-- 有効・無効は `app_setting` の `gemini.enabled` に置く。一度も保存していなければ無効。キーを入れても、それだけでは有効にしない(外部に送ることと課金を、管理者が決めてから始めるため)。
-- 有効・無効は再起動なしで反映する(登録簿と実行のレーン。ADR-0013 7章、ADR-0038 6章と同じ)。有効でもキーが無ければ、Run を作らずに 409 で断る(`availability`)。
-- Gemini の Run が `queued` か `running` の間は、キーと有効・無効を変えさせない(409)。
-- API は `/api/gemini/status`(GET。ログインした利用者)、`/api/gemini/key`(PUT・DELETE)、`/api/gemini/enabled`(PUT)。変更は管理者だけ。
+- The API key comes from the environment variable `GEMINI_API_KEY` or from the value saved on the screen (`gemini_api_key` in `DATA_DIR/secrets.json`). The environment variable takes precedence, and while it is set the key cannot be changed or deleted from the screen (as with OpenAI, ADR-0012 and ADR-0017). No part of the key appears in responses, logs, or exception messages.
+- Before saving, the key is checked with one call to a free API (the model list). An invalid key is not saved.
+- On/off is stored in `app_setting` as `gemini.enabled`. If it was never saved, it is off. Entering a key does not turn it on by itself (so that sending data outside and being billed start only after an admin decides).
+- Turning it on or off takes effect without a restart (the registry and the execution lane, as in ADR-0013 section 7 and ADR-0038 section 6). If it is on but there is no key, Runs are refused with 409 before they are created (`availability`).
+- While a Gemini Run is `queued` or `running`, the key and on/off cannot be changed (409).
+- The API is `/api/gemini/status` (GET, signed-in users), `/api/gemini/key` (PUT and DELETE), and `/api/gemini/enabled` (PUT). Changes are admin-only.
 
-### 5. 送り先とデータの扱い
+### 5. Destination and data handling
 
-- ADR-0001 は「日本国内」を前提にしているが、Gemini API の処理の場所は日本国内に限れない(Gemini for business も `global` だけ)。そのため、既定を無効にし、有効にするかを管理者が決める。設定の画面に、外部(Google)に送ること、課金されることを書く。
-- 接続先の区分(ADR-0051 の `locality`)は外部(既定のまま。画面では変えさせない)。Mod の `target.host` は `generativelanguage.googleapis.com`。`ai.before_send` は今の runner をそのまま通る。
-- 原本の保存先は `assets/gemini/{モデル}/...`(ADR-0026)。出力に入る SynthID と C2PA は、GAKEI は取り除かない(原本を変えない。ADR-0004)。
-- テストは Gemini の API を呼ばない(SDK のクライアントを偽物に差し替える)。
+- ADR-0001 assumes processing "in Japan", but the Gemini API cannot limit where it processes data to Japan (Gemini for business is `global` only too). So it is off by default, and admins decide whether to turn it on. The settings screen says that data is sent outside (to Google) and that runs are billed.
+- The destination category (`locality` in ADR-0051) is external (left at the default; not changeable on the screen). The Mod `target.host` is `generativelanguage.googleapis.com`. `ai.before_send` goes through the current runner unchanged.
+- Originals are stored under `assets/gemini/{model}/...` (ADR-0026). GAKEI does not remove the SynthID and C2PA in the outputs (originals are not changed, ADR-0004).
+- Tests do not call the Gemini API (the SDK client is replaced with a fake).
 
 ## Options Considered
 
-| 呼び方 | 評価 |
+| How to call it | Assessment |
 |---|---|
-| A: SDK の `generateContent`(採用) | 例外と型が公開されていて安定。段1に要る項目はそろっている |
-| B: SDK の Interactions API | 新しい機能はこちらにあるが、例外の型が非公開のモジュールにしかない |
-| C: `httpx` で REST を直接 | 依存は増えないが、送る形と応答の解釈を自分で保つことになる |
+| A: `generateContent` in the SDK (chosen) | Public, stable exceptions and types. Has everything stage 1 needs |
+| B: the Interactions API in the SDK | Has the new features, but its exception types exist only in a private module |
+| C: REST directly with `httpx` | No new dependencies, but we maintain the request shape and response parsing ourselves |
 
-| 有効にする方法 | 評価 |
+| How to turn it on | Assessment |
 |---|---|
-| A: 管理者が画面で有効にする(採用) | 外部に送ることと課金を、管理者が決めてから始められる |
-| B: キーがあれば有効 | 手順は1つ減るが、`.env` にキーを置いただけで外部に送り始める |
+| A: an admin turns it on in the screen (chosen) | Sending data outside and billing start only after an admin decides |
+| B: on whenever a key exists | One step fewer, but putting a key in `.env` alone starts sending data outside |
 
 ## Trade-off Analysis
 
-段1は、Nano Banana 3 の目玉の一部(マスク編集、SVG、レイヤー)を含まない。その代わり、ADR と設定と実行の土台を小さく入れ、実機で上限やレート制限を確かめてから広げられる。`generateContent` を選んだので、段4で Interactions にしか無い機能が要れば、呼び方を変える(または併用する)判断が要る。
+Stage 1 leaves out some of Nano Banana 3's headline features (masked edits, SVG, layers). In return, it adds the ADR, the settings, and the execution base in a small step, and lets us check limits and rate limits with the real API before going further. Because we chose `generateContent`, stage 4 will need a decision to switch to (or also use) Interactions if it needs features only Interactions has.
 
 ## Consequences
 
-- ADR-0001 の非ゴール「他プロバイダー対応」に、Gemini(Nano Banana 3)を実験として対象にすることを書き足す。
-- 依存に `google-genai` が加わる。
-- `.env.example` に `GEMINI_API_KEY` と `GEMINI_TIMEOUT_SECONDS` が加わる(値は空)。
-- 利用者のフォームに、プロバイダー「Gemini」と、そのパラメーターが加わる(capabilities から組み立てるので、フォームの専用の部品は無い)。
+- The ADR-0001 non-goal "support for other providers" gains a note that Gemini (Nano Banana 3) is in scope as an experiment.
+- `google-genai` is added as a dependency.
+- `.env.example` gains `GEMINI_API_KEY` and `GEMINI_TIMEOUT_SECONDS` (empty values).
+- The user's form gains the provider "Gemini" and its parameters (built from capabilities, so the form has no Gemini-specific parts).
 
 ## Action Items
 
-1. [x] プロバイダー(`app/providers/gemini.py`)と、設定(`app/domain/gemini_settings.py`、`app/api/gemini.py`)
-2. [x] テスト(SDK を偽物に差し替える)
-3. [x] 設定画面(日本語と英語)
-4. [ ] 実機で確かめる(1K の範囲で): 参照画像の上限と超えたときのエラー、`person_generation` が Gemini API で効くか、レート制限、応答の `usage_metadata` の中身
-5. [ ] 段2〜4(Issue #251)
+1. [x] The provider (`app/providers/gemini.py`) and settings (`app/domain/gemini_settings.py`, `app/api/gemini.py`)
+2. [x] Tests (with the SDK replaced by a fake)
+3. [x] The settings screen (Japanese and English)
+4. [ ] Check with the real API (within 1K): the limit on reference images and the error when it is exceeded, whether `person_generation` works on the Gemini API, rate limits, and what `usage_metadata` contains
+5. [ ] Stages 2 to 4 (Issue #251)

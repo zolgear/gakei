@@ -6267,7 +6267,7 @@ export interface components {
         };
         /**
          * GeminiStatusResponse
-         * @description Gemini の設定の状態(ADR-0064 4章)。キーは一部も返さない。
+         * @description The state of the Gemini settings (ADR-0064 section 4). No part of the key is returned.
          */
         GeminiStatusResponse: {
             /** Enabled */

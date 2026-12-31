@@ -95,7 +95,7 @@ def _provider_host(db: Session, settings: Settings, provider: str) -> str | None
     if provider == "sdwebui":
         return locality_domain.host_of(sdwebui_connection.resolve_active_url(db, settings))
     if provider == "gemini":
-        # ADR-0064: 接続先は Gemini API に固定(画面で変えられない)。
+        # ADR-0064: the destination is always the Gemini API (not changeable on the screen).
         return GEMINI_API_HOST
     return None
 

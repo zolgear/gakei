@@ -1,7 +1,7 @@
-"""Gemini(Nano Banana 3)のプロバイダーと設定の API(ADR-0064)。
+"""The Gemini (Nano Banana 3) provider and its settings API (ADR-0064).
 
-Gemini の API は呼ばない。SDK のクライアントを偽物に差し替え、送った内容と、応答からの取り出し・
-エラーの変換を確かめる。
+The Gemini API is never called. The SDK client is replaced with a fake to check what is sent, how
+outputs are taken from responses, and how errors are converted.
 """
 
 from __future__ import annotations
@@ -106,7 +106,7 @@ def _request(operation: str = "generate", **kwargs: Any) -> RunRequest:
     )
 
 
-# -- capabilities / 送る設定 ----------------------------------------------------------
+# -- capabilities / config to send -------------------------------------------------------
 
 
 def test_capabilities_one_image_per_run_and_no_mask() -> None:
@@ -256,7 +256,7 @@ def test_api_error_message_redacts_keys() -> None:
     assert leaked not in excinfo.value.message
 
 
-# -- キーと availability ------------------------------------------------------------
+# -- key and availability ---------------------------------------------------------------
 
 
 def test_availability_needs_a_key(data_dir) -> None:  # noqa: ANN001
@@ -281,7 +281,7 @@ def test_execute_without_key_fails_before_calling(data_dir) -> None:  # noqa: AN
     assert excinfo.value.code == "missingApiKey"
 
 
-# -- 設定の API ----------------------------------------------------------------------
+# -- settings API -----------------------------------------------------------------------
 
 
 def _install_fake(client: TestClient, monkeypatch: pytest.MonkeyPatch, fake: FakeClient) -> None:
@@ -407,7 +407,7 @@ def test_generate_run_end_to_end(client: TestClient, monkeypatch: pytest.MonkeyP
     detail = wait_for_run_terminal(client, response.json()["id"])
     assert detail["status"] == "succeeded", detail
     assert len(detail["outputs"]) == 1
-    # 送った値をそのまま保存する(ADR-0003)。既定値で埋めない。
+    # The values are stored as sent (ADR-0003). Defaults are not filled in.
     assert detail["params"] == {"image_size": "1K", "thinking_level": "MINIMAL"}
     assert detail["provider_request_id"] == "resp-1"
     (call,) = fake.models.calls

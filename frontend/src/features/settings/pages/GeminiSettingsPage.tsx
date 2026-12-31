@@ -1,11 +1,13 @@
 /**
- * `/settings/gemini`(管理者。ADR-0064 4章、ADR-0031)。
- * - 「利用」: 有効・無効の切り替え。既定は無効。外部(Google)に送ることと課金を、ここで決める。
- *   切り替えはその場で送り、再起動なしで反映する(ページの保存には混ぜない)。
- * - 「API キー」: 設定済みかと出どころだけを示す。値は一部も出さない(サーバーも返さない)。設定・差し替えは
- *   ダイアログで入力し、サーバーが料金のかからない API で確かめてから保存する。環境変数
- *   (`GEMINI_API_KEY`)が優先する間は、変更・削除できない。
- * - Gemini の Run が待機中・実行中(`locked`)の間は、どちらも変えられない。
+ * `/settings/gemini` (admins; ADR-0064 section 4, ADR-0031).
+ * - "Use": turns the provider on or off. Off by default. Sending data to Google and billing are
+ *   decided here. The switch is sent immediately and applies without a restart (not part of the
+ *   page's save).
+ * - "API key": shows only whether a key is set and its source. No part of the value is shown (the
+ *   server does not return it either). Setting or replacing it happens in a dialog, and the server
+ *   checks the key with a free API before saving. While the environment variable (`GEMINI_API_KEY`)
+ *   takes precedence, it cannot be changed or deleted.
+ * - While a Gemini Run is queued or running (`locked`), neither can be changed.
  */
 import { useCallback, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'

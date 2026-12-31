@@ -2002,14 +2002,14 @@ class SdWebuiStatusResponse(BaseModel):
 
 
 class GeminiStatusResponse(BaseModel):
-    """Gemini の設定の状態(ADR-0064 4章)。キーは一部も返さない。"""
+    """The state of the Gemini settings (ADR-0064 section 4). No part of the key is returned."""
 
     enabled: bool
     key_configured: bool
     key_source: Literal["env", "file"] | None = None
-    # 有効で、キーもあって使えるか。
+    # Whether it is on and has a key, so it can be used.
     available: bool
-    # true の間は有効・無効とキーを変更できない(Gemini の Run が queued/running)。
+    # While true, on/off and the key cannot be changed (a Gemini Run is queued or running).
     locked: bool
 
 

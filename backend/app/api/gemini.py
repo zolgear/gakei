@@ -1,13 +1,16 @@
-"""Gemini(Nano Banana 3。実験)の設定の API(ADR-0064 4章)。
+"""Settings API for Gemini (Nano Banana 3, experimental) (ADR-0064 section 4).
 
-- `GET /api/gemini/status`: 有効か、キーが設定済みか(値は一部も返さない)と、その出どころ。
-- `PUT` / `DELETE /api/gemini/key`: 画面で保存するキー。環境変数 `GEMINI_API_KEY` が有効な間は
-  変更・削除できない(409)。保存の前に、料金のかからない API(モデルの一覧)でキーを確かめる。
-- `PUT /api/gemini/enabled`: 有効・無効。再起動なしで、登録簿と実行のレーンに反映する。
+- `GET /api/gemini/status`: whether it is on, whether a key is set (no part of the value is
+  returned), and the key's source.
+- `PUT` / `DELETE /api/gemini/key`: the key saved on the screen. While the environment variable
+  `GEMINI_API_KEY` is set, it cannot be changed or deleted (409). Before saving, the key is checked
+  with a free API (the model list).
+- `PUT /api/gemini/enabled`: on/off. Applied to the registry and the execution lane without a
+  restart.
 
-Gemini の Run が `queued` か `running` の間は、キーと有効・無効を変えさせない(409。SD WebUI と
-同じ。ADR-0038 6章)。キーを確かめる処理は `get_gemini_key_validator` の Depends 経由にしてあり、
-テストでは差し替えて実 API を呼ばない。
+While a Gemini Run is `queued` or `running`, the key and on/off cannot be changed (409, as with
+SD WebUI, ADR-0038 section 6). The key check goes through the `get_gemini_key_validator` dependency,
+which tests override so that the real API is never called.
 """
 
 from __future__ import annotations
@@ -38,17 +41,17 @@ router = APIRouter(prefix="/api/gemini", tags=["gemini"])
 
 PROVIDER_NAME = "gemini"
 
-# キーを確かめる1回のタイムアウト(秒)。画面の操作を長く止めないよう短くする。
+# Timeout in seconds for one key check. Kept short so the screen is not blocked for long.
 _VALIDATE_TIMEOUT_SECONDS = 15.0
 
 GeminiKeyValidator = Callable[[str], Awaitable[None]]
 
 
 async def _validate_key_live(api_key: str) -> None:
-    """モデルの一覧(料金はかからない)を1回呼んで、キーが有効かを確かめる。
+    """Check whether the key is valid with one call to the model list (free of charge).
 
-    無効なキーは 400、届かない・想定外の応答は 502。いずれもキーは保存しない。応答とログに
-    キーを含めない。
+    An invalid key gives 400; an unreachable API or an unexpected response gives 502. The key is not
+    saved in either case, and it never appears in responses or logs.
     """
     from google import genai
     from google.genai import errors as genai_errors
@@ -76,12 +79,12 @@ async def _validate_key_live(api_key: str) -> None:
 
 
 def get_gemini_key_validator() -> GeminiKeyValidator:
-    """テストではこの Depends を差し替えて、実 API を呼ばないようにする。"""
+    """Tests override this dependency so that the real API is never called."""
     return _validate_key_live
 
 
 def _make_provider(settings: Settings) -> ImageProvider:
-    """テストで偽のクライアントを注入するための差し替え口。"""
+    """A hook for tests to inject a fake client."""
     from app.providers.gemini import GeminiProvider
 
     return GeminiProvider(settings)
@@ -177,13 +180,13 @@ async def set_gemini_enabled(
     runner: Runner = Depends(get_runner),
     _user: CurrentUser = Depends(require_admin),
 ) -> GeminiStatusResponse:
-    # `runner.ensure_lane` が `asyncio.create_task` を呼ぶため、async にしている(SD WebUI と同じ)。
+    # Async because `runner.ensure_lane` calls `asyncio.create_task` (as with SD WebUI).
     _reject_if_locked(db)
     gemini_settings.set_enabled(db, body.enabled)
     if body.enabled:
         registry.set_provider(PROVIDER_NAME, _make_provider(settings))
         runner.ensure_lane(PROVIDER_NAME)
     else:
-        # 過去の Run は消さない(capabilities から消えるだけ)。
+        # Past Runs are kept (the provider only disappears from capabilities).
         registry.set_provider(PROVIDER_NAME, None)
     return _status(db, settings, registry)
