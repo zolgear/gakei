@@ -24,7 +24,7 @@ Failures and cancellations are recorded too, because knowing what didn't work sa
 
 When you edit an image, GAKEI links the new one to the image it came from. The café becomes a graph you can read from top to bottom:
 
-![A lineage graph: the daytime café branches into a rainy evening and an autumn version](docs/images/lineage-branch-en.webp)
+![A lineage graph: the daytime café branches into an autumn version and a rainy evening](docs/images/lineage-branch-en.webp)
 
 The autumn version you left behind is still there. Open it, see what you asked for, and carry on from that point.
 
