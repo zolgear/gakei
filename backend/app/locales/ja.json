@@ -458,11 +458,13 @@
     "editRequiresBaseImage": "edit には position=0 の image 入力が必要です"
   },
   "openai": {
+    "noUsableModels": "使えるモデルがありません。管理者設定の OpenAI で、使うモデルを確かめてください。",
     "editRequiresImageInput": "edit には role=image の入力が少なくとも1枚必要です",
     "missingApiKey": "OpenAI の API キーが設定されていません。設定画面でキーを登録してください。",
     "missingImageData": "レスポンスに画像データ(b64_json)が含まれていません",
     "noImagesReturned": "OpenAI から画像が1枚も返されませんでした。",
-    "rateLimited": "OpenAI のレート制限に達しました(SDK 側の再試行も尽きました)。しばらく待って再実行してください。",
+    "rateLimited": "OpenAI のレート制限に達し、待って送り直しても受け付けられませんでした。しばらく待って再実行してください。",
+    "quotaExceeded": "OpenAI の残高または予算の上限に達しています。支払いの設定か、接続先の予算を確認してください。",
     "authFailed": "OpenAI の認証に失敗しました。OPENAI_API_KEY を確認してください。",
     "connectionFailed": "OpenAI への接続に失敗しました(タイムアウトまたは接続エラー)。",
     "contentFilterRejected": "コンテンツポリシーにより拒否されました。",
@@ -482,6 +484,14 @@
     "keyVerifyUnexpected": "接続先から想定外の応答があったため、キーを確かめられませんでした。接続先の URL が OpenAI 互換の API を指しているかを確かめてください"
   },
   "settings": {
+    "runLimits": {
+      "invalidMaxConcurrent": "同時に実行する数は1〜{max}の整数である必要があります",
+      "invalidPerMinute": "1分あたりの上限は1〜{max}の整数か、空欄(制限なし)である必要があります"
+    },
+    "openaiModels": {
+      "unknownModel": "知らないモデルが含まれています",
+      "allHidden": "少なくとも1つのモデルを残してください"
+    },
     "general": {
       "invalidModeration": "moderation は auto または low である必要があります",
       "invalidSvgAuthorModel": "SVG を書くモデルの名前は、英数字と . _ : - で 100 文字までにしてください",

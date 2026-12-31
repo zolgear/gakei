@@ -9,6 +9,7 @@
 }
 
 .row {
+  flex: 1 1 0;
   display: flex;
   align-items: stretch;
   gap: 4px;
@@ -21,7 +22,7 @@
 
 .addButton {
   flex-shrink: 0;
-  width: 36px;
+  width: 28px;
   display: flex;
   align-items: center;
   justify-content: center;

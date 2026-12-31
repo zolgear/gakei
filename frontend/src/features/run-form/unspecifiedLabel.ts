@@ -5,7 +5,7 @@
 import { fmt, msg } from '../../i18n'
 import type { ParamDef } from '../../api/client'
 
-function formatDefault(def: ParamDef): string | null {
+export function formatDefault(def: ParamDef): string | null {
   const value = def.default
   if (value === null || value === undefined || value === '') return null
   if (typeof value === 'number') {

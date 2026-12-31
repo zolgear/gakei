@@ -111,6 +111,26 @@ export type SearchPromptSetItemHit = components['schemas']['SearchPromptSetItemH
 export type OpenAIKeyStatus = components['schemas']['OpenAIKeyStatusResponse']
 export type OpenAIBaseUrlStatus = components['schemas']['OpenAIBaseUrlStatusResponse']
 
+export type OpenAIModelsSettings = components['schemas']['OpenAIModelsSettingsResponse']
+export type OpenAIModelsSettingsUpdateRequest = components['schemas']['OpenAIModelsSettingsUpdateRequest']
+export type OpenAIRunLimits = components['schemas']['OpenAIRunLimitsResponse']
+export type OpenAIRunLimitsUpdateRequest = components['schemas']['OpenAIRunLimitsUpdateRequest']
+
+// -- OpenAI concurrency and per-minute limits (ADR-0065) ----------------------------
+
+export function getOpenAiRunLimits(): Promise<OpenAIRunLimits> {
+  return request('/api/settings/openai-run-limits')
+}
+
+/** Omitted keys are left unchanged. A `null` per-minute limit means no limit. `models` replaces the whole list. */
+export function updateOpenAiRunLimits(body: OpenAIRunLimitsUpdateRequest): Promise<OpenAIRunLimits> {
+  return request('/api/settings/openai-run-limits', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
 // -- 全般設定(moderation、ComfyUI タイムアウト。ADR-0009、ADR-0013 7章) -------------
 
 export type GeneralSettingsResponse = components['schemas']['GeneralSettingsResponse']
@@ -1260,6 +1280,21 @@ export function setOpenAiBaseUrl(baseUrl: string, apiKey?: string): Promise<Open
 
 export function deleteOpenAiBaseUrl(): Promise<OpenAIBaseUrlStatus> {
   return request('/api/settings/openai-base-url', { method: 'DELETE' })
+}
+
+// -- OpenAI の使うモデル(ADR-0017 4章) ---------------------------------------------
+
+export function getOpenAiModelsSettings(): Promise<OpenAIModelsSettings> {
+  return request('/api/settings/openai-models')
+}
+
+/** 省略したキーは変更しない。 */
+export function updateOpenAiModelsSettings(body: OpenAIModelsSettingsUpdateRequest): Promise<OpenAIModelsSettings> {
+  return request('/api/settings/openai-models', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
 }
 
 // -- 全般設定(moderation、ComfyUI タイムアウト。ADR-0009、ADR-0013 7章) -------------

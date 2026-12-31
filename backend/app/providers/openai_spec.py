@@ -169,6 +169,7 @@ def _common_params(model: str, operation: str) -> list[ParamDef]:
             default="auto",
             form_default="low",
             description=t("openaiSpec.qualityDescription"),
+            widget="segmented",
         ),
         ParamDef(
             name="output_format",
@@ -323,6 +324,21 @@ def _operation_capabilities(model: str, operation: str) -> OperationCapabilities
         regions_reference_images=True,
         regions_requires_input_image=True,
     )
+
+
+def restrict_models(caps: ProviderCapabilities, usable: list[str]) -> ProviderCapabilities:
+    """選択肢に出すモデルだけを残す(ADR-0017 4章)。既定のモデルが外れたら、残った先頭にする。
+
+    1つも残らなければモデルは空になる(呼び出し側が「使えない」として扱う)。
+    """
+    if len(usable) == len(caps.models):
+        return caps
+    keep = set(usable)
+    models = [m for m in caps.models if m.model in keep]
+    default_model = caps.default_model
+    if models and default_model not in keep:
+        default_model = models[0].model
+    return caps.model_copy(update={"models": models, "default_model": default_model})
 
 
 def build_capabilities(provider_name: str, label: str | None = None) -> ProviderCapabilities:

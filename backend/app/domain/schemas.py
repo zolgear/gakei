@@ -1776,6 +1776,74 @@ class OpenAIBaseUrlUpdateRequest(BaseModel):
     api_key: str | None = None
 
 
+# -- OpenAI の使うモデル(ADR-0017 4章) ----------------------------------------
+
+
+class OpenAIModelSetting(BaseModel):
+    model: str
+    label: str
+    # 管理者が選択肢から外したか。
+    hidden: bool
+    # 接続先のモデル一覧に載っているか。一覧で判断できないとき(引けない、確かめている途中、
+    # GAKEI の知るモデルが1つも載っていない)は null。
+    listed: bool | None = None
+
+
+class OpenAIModelsSettingsResponse(BaseModel):
+    models: list[OpenAIModelSetting]
+    # 接続先のモデル一覧に無いモデルを選択肢から外すか(既定は外す)。
+    filter_by_connection: bool
+
+
+class OpenAIModelsSettingsUpdateRequest(BaseModel):
+    """`PATCH /api/settings/openai-models`。省略した項目は変えない。"""
+
+    hidden_models: list[str] | None = None
+    filter_by_connection: bool | None = None
+
+
+# -- OpenAI concurrency and per-minute limits (ADR-0065) -----------------------
+
+
+class OpenAIModelRunLimits(BaseModel):
+    """Per-minute limits of one model. null uses the shared value."""
+
+    model: str
+    label: str
+    requests_per_minute: int | None = None
+    images_per_minute: int | None = None
+
+
+class OpenAIRunLimitsResponse(BaseModel):
+    max_concurrent: int
+    # null means no limit.
+    requests_per_minute: int | None = None
+    images_per_minute: int | None = None
+    # Every model GAKEI knows, in definition order.
+    models: list[OpenAIModelRunLimits]
+
+
+class OpenAIModelRunLimitsUpdate(BaseModel):
+    model: str
+    requests_per_minute: int | None = None
+    images_per_minute: int | None = None
+
+
+class OpenAIRunLimitsUpdateRequest(BaseModel):
+    """`PATCH /api/settings/openai-run-limits`. Omitted items are left unchanged (told apart with
+    `model_fields_set`).
+
+    A null `max_concurrent` resets it to the default. A null per-minute limit means no limit.
+    `models` replaces the whole list (models left out use the shared values). Ranges are checked in
+    `app/domain/run_limits.py`.
+    """
+
+    max_concurrent: int | None = None
+    requests_per_minute: int | None = None
+    images_per_minute: int | None = None
+    models: list[OpenAIModelRunLimitsUpdate] | None = None
+
+
 # -- General settings (ADR-0009、ADR-0013 7章) -------------------------------
 # moderation(Generate 専用)と ComfyUI・SD WebUI のタイムアウトを画面から変える。優先順位は
 # 画面で保存した値(`app_setting`) > 環境変数 > 組み込みの既定値。

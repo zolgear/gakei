@@ -23,6 +23,14 @@ describe('serializeRunFormState / parseStoredRunFormState', () => {
     expect(parseStoredRunFormState(raw)).toEqual(sampleState)
   })
 
+  it('スケッチの線(markup)のある入力も戻せる', () => {
+    const state: RunFormState = {
+      ...sampleState,
+      inputs: [sampleState.inputs[0], { inputId: 'in-3', assetId: 'line', role: 'markup', position: 0 }],
+    }
+    expect(parseStoredRunFormState(serializeRunFormState(state))).toEqual(state)
+  })
+
   it('null なら null', () => {
     expect(parseStoredRunFormState(null)).toBeNull()
   })

@@ -295,6 +295,20 @@ class ProviderError(Exception):
         super().__init__(message)
 
 
+class ProviderRateLimitedError(ProviderError):
+    """A temporary rate limit (429). The runner waits and resends (ADR-0065 section 4).
+
+    `retry_after` is the wait the server asked for, in seconds, or None if it did not say. Do not
+    use this for errors that waiting cannot fix, such as running out of credit or budget.
+    """
+
+    def __init__(
+        self, message: str, request_id: str | None = None, *, retry_after: float | None = None
+    ) -> None:
+        super().__init__("rateLimited", message, request_id)
+        self.retry_after = retry_after
+
+
 class ProviderUnavailableError(Exception):
     """プロバイダーが今使えない(接続できない等)。API 層で 409 にする。"""
 
@@ -309,6 +323,10 @@ class ImageProvider(Protocol):
     requires_api_key: bool
     # 参考価格(app/domain/pricing.py)を表示してよいか。
     supports_pricing: bool
+    # Whether Runs may execute in parallel within the limits in app/domain/run_limits.py
+    # (ADR-0065). Treated as False when missing: one at a time, as for ComfyUI and SD WebUI, which
+    # compete for the local GPU.
+    supports_parallel_runs: bool
 
     def capabilities(self) -> ProviderCapabilities: ...
 
@@ -339,7 +357,8 @@ class ProviderStatusSnapshot(NamedTuple):
     """`GET /api/capabilities` の1件に載せる、待たずに分かる範囲の状態。
 
     `checking` は、外部のサーバーにまだ一度も問い合わせ終えていない(裏で確かめている)こと。
-    そのあいだ `capabilities.models` は空で、`available` は False。
+    そのあいだ SD WebUI・ComfyUI は `capabilities.models` が空で、`available` は False。OpenAI は
+    モデルを絞らずに返す(接続先のモデル一覧を確かめている。ADR-0017 4章)。
     """
 
     capabilities: ProviderCapabilities
@@ -350,7 +369,7 @@ class ProviderStatusSnapshot(NamedTuple):
 
 @runtime_checkable
 class NonBlockingStatusProvider(Protocol):
-    """外部のサーバーに問い合わせるプロバイダー(SD WebUI・ComfyUI)が持つ、待たない版。
+    """外部のサーバーに問い合わせるプロバイダー(SD WebUI・ComfyUI・OpenAI)が持つ、待たない版。
 
     `GET /api/capabilities` はこれを使い、接続先が落ちていても待たない(手元の値を返し、
     古ければ裏で取り直す)。`capabilities()` / `availability()` は Run の作成などのために、
@@ -361,7 +380,7 @@ class NonBlockingStatusProvider(Protocol):
 
 
 def provider_status_snapshot(provider: ImageProvider) -> ProviderStatusSnapshot:
-    """プロバイダーの状態を待たずに引く。待たない版を持たないもの(OpenAI・Fake)は、
+    """プロバイダーの状態を待たずに引く。待たない版を持たないもの(Fake)は、
     もともと外部に問い合わせないので、そのまま `capabilities()` / `availability()` を呼ぶ。"""
     if isinstance(provider, NonBlockingStatusProvider):
         return provider.status_snapshot()

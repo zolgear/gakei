@@ -23,7 +23,7 @@ ADR-0003 のデータモデル(`asset` / `run` / `run_input`)と ADR-0005 の `I
 | ジョブ実行 | 別プロセス worker + `SKIP LOCKED`(ADR-0005) | api プロセス内の asyncio タスク。`run` 行がキューである点は同じ | runner を別コマンドに切り出す |
 | 進捗通知 | `LISTEN/NOTIFY` → SSE | プロセス内 pub/sub → SSE。ブラウザから見た I/F は同じ | pub/sub の実装を差し替える |
 | 中断した `running` | 起動時に `queued` へ戻す | 起動時に `failed` + `error_code = interrupted` にする | 設定で切り替える |
-| レート制限 | デプロイメント単位のトークンバケット | 作らない。429 は SDK の再試行に任せる | worker 側に追加する |
+| レート制限 | デプロイメント単位のトークンバケット | 作らない。429 は SDK の再試行に任せる(2026-12-31 注記: ADR-0065 で、同時実行数と1分あたりの上限を作った) | worker 側に追加する |
 | 認証と証跡 | Easy Auth、`audit_event`、DBロール制限(ADR-0006) | なし。既定で `127.0.0.1` のみ待ち受ける | ADR-0006 を実装する |
 
 MVP で作らないもの: プロジェクト、`created_by`、採用/不採用(`asset_mark`)、タグ、監査イベント。いずれも後から追加できる(列とテーブルの追加で済む)。

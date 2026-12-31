@@ -220,6 +220,7 @@
     "errorCodes": {
       "contentFilter": "Rejected by the content filter.",
       "rateLimited": "Failed due to rate limiting. Please try again later.",
+      "quotaExceeded": "The balance or budget limit has been reached. Check your billing settings or the endpoint's budget.",
       "interrupted": "Interrupted by a server restart.",
       "missingApiKey": "No API key is configured.",
       "authError": "Authentication failed.",
@@ -358,6 +359,32 @@
     "openai": {
       "connectionHeading": "Connection",
       "generationHeading": "Generation",
+      "modelsHeading": "Models",
+      "models": {
+        "label": "Models to use",
+        "help": "Unchecked models are not offered in the model list.",
+        "notListed": "Not on the endpoint",
+        "needOne": "Keep at least one model",
+        "filterLabel": "Hide models the endpoint does not have",
+        "filterHelp": "Removes models that are missing from the endpoint's model list. If the list cannot be fetched, all models are offered.",
+        "loading": "Loading…",
+        "loadFailed": "Could not load the model settings",
+        "retry": "Reload"
+      },
+      "limits": {
+        "heading": "Parallel runs",
+        "maxConcurrentLabel": "Concurrent runs",
+        "perMinuteLabel": "Per-minute limits",
+        "perMinuteHelp": "Match the limits of your endpoint. Models with their own value are counted separately; the rest are counted together.",
+        "openAiLimitsLink": "Check your OpenAI limits",
+        "requests": "Requests",
+        "images": "Images",
+        "common": "Shared",
+        "unlimited": "No limit",
+        "useCommon": "Shared",
+        "invalidMaxConcurrent": "Enter an integer from 1 to {max}",
+        "invalidPerMinute": "Enter an integer from 1 to {max}, or leave it empty"
+      },
       "svgAuthorModel": {
         "label": "SVG author model",
         "help": "The text model that writes the SVG from the reference image (GPT Image 2.6 SVG output). Leave empty to use the default model. Its tokens are billed on top of the image."
@@ -1846,9 +1873,9 @@
       "loadFailed": "Failed to load"
     },
     "inputTiles": {
-      "heading": "Input images",
       "movePrev": "Move earlier",
-      "moveNext": "Move later"
+      "moveNext": "Move later",
+      "addImage": "Image"
     },
     "inputChips": {
       "label": "Input",
@@ -1885,7 +1912,7 @@
       "submitting": "Starting run...",
       "generate": "Generate",
       "generateRepeat": "Generate ×{count}",
-      "submittedNotice": "Generation started. Progress appears in the result area above",
+      "submittedNotice": "Generation started. Progress appears in the result area",
       "openSettings": "Open settings",
       "modelLabel": "Model",
       "providerUnavailableSuffix": " (unavailable)",
@@ -1903,7 +1930,12 @@
       "maskRequired": "This model requires a mask to run",
       "maskUnsupported": "The selected model does not support masks. Remove the mask or choose a model that supports masks.",
       "repeatInvalid": "Repeat must be a whole number from {min} to {max}",
-      "viewComfyWorkflow": "View workflow"
+      "viewComfyWorkflow": "View workflow",
+      "otherParamsChanged": "{count} changed",
+      "hiddenSettings": {
+        "label": "Settings below",
+        "more": "{count} more"
+      }
     },
     "resultPane": {
       "viewModeGroup": "View",
@@ -1945,7 +1977,9 @@
       "undoAction": "Undo",
       "inputPrefix": "Input · {width} × {height}",
       "repeatProgress": "Repeat {index} / {total}",
-      "workflow": "Workflow"
+      "workflow": "Workflow",
+      "recentHeading": "Continue from a recent image",
+      "openHistory": "Open history"
     },
     "runPromptActions": {
       "insertIntoPrompt": "Insert into prompt",
@@ -2000,7 +2034,9 @@
       "totalCount": "{total} images in total",
       "totalCountTooMany": "{total} images in total (over the limit of {max}; cannot run)",
       "boolOn": "On",
-      "boolOff": "Off"
+      "boolOff": "Off",
+      "increase": "Increase {label}",
+      "decrease": "Decrease {label}"
     },
     "repeat": {
       "label": "Repeat",
@@ -2100,7 +2136,9 @@
           },
           "label": "2160 × 3840 (4K portrait, experimental)"
         }
-      ]
+      ],
+      "ratioGroup": "Aspect ratio",
+      "ratioAuto": "Auto"
     },
     "sizeValidation": {
       "positiveInteger": "width and height must be positive integers",
@@ -2162,7 +2200,22 @@
       "none": "None"
     },
     "gifNotInput": "GIF and SVG images cannot be used as input",
-    "gifInputsPresent": "Inputs include a GIF or SVG image. Remove it"
+    "gifInputsPresent": "Inputs include a GIF or SVG image. Remove it",
+    "modelSwitch": {
+      "adjusted": "Adjusted for this model: {changes}",
+      "restored": "Restored your previous settings",
+      "change": "{name} → {value}",
+      "separator": ", ",
+      "more": "{listed}, and {count} more",
+      "none": "none",
+      "auto": "auto",
+      "unspecified": "unspecified",
+      "size": "Size",
+      "inputImages": "Input images",
+      "imageCount": "{count}",
+      "mask": "Mask",
+      "regions": "Region instructions"
+    }
   },
   "sketch": {
     "title": "Draw a sketch",

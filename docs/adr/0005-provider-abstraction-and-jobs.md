@@ -35,7 +35,7 @@ class ImageProvider(Protocol):
 
 - **キューは PostgreSQL の `run` テーブルそのもの。** `status = 'queued'` の行を worker が `SELECT ... FOR UPDATE SKIP LOCKED` で取得する。
 - worker は api と同じコンテナイメージを別コマンドで起動する。最初は1プロセス。
-- レート制限はデプロイメント単位のトークンバケットで worker 側が守る。429 は指数バックオフで再試行し、回数上限で `failed` にする。
+- レート制限はデプロイメント単位のトークンバケットで worker 側が守る。429 は指数バックオフで再試行し、回数上限で `failed` にする。(2026-12-31 注記: ADR-0065 で、プロセス内の worker に実装した)
 - 状態遷移: `queued → running → succeeded | failed | canceled`。コンテンツフィルターによる拒否は `failed` + `error_code = contentFilter` として残す。
 - 起動時に、一定時間以上 `running` のままの行を `queued` に戻す(worker が落ちた場合の回復)。
 - 進捗は worker が DB に書き(`LISTEN/NOTIFY`)、api が SSE でブラウザに流す。途中経過画像は一時領域に置き、Asset にはしない。

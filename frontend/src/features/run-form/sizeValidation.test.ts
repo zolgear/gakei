@@ -263,8 +263,14 @@ describe('auto を受け付けないプロバイダー', () => {
     })
     expect(sizeStateForProvider(sdwebuiConstraints, '1024x1024', { mode: 'custom', width: 3840, height: 2160 })).toEqual({
       mode: 'custom',
-      width: 1024,
-      height: 1024,
+      width: 1360,
+      height: 768,
+    })
+    // 小さすぎるサイズも、縦横比を保って使える大きさにする
+    expect(sizeStateForProvider(constraints, '1024x1024', { mode: 'custom', width: 512, height: 768 })).toEqual({
+      mode: 'custom',
+      width: 832,
+      height: 1248,
     })
     const ok = { mode: 'custom' as const, width: 1536, height: 1024 }
     expect(sizeStateForProvider(sdwebuiConstraints, '1024x1024', ok)).toBe(ok)
