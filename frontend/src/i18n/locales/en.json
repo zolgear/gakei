@@ -220,6 +220,7 @@
     "errorCodes": {
       "contentFilter": "Rejected by the content filter.",
       "rateLimited": "Failed due to rate limiting. Please try again later.",
+      "quotaExceeded": "The balance or budget limit has been reached. Check your billing settings or the endpoint's budget.",
       "interrupted": "Interrupted by a server restart.",
       "missingApiKey": "No API key is configured.",
       "authError": "Authentication failed.",
@@ -323,6 +324,7 @@
       "embeddings": "Embeddings",
       "comfyui": "ComfyUI",
       "sdwebui": "SD WebUI",
+      "gemini": "Gemini",
       "tagDictionary": "Tag dictionaries",
       "mcp": "MCP",
       "mods": "Mods",
@@ -357,6 +359,32 @@
     "openai": {
       "connectionHeading": "Connection",
       "generationHeading": "Generation",
+      "modelsHeading": "Models",
+      "models": {
+        "label": "Models to use",
+        "help": "Unchecked models are not offered in the model list.",
+        "notListed": "Not on the endpoint",
+        "needOne": "Keep at least one model",
+        "filterLabel": "Hide models the endpoint does not have",
+        "filterHelp": "Removes models that are missing from the endpoint's model list. If the list cannot be fetched, all models are offered.",
+        "loading": "Loading…",
+        "loadFailed": "Could not load the model settings",
+        "retry": "Reload"
+      },
+      "limits": {
+        "heading": "Parallel runs",
+        "maxConcurrentLabel": "Concurrent runs",
+        "perMinuteLabel": "Per-minute limits",
+        "perMinuteHelp": "Match the limits of your endpoint. Models with their own value are counted separately; the rest are counted together.",
+        "openAiLimitsLink": "Check your OpenAI limits",
+        "requests": "Requests",
+        "images": "Images",
+        "common": "Shared",
+        "unlimited": "No limit",
+        "useCommon": "Shared",
+        "invalidMaxConcurrent": "Enter an integer from 1 to {max}",
+        "invalidPerMinute": "Enter an integer from 1 to {max}, or leave it empty"
+      },
       "svgAuthorModel": {
         "label": "SVG author model",
         "help": "The text model that writes the SVG from the reference image (GPT Image 2.6 SVG output). Leave empty to use the default model. Its tokens are billed on top of the image."
@@ -948,6 +976,43 @@
         "invalid": "Enter an integer between 1 and 180",
         "resetToDefault": "Reset to default ({default} min)",
         "resetPending": "Saving will reset this to the default ({default} min)."
+      }
+    },
+    "gemini": {
+      "intro": "Lets you pick Nano Banana 3, the image model of Google's Gemini API, as a model (experimental). For now only generation and editing with reference images are supported.",
+      "useHeading": "Use",
+      "useCardTitle": "Gemini",
+      "enabledStatus": "Enabled",
+      "enabledNoKeyStatus": "Enabled (cannot be used: no API key)",
+      "disabledStatus": "Disabled",
+      "externalNotice": "When enabled, prompts and input images are sent to Google's Gemini API. Where they are processed cannot be limited to Japan. Image generation has no free tier; every run is billed.",
+      "enable": "Enable",
+      "disable": "Disable",
+      "enabledToast": "Gemini enabled",
+      "disabledToast": "Gemini disabled",
+      "locked": "Gemini runs are queued or running, so this cannot be changed. Change it after they finish.",
+      "saveFailed": "Could not save",
+      "cancel": "Cancel",
+      "key": {
+        "heading": "API key",
+        "cardTitle": "Gemini API key",
+        "setFromScreen": "Set",
+        "setFromEnv": "Set (environment variable)",
+        "unset": "Not set",
+        "help": "Use a paid-tier API key created in Google AI Studio. The value is never shown on screen or returned by the server.",
+        "envHelp": "GEMINI_API_KEY in the environment (.env) takes precedence, so it cannot be changed or removed here.",
+        "set": "Set",
+        "replace": "Replace",
+        "delete": "Delete",
+        "dialogTitle": "Gemini API key",
+        "dialogHelp": "Before saving, the key is checked with a free API call (the model list).",
+        "inputLabel": "API key",
+        "submit": "Check and save",
+        "saving": "Checking…",
+        "saved": "API key saved",
+        "deleted": "API key deleted",
+        "deleteConfirmMessage": "Delete the Gemini API key?",
+        "deleteConfirmWarning": "After deleting it, Gemini runs are not possible until a key is set again."
       }
     },
     "tagDictionary": {
@@ -1808,9 +1873,9 @@
       "loadFailed": "Failed to load"
     },
     "inputTiles": {
-      "heading": "Input images",
       "movePrev": "Move earlier",
-      "moveNext": "Move later"
+      "moveNext": "Move later",
+      "addImage": "Image"
     },
     "inputChips": {
       "label": "Input",
@@ -1847,7 +1912,7 @@
       "submitting": "Starting run...",
       "generate": "Generate",
       "generateRepeat": "Generate ×{count}",
-      "submittedNotice": "Generation started. Progress appears in the result area above",
+      "submittedNotice": "Generation started. Progress appears in the result area",
       "openSettings": "Open settings",
       "modelLabel": "Model",
       "providerUnavailableSuffix": " (unavailable)",
@@ -1865,7 +1930,12 @@
       "maskRequired": "This model requires a mask to run",
       "maskUnsupported": "The selected model does not support masks. Remove the mask or choose a model that supports masks.",
       "repeatInvalid": "Repeat must be a whole number from {min} to {max}",
-      "viewComfyWorkflow": "View workflow"
+      "viewComfyWorkflow": "View workflow",
+      "otherParamsChanged": "{count} changed",
+      "hiddenSettings": {
+        "label": "Settings below",
+        "more": "{count} more"
+      }
     },
     "resultPane": {
       "viewModeGroup": "View",
@@ -1907,7 +1977,9 @@
       "undoAction": "Undo",
       "inputPrefix": "Input · {width} × {height}",
       "repeatProgress": "Repeat {index} / {total}",
-      "workflow": "Workflow"
+      "workflow": "Workflow",
+      "recentHeading": "Continue from a recent image",
+      "openHistory": "Open history"
     },
     "runPromptActions": {
       "insertIntoPrompt": "Insert into prompt",
@@ -1962,7 +2034,9 @@
       "totalCount": "{total} images in total",
       "totalCountTooMany": "{total} images in total (over the limit of {max}; cannot run)",
       "boolOn": "On",
-      "boolOff": "Off"
+      "boolOff": "Off",
+      "increase": "Increase {label}",
+      "decrease": "Decrease {label}"
     },
     "repeat": {
       "label": "Repeat",
@@ -2062,7 +2136,9 @@
           },
           "label": "2160 × 3840 (4K portrait, experimental)"
         }
-      ]
+      ],
+      "ratioGroup": "Aspect ratio",
+      "ratioAuto": "Auto"
     },
     "sizeValidation": {
       "positiveInteger": "width and height must be positive integers",
@@ -2124,7 +2200,22 @@
       "none": "None"
     },
     "gifNotInput": "GIF and SVG images cannot be used as input",
-    "gifInputsPresent": "Inputs include a GIF or SVG image. Remove it"
+    "gifInputsPresent": "Inputs include a GIF or SVG image. Remove it",
+    "modelSwitch": {
+      "adjusted": "Adjusted for this model: {changes}",
+      "restored": "Restored your previous settings",
+      "change": "{name} → {value}",
+      "separator": ", ",
+      "more": "{listed}, and {count} more",
+      "none": "none",
+      "auto": "auto",
+      "unspecified": "unspecified",
+      "size": "Size",
+      "inputImages": "Input images",
+      "imageCount": "{count}",
+      "mask": "Mask",
+      "regions": "Region instructions"
+    }
   },
   "sketch": {
     "title": "Draw a sketch",

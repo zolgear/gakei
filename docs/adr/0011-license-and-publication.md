@@ -1,60 +1,60 @@
-# ADR-0011: ライセンスとソースの公開
+# ADR-0011: License and source publication
 
 **Status:** Proposed
 **Date:** 2026-09-23
 
 ## Context
 
-GAKEI のソースを OSS として公開したい。これまでリポジトリは private で、ライセンスを定めていなかった。
+We want to publish the GAKEI source as OSS. Until now the repository has been private and had no license.
 
-公開の前に確認したこと:
+What we checked before publishing:
 
-- **著作権者:** 個人(Toru Suzuki)。職務著作ではない。
-- **依存のライセンス:** 本体のライセンスを縛るものはない。
-  - backend の直接依存は MIT(fastapi、sqlalchemy、alembic、pydantic-settings)、BSD-3-Clause(uvicorn、httpx、websockets)、MIT-CMU(pillow)、Apache-2.0(openai、python-multipart)。
-  - 推移的依存の certifi は MPL-2.0。ファイル単位のコピーレフトで、無改変のまま使う限り本体に影響しない。
-  - frontend のバンドルに入るのは MIT(react、react-dom、react-router、@tanstack/react-query、@xyflow/react、react-zoom-pan-pinch)と、OFL-1.1 のフォント(@fontsource の IBM Plex Sans JP、JetBrains Mono)。
-  - lightningcss(MPL-2.0)はビルド時だけ使い、成果物に入らない。
-  - GPL、LGPL、AGPL、独自ライセンスのものはない。
-- **秘密情報:** `.env`(API キー)、`data/`(生成画像と DB)は、最初から gitignore 済みで、履歴に入ったことがない。
-- **履歴と PR:** 過去のコミットと PR には、公開向けに整理する前の文書(個人名、特定の組織の事情)が含まれる。private リポジトリをそのまま public にすると、これらも公開される。履歴を書き換えて force-push しても、GitHub の PR の参照(`refs/pull/*`)に古いコミットが残る。
+- **Copyright holder:** an individual (Toru Suzuki). It is not a work made for hire.
+- **Licenses of dependencies:** none of them constrain the license of GAKEI itself.
+  - Direct backend dependencies are MIT (fastapi, sqlalchemy, alembic, pydantic-settings), BSD-3-Clause (uvicorn, httpx, websockets), MIT-CMU (pillow), and Apache-2.0 (openai, python-multipart).
+  - The transitive dependency certifi is MPL-2.0. This is file-level copyleft and does not affect GAKEI as long as certifi is used unmodified.
+  - The frontend bundle contains MIT packages (react, react-dom, react-router, @tanstack/react-query, @xyflow/react, react-zoom-pan-pinch) and OFL-1.1 fonts (IBM Plex Sans JP and JetBrains Mono from @fontsource).
+  - lightningcss (MPL-2.0) is used only at build time and does not end up in the output.
+  - Nothing is under GPL, LGPL, AGPL, or a proprietary license.
+- **Secrets:** `.env` (API key) and `data/` (generated images and the DB) have been in gitignore from the start and have never been in the history.
+- **History and PRs:** past commits and PRs contain documents from before they were cleaned up for publication (personal names, circumstances of a specific organization). Making the private repository public as it is would publish these too. Even if we rewrite the history and force-push, old commits remain in GitHub's PR refs (`refs/pull/*`).
 
 ## Decision
 
-1. **ライセンスは Apache License 2.0。** リポジトリ直下に `LICENSE`(全文)と `NOTICE`(`Copyright 2026 Toru Suzuki`)を置く。`backend/pyproject.toml` と `frontend/package.json` にも `Apache-2.0` と書く。`frontend/package.json` の `"private": true` は npm への誤公開を防ぐために残す。
-2. **公開用のリポジトリは新しく作る。** 公開向けに整理した時点の main を1つのコミットにまとめ、そこから履歴を始める。今の private リポジトリは改名して archive し、公開前の履歴と PR の保管場所として残す。以後の開発は公開リポジトリで行う。
-3. **公開する文書から、個人名と特定の組織の事情を除く。** ADR の設計上の要件(セルフホスト、日本国内、単一組織向け、Entra ID、証跡)はそのまま残し、表現だけを一般化する。
-4. **プロジェクト名は GAKEI。** 表示名は大文字で書く。パッケージ名や localStorage のキーなどの識別子は、小文字の `gakei` のまま変えない。
+1. **The license is Apache License 2.0.** Put `LICENSE` (full text) and `NOTICE` (`Copyright 2026 Toru Suzuki`) at the repository root. Also write `Apache-2.0` in `backend/pyproject.toml` and `frontend/package.json`. Keep `"private": true` in `frontend/package.json` to prevent accidental publication to npm.
+2. **Create a new repository for publication.** Squash main, as of the point where it is cleaned up for publication, into one commit and start the history from there. Rename and archive the current private repository, and keep it as the store for the pre-publication history and PRs. Development from then on happens in the public repository.
+3. **Remove personal names and the circumstances of a specific organization from the published documents.** The design requirements in the ADRs (self-hosted, within Japan, for a single organization, Entra ID, audit trail) stay as they are; only the wording is generalized.
+4. **The project name is GAKEI.** Write the display name in uppercase. Identifiers such as package names and localStorage keys stay lowercase `gakei`.
 
-ソースを公開することは、ADR-0001 の非ゴール「外部公開」とは別の話である。あちらは、サービスを外部の利用者に提供しないという意味で、この決定の後も変わらない。
+Publishing the source is separate from the non-goal "external publication" in ADR-0001. That one means we do not offer the service to external users, and it does not change with this decision.
 
 ## Options Considered
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: Apache-2.0(採用) | 特許の許諾と特許訴訟時の許諾終了が明文化されている。NOTICE の仕組みがある。依存の openai SDK と同じ |
-| B: MIT | 短く単純。特許の条項がない |
-| C: GPL / AGPL | 利用者に改変部分の公開を求めることになる。組織内でセルフホストして改変する使い方と相性が悪い |
+| A: Apache-2.0 (adopted) | Spells out the patent grant and its termination on patent litigation. Has the NOTICE mechanism. Same as the openai SDK, a dependency |
+| B: MIT | Short and simple. No patent clause |
+| C: GPL / AGPL | Would require users to publish their modifications. A poor fit for self-hosting and modifying within an organization |
 
-公開の方法:
+How to publish:
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: 新しいリポジトリを1コミットから始める(採用) | 旧履歴と PR が確実に外に出ない。旧 PR の議論は private 側でしか見られない |
-| B: 履歴を書き換えて同じリポジトリを公開する | PR と履歴が残るが、PR の参照に古いコミットが残り、完全には消せない |
+| A: Start a new repository from one commit (adopted) | The old history and PRs are certain not to get out. Discussions in old PRs can be seen only on the private side |
+| B: Rewrite the history and publish the same repository | PRs and history remain, but old commits stay in the PR refs and cannot be fully erased |
 
 ## Consequences
 
-- 誰でも利用、改変、再配布できる。再配布する側は LICENSE と NOTICE を添える。
-- 公開リポジトリの `git log` や `git blame` は公開の時点より前に遡れない。経緯は ADR で追う。
-- dist やコンテナイメージを配布物として出すときは、同梱する依存(React や @fontsource のフォントなど)のライセンス表記を別途用意する。
-- 設定画面の末尾に「GAKEI について」を置き、著作権表示、ライセンス(LICENSE へのリンク)、GitHub のリポジトリへのリンク、同梱している主な依存のクレジット(名前、ライセンス、URL)を出す(2026-09-24)。依存の一覧はフロントのコードに持ち、`package.json` と `pyproject.toml` の直接依存と食い違ったらテストで落とす。これは画面上の案内で、配布物に添えるライセンス全文の代わりにはならない(Action Item 4 は残る)。
-- 2026-09-25 改訂: 依存のクレジットの一覧は画面から外した。依存のライセンスは GitHub 側の LICENSE を正とし、画面には著作権表示、ライセンス、GitHub のリポジトリへのリンクだけを出す(商用ライセンスの依存を同梱する場合は、改めて表示を検討する)。一覧と、直接依存との食い違いを検出するテストも削除した。
+- Anyone can use, modify, and redistribute it. Those who redistribute it include LICENSE and NOTICE.
+- `git log` and `git blame` in the public repository cannot go back before the point of publication. Use the ADRs to follow the background.
+- When dist or a container image is released as a distributable, prepare the license notices of the bundled dependencies (React, the @fontsource fonts, and so on) separately.
+- Put "About GAKEI" at the end of the settings screen, showing the copyright notice, the license (a link to LICENSE), a link to the GitHub repository, and credits for the main bundled dependencies (name, license, URL) (2026-09-24). The list of dependencies lives in the frontend code, and a test fails if it disagrees with the direct dependencies in `package.json` and `pyproject.toml`. This is information on screen and does not replace the full license texts that accompany a distributable (Action Item 4 remains).
+- Amended 2026-09-25: the list of dependency credits was removed from the screen. For the licenses of dependencies, the LICENSE on GitHub is authoritative, and the screen shows only the copyright notice, the license, and a link to the GitHub repository (if we bundle a dependency with a commercial license, we will reconsider showing it). The list and the test that detected disagreement with the direct dependencies were also deleted.
 
 ## Action Items
 
-1. [x] `LICENSE`、`NOTICE`、パッケージのライセンス欄を追加する
-2. [x] ADR、CLAUDE.md、README から個人名と特定の組織の事情を除く
-3. [ ] 公開の準備ができたら、private リポジトリを改名して archive し、公開リポジトリを作る
-4. [x] 配布物を出すときに、第三者のライセンス表記を用意する(ADR-0021 4章。ビルド時に生成し、API と GitHub Release に添付(2026-09-27))
-5. [x] 設定画面に「GAKEI について」(著作権、ライセンス、GitHub)を置く(2026-09-24。依存のクレジットは 2026-09-25 に外した)
+1. [x] Add `LICENSE`, `NOTICE`, and the license fields of the packages
+2. [x] Remove personal names and the circumstances of a specific organization from the ADRs, CLAUDE.md, and README
+3. [ ] When ready to publish, rename and archive the private repository and create the public repository
+4. [x] Prepare third-party license notices when releasing distributables (ADR-0021 section 4. Generated at build time, served by the API, and attached to the GitHub Release (2026-09-27))
+5. [x] Put "About GAKEI" (copyright, license, GitHub) in the settings screen (2026-09-24. The dependency credits were removed on 2026-09-25)

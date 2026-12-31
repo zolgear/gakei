@@ -29,10 +29,28 @@
 }
 
 .pane[data-layout='sidebar'] .promptTextarea {
-  height: 160px;
+  height: 132px;
   min-height: 96px;
   max-height: 60vh;
   resize: vertical;
+  /* 枠は入力の枠(ComposerCard)が持つ。 */
+  padding: 4px 4px 20px;
+  background: transparent;
+  border: 0;
+  font-size: 15px;
+}
+
+/* 1行の項目(ファイル形式・グループ・その他など)。続くときは罫線だけで区切り、間隔を詰める。 */
+.paramRow {
+  border-top: 1px solid var(--color-border);
+}
+
+.paramRow + .paramRow {
+  margin-top: calc(-1 * var(--param-row-gap, 8px));
+}
+
+.pane[data-layout='sidebar'] {
+  --param-row-gap: 12px;
 }
 
 .grid {
@@ -114,6 +132,10 @@
   color: var(--color-text-faint);
 }
 
+.charCount[data-over] {
+  color: var(--color-danger);
+}
+
 .actionsSpacer {
   flex-grow: 1;
 }
@@ -137,20 +159,26 @@
 }
 
 .submitButton:disabled {
-  opacity: 0.5;
+  opacity: 1;
+  background: var(--color-header-band);
+  color: var(--color-text-muted);
 }
 
-/* サイドバー配置(`SubmitControls` の variant="stacked")。参考価格を右寄せの独立行にし、
-   ボタン自体は列の幅いっぱいに広げる。 */
-.priceLine {
-  display: flex;
-  justify-content: flex-end;
-}
-
+/* サイドバー配置(`SubmitControls` の variant="stacked")。列の幅いっぱいに広げ、参考価格を中に入れる。 */
 .submitButton[data-variant='stacked'] {
   width: 100%;
   justify-content: center;
-  min-height: 40px;
+  min-height: 44px;
+  border-radius: var(--radius-lg);
+  font-size: 15px;
+}
+
+/* ボタンの中の参考価格(PriceEstimate の `.price` の薄い色を、ボタンの文字色にそろえる)。 */
+.submitButton[data-variant='stacked'] > span {
+  font-size: 12px;
+  font-weight: 500;
+  color: inherit;
+  cursor: inherit;
 }
 
 .shortcutBadge {
@@ -230,14 +258,13 @@
 .otherDetails {
   grid-column: span 2;
   min-width: 0;
-  border-top: 1px solid var(--color-border);
-  padding-top: 6px;
 }
 
 .otherSummary {
   cursor: pointer;
-  font-size: 11px;
-  color: var(--color-text-faint);
+  min-height: 36px;
+  font-size: 13px;
+  color: var(--color-text-muted);
   list-style: none;
   display: flex;
   align-items: center;
@@ -246,6 +273,34 @@
 
 .otherSummary::-webkit-details-marker {
   display: none;
+}
+
+/* 開閉の印。開くと下を向く。 */
+.otherSummary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin: 0 7px 0 4px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.otherDetails[open] > .otherSummary::after {
+  transform: rotate(45deg);
+}
+
+.otherSummary > :first-child {
+  flex-grow: 1;
+}
+
+.otherSummary:hover {
+  color: var(--color-text);
+}
+
+.otherChanged {
+  font-size: 12px;
+  color: var(--color-text);
 }
 
 .otherBody {

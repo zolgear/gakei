@@ -111,6 +111,26 @@ export type SearchPromptSetItemHit = components['schemas']['SearchPromptSetItemH
 export type OpenAIKeyStatus = components['schemas']['OpenAIKeyStatusResponse']
 export type OpenAIBaseUrlStatus = components['schemas']['OpenAIBaseUrlStatusResponse']
 
+export type OpenAIModelsSettings = components['schemas']['OpenAIModelsSettingsResponse']
+export type OpenAIModelsSettingsUpdateRequest = components['schemas']['OpenAIModelsSettingsUpdateRequest']
+export type OpenAIRunLimits = components['schemas']['OpenAIRunLimitsResponse']
+export type OpenAIRunLimitsUpdateRequest = components['schemas']['OpenAIRunLimitsUpdateRequest']
+
+// -- OpenAI concurrency and per-minute limits (ADR-0065) ----------------------------
+
+export function getOpenAiRunLimits(): Promise<OpenAIRunLimits> {
+  return request('/api/settings/openai-run-limits')
+}
+
+/** Omitted keys are left unchanged. A `null` per-minute limit means no limit. `models` replaces the whole list. */
+export function updateOpenAiRunLimits(body: OpenAIRunLimitsUpdateRequest): Promise<OpenAIRunLimits> {
+  return request('/api/settings/openai-run-limits', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
 // -- 全般設定(moderation、ComfyUI タイムアウト。ADR-0009、ADR-0013 7章) -------------
 
 export type GeneralSettingsResponse = components['schemas']['GeneralSettingsResponse']
@@ -1262,6 +1282,21 @@ export function deleteOpenAiBaseUrl(): Promise<OpenAIBaseUrlStatus> {
   return request('/api/settings/openai-base-url', { method: 'DELETE' })
 }
 
+// -- OpenAI の使うモデル(ADR-0017 4章) ---------------------------------------------
+
+export function getOpenAiModelsSettings(): Promise<OpenAIModelsSettings> {
+  return request('/api/settings/openai-models')
+}
+
+/** 省略したキーは変更しない。 */
+export function updateOpenAiModelsSettings(body: OpenAIModelsSettingsUpdateRequest): Promise<OpenAIModelsSettings> {
+  return request('/api/settings/openai-models', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
 // -- 全般設定(moderation、ComfyUI タイムアウト。ADR-0009、ADR-0013 7章) -------------
 
 export function getGeneralSettings(): Promise<GeneralSettingsResponse> {
@@ -1522,6 +1557,36 @@ export function setSdWebuiCredentials(username: string, password: string): Promi
 
 export function deleteSdWebuiCredentials(): Promise<SdWebuiStatus> {
   return request('/api/sdwebui/credentials', { method: 'DELETE' })
+}
+
+// -- Gemini (Nano Banana 3, experimental, ADR-0064) -----------------------------------
+// No part of the key is returned (only whether it is set and its source). Changes are admin-only.
+
+export type GeminiStatus = components['schemas']['GeminiStatusResponse']
+
+export function getGeminiStatus(): Promise<GeminiStatus> {
+  return request('/api/gemini/status')
+}
+
+/** Before saving, the server checks the key with a free API (an invalid key gives 400 and is not saved). */
+export function setGeminiKey(apiKey: string): Promise<GeminiStatus> {
+  return request('/api/gemini/key', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ api_key: apiKey }),
+  })
+}
+
+export function deleteGeminiKey(): Promise<GeminiStatus> {
+  return request('/api/gemini/key', { method: 'DELETE' })
+}
+
+export function setGeminiEnabled(enabled: boolean): Promise<GeminiStatus> {
+  return request('/api/gemini/enabled', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  })
 }
 
 /** WebUI にチェックポイントと LoRA の一覧を読み直させ、GAKEI の一覧のキャッシュも捨てる(管理者だけ)。 */

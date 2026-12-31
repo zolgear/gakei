@@ -220,6 +220,7 @@
     "errorCodes": {
       "contentFilter": "コンテンツフィルターにより拒否されました",
       "rateLimited": "レート制限により失敗しました(しばらくしてから再実行してください)",
+      "quotaExceeded": "残高または予算の上限に達しています。支払いの設定か、接続先の予算を確認してください",
       "interrupted": "サーバーの再起動により中断されました",
       "missingApiKey": "APIキーが設定されていません",
       "authError": "認証に失敗しました",
@@ -323,6 +324,7 @@
       "embeddings": "埋め込み",
       "comfyui": "ComfyUI",
       "sdwebui": "SD WebUI",
+      "gemini": "Gemini",
       "tagDictionary": "タグ辞書",
       "mcp": "MCP",
       "mods": "Mod",
@@ -357,6 +359,32 @@
     "openai": {
       "connectionHeading": "接続",
       "generationHeading": "生成",
+      "modelsHeading": "モデル",
+      "models": {
+        "label": "使うモデル",
+        "help": "チェックを外したモデルは、モデルの選択肢に出しません。",
+        "notListed": "接続先にありません",
+        "needOne": "少なくとも1つのモデルを残してください",
+        "filterLabel": "接続先に無いモデルを出さない",
+        "filterHelp": "接続先のモデル一覧に無いモデルを、選択肢から外します。一覧を取得できない接続先では、すべて出します。",
+        "loading": "読み込み中…",
+        "loadFailed": "モデルの設定を読み込めませんでした",
+        "retry": "再読み込み"
+      },
+      "limits": {
+        "heading": "並列実行",
+        "maxConcurrentLabel": "同時に実行する数",
+        "perMinuteLabel": "1分あたりの上限",
+        "perMinuteHelp": "接続先の上限に合わせてください。値を入れたモデルは単独で、ほかのモデルは合計で数えます。",
+        "openAiLimitsLink": "OpenAI の上限を確認",
+        "requests": "リクエスト数",
+        "images": "画像数",
+        "common": "共通",
+        "unlimited": "制限なし",
+        "useCommon": "共通",
+        "invalidMaxConcurrent": "1〜{max} の整数を入れてください",
+        "invalidPerMinute": "1〜{max} の整数を入れるか、空欄にしてください"
+      },
       "svgAuthorModel": {
         "label": "SVG を書くモデル",
         "help": "SVG の出力(GPT Image 2.6)で、参照の画像から SVG を書くテキストのモデル。空欄なら既定のモデルを使います。料金は画像の分に、このモデルのトークンの分が加わります。"
@@ -948,6 +976,43 @@
         "invalid": "1〜180の整数を入力してください",
         "resetToDefault": "既定値({default}分)に戻す",
         "resetPending": "保存すると既定値({default}分)に戻ります"
+      }
+    },
+    "gemini": {
+      "intro": "Google の Gemini API の画像生成モデル Nano Banana 3 を、モデルとして選べるようにします(実験的機能)。今は生成と、参照画像を使う編集だけです。",
+      "useHeading": "利用",
+      "useCardTitle": "Gemini",
+      "enabledStatus": "有効",
+      "enabledNoKeyStatus": "有効(API キーが未設定のため使えません)",
+      "disabledStatus": "無効",
+      "externalNotice": "有効にすると、プロンプトと入力画像を Google の Gemini API に送ります。処理の場所は日本国内に限れません。画像の生成に無料枠は無く、実行のたびに課金されます。",
+      "enable": "有効にする",
+      "disable": "無効にする",
+      "enabledToast": "Gemini を有効にしました",
+      "disabledToast": "Gemini を無効にしました",
+      "locked": "Gemini の実行が待機中か実行中のため、変更できません。終わってから変更してください。",
+      "saveFailed": "保存できませんでした",
+      "cancel": "キャンセル",
+      "key": {
+        "heading": "API キー",
+        "cardTitle": "Gemini API キー",
+        "setFromScreen": "設定済み",
+        "setFromEnv": "設定済み(環境変数)",
+        "unset": "未設定",
+        "help": "Google AI Studio で作った、有料枠の API キーを使います。値は画面にもサーバーの応答にも出ません。",
+        "envHelp": "環境変数(.env)の GEMINI_API_KEY が優先されるため、画面からは変更・削除できません。",
+        "set": "設定する",
+        "replace": "差し替える",
+        "delete": "削除する",
+        "dialogTitle": "Gemini API キー",
+        "dialogHelp": "保存の前に、料金のかからない API(モデルの一覧)でキーを確かめます。",
+        "inputLabel": "API キー",
+        "submit": "確かめて保存",
+        "saving": "確かめています…",
+        "saved": "API キーを保存しました",
+        "deleted": "API キーを削除しました",
+        "deleteConfirmMessage": "Gemini の API キーを削除しますか?",
+        "deleteConfirmWarning": "削除すると、キーを設定し直すまで Gemini で実行できません。"
       }
     },
     "tagDictionary": {
@@ -1808,9 +1873,9 @@
       "loadFailed": "読み込みに失敗しました"
     },
     "inputTiles": {
-      "heading": "入力画像",
       "movePrev": "前へ",
-      "moveNext": "後ろへ"
+      "moveNext": "後ろへ",
+      "addImage": "画像"
     },
     "inputChips": {
       "label": "入力",
@@ -1847,7 +1912,7 @@
       "submitting": "実行を開始しています...",
       "generate": "生成",
       "generateRepeat": "生成 ×{count}",
-      "submittedNotice": "生成を開始しました。進み具合は上の結果エリアに出ます",
+      "submittedNotice": "生成を開始しました。進み具合は結果エリアに出ます",
       "openSettings": "設定を開く",
       "modelLabel": "モデル",
       "providerUnavailableSuffix": "(接続できません)",
@@ -1865,7 +1930,12 @@
       "maskRequired": "このモデルの実行にはマスクが必要です",
       "maskUnsupported": "選んだモデルはマスクに対応していません。マスクを外すか、マスク対応のモデルを選んでください",
       "repeatInvalid": "繰り返し回数は {min}〜{max} の整数にしてください",
-      "viewComfyWorkflow": "ワークフローを見る"
+      "viewComfyWorkflow": "ワークフローを見る",
+      "otherParamsChanged": "{count} 件を変更",
+      "hiddenSettings": {
+        "label": "下に隠れている設定",
+        "more": "ほか {count}"
+      }
     },
     "resultPane": {
       "viewModeGroup": "表示",
@@ -1907,7 +1977,9 @@
       "undoAction": "元に戻す",
       "inputPrefix": "入力 · {width} × {height}",
       "repeatProgress": "繰り返し {index} / {total}",
-      "workflow": "ワークフロー"
+      "workflow": "ワークフロー",
+      "recentHeading": "最近の画像から続ける",
+      "openHistory": "履歴を開く"
     },
     "runPromptActions": {
       "insertIntoPrompt": "プロンプトに挿入",
@@ -1962,7 +2034,9 @@
       "totalCount": "合計 {total} 枚",
       "totalCountTooMany": "合計 {total} 枚({max} 枚を超えるため実行できません)",
       "boolOn": "オン",
-      "boolOff": "オフ"
+      "boolOff": "オフ",
+      "increase": "{label}を増やす",
+      "decrease": "{label}を減らす"
     },
     "repeat": {
       "label": "繰り返し",
@@ -2062,7 +2136,9 @@
           },
           "label": "2160 × 3840(4K 縦・実験的)"
         }
-      ]
+      ],
+      "ratioGroup": "縦横比",
+      "ratioAuto": "自動"
     },
     "sizeValidation": {
       "positiveInteger": "width と height は正の整数である必要があります",
@@ -2124,7 +2200,22 @@
       "none": "なし"
     },
     "gifNotInput": "GIF と SVG の画像は入力に使えません",
-    "gifInputsPresent": "入力に GIF か SVG の画像があります。外してください"
+    "gifInputsPresent": "入力に GIF か SVG の画像があります。外してください",
+    "modelSwitch": {
+      "adjusted": "モデルに合わせました: {changes}",
+      "restored": "元の設定に戻しました",
+      "change": "{name} → {value}",
+      "separator": "、",
+      "more": "{listed}、ほか {count} 件",
+      "none": "なし",
+      "auto": "自動",
+      "unspecified": "未指定",
+      "size": "サイズ",
+      "inputImages": "入力画像",
+      "imageCount": "{count} 枚",
+      "mask": "マスク",
+      "regions": "領域の指示"
+    }
   },
   "sketch": {
     "title": "スケッチを描く",

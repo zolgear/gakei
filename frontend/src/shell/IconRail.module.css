@@ -7,8 +7,7 @@
   align-items: center;
   gap: 4px;
   padding: 8px 0;
-  background: var(--color-bg-sunken);
-  border-right: 1px solid var(--color-border);
+  background: var(--color-bg-base);
 }
 
 .item {
@@ -39,12 +38,7 @@
   color: var(--color-text);
 }
 
-/* 右側配置(実験中、AppShell.tsx の RESOURCE_SIDE): 境界線を左に、選択中の帯を右端に。 */
-[data-side='right'] .rail {
-  border-right: 0;
-  border-left: 1px solid var(--color-border);
-}
-
+/* 右側配置(AppShell.tsx の RESOURCE_SIDE): 選択中の帯を右端に。 */
 [data-side='right'] .item {
   border-left: 0;
   border-right: 2px solid transparent;

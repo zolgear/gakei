@@ -1,91 +1,93 @@
-# タイトルとタグ(自動推定)
+# Titles and tags (automatic suggestions)
 
-GAKEI では画像にタイトルとタグを付けて、ストックや検索で探せます。タイトルとタグは画像ビューアの情報欄で付けたり直したりでき、自動で推定させることもできます(ADR-0024)。
+English | [日本語](ja/auto-tags.md)
 
-タイトルやタグが無い画像を文章で探したり、似た画像を並べたりするのは、別の機能の画像の埋め込みです([embeddings.md](embeddings.md))。自動タイトル・タグとは別に有効にします。
+In GAKEI, you can give images titles and tags and use them to find images in the stock and in search. You can add and edit them in the information panel of the image viewer, or have them suggested automatically (ADR-0024).
 
-## 自動と人の区別
+Finding images without titles or tags from a description, or listing similar images, is a separate feature: image embeddings ([embeddings.md](embeddings.md)). It is enabled separately from automatic titles and tags.
 
-- 自動で付いたタグは点線の枠で、人が付けたタグは塗りつぶしで表示します。自動で付いたタイトルは控えめな色で表示します。
-- 人が直したタイトルや、人が外したタグは、再推定しても上書きしません。
-- ログインを有効にしている場合、タイトルとタグを見たり直したりできるのは、その画像が見える本人だけです。タグの一覧と件数も、本人の画像だけで数えます(ADR-0025)。
+## Telling automatic and human entries apart
 
-## エンジン
+- Automatic tags have a dotted outline, and tags added by a person are filled in. Automatic titles are shown in a muted color.
+- Titles edited by a person and tags removed by a person are not overwritten when suggestions run again.
+- If sign-in is enabled, only the owner of an image can view and edit its title and tags. The tag list and its counts also cover only the owner's images (ADR-0025).
 
-管理者設定の「自動タイトル・タグ」(`/settings/annotation`)で、使うエンジンを選びます。どれも既定では無効です。スイッチ、モデルの選択、使い方、言語、上限、しきい値は、変えてからページ上部の「保存」を押すまで反映されません(ADR-0031)。モデルのダウンロード・削除と一括実行は、押したその場で行います。LLM と VLM の接続先は、別のページ「LLM の接続先」で登録します(下の「接続先と使い方」)。
+## Engines
 
-| エンジン | 付けるもの | 送信先 | 費用 |
+Choose the engines to use on the "Auto titles and tags" page of the admin settings (`/settings/annotation`). All of them are off by default. Changes to the switches, model selection, usage, languages, limit, and threshold do not take effect until you press "Save" at the top of the page (ADR-0031). Downloading or deleting a model and running a batch happen as soon as you press the button. Connections for the LLM and VLM are registered on a separate page, "LLM connections" (see "Connections and usage" below).
+
+| Engine | What it adds | Sent to | Cost |
 |---|---|---|---|
-| LLM | タイトル(プロンプトから推測) | OpenAI 互換 API | 呼び出しごとに課金(安い) |
-| VLM | タグ。プロンプトの無い画像ではタイトルも | OpenAI 互換 API | 呼び出しごとに課金 |
-| ONNX タガー(WD Tagger v3) | タグ(英語) | どこにも送らない(GAKEI の中で推定) | 無料 |
+| LLM | Titles (inferred from the prompt) | OpenAI-compatible API | Charged per call (low) |
+| VLM | Tags. Also titles for images without a prompt | OpenAI-compatible API | Charged per call |
+| ONNX tagger (WD Tagger v3) | Tags (in English) | Nowhere (runs inside GAKEI) | Free |
 
-- **LLM と VLM は、プロンプトや画像を、選んだ接続先に送ります。** 送り先は次の「接続先と使い方」で決めます。
-- VLM に使うモデルは、画像入力に対応している必要があります。
-- LLM と VLM の呼び出しには 1 時間あたりの上限があります(既定 100 回)。回数は接続先ごとに数え、上限の値はすべての接続先で共通です。上限に達した推定は失敗にならず、その接続先の枠が空くまで待ちます(ほかの接続先を使う画像は先に進みます)。
-- **ONNX タガー**は SmilingWolf の WD Tagger v3(Apache-2.0)です。イラスト向けで、写真には向きません。モデル(約 380MB〜1.3GB)は配布物に含まれていないので、設定画面の「ダウンロード」ボタンで Hugging Face からダウンロードします。ダウンロードしたモデルは `DATA_DIR/models/` に保存されます。
+- **The LLM and VLM send prompts and images to the connection you choose.** Set the destination as described in "Connections and usage" below.
+- The VLM model must accept image input.
+- LLM and VLM calls have an hourly limit (100 by default). Calls are counted per connection, and the same limit applies to every connection. When the limit is reached, suggestions do not fail; they wait until that connection has room again (images that use other connections go ahead).
+- **The ONNX tagger** is WD Tagger v3 by SmilingWolf (Apache-2.0). It is made for illustrations and is not suited to photos. The model (about 380MB to 1.3GB) is not included with GAKEI, so download it from Hugging Face with the "Download" button on the settings page. Downloaded models are stored in `DATA_DIR/models/`.
 
-### 接続先と使い方
+### Connections and usage
 
-LLM と VLM の送り先は、管理者設定の「LLM の接続先」で登録した接続先から、「自動タイトル・タグ」の「使い方」で選びます(ADR-0024 8章、ADR-0032)。
+For the LLM and VLM, you choose the destination under "Usage" on the "Auto titles and tags" page, from the connections registered on the "LLM connections" page of the admin settings (ADR-0024 section 8, ADR-0032).
 
-- **接続先:** 管理者設定の「LLM の接続先」(`/settings/llm-connections`)で登録します。LLM だけでなく VLM(画像を読むモデル)もこの接続先を使います。名前、Base URL、API 形式(Responses / Chat Completions)、キー(任意)を持つ送り先を、いくつでも登録できます。一覧のカードの「接続先を追加」「編集」で開くダイアログで登録します。
-  - 「OpenAI の設定」は最初からある接続先で、OpenAI の設定(キーと Base URL)をそのまま使います。名前・Base URL・キーは変えられず、削除もできません(API 形式、接続先の区分、構造化出力の対応は変えられます)。
-  - **構造化出力:** 接続先が JSON のスキーマを指定した応答(Structured Outputs)に対応するかを、「自動」(既定)/「対応する」/「対応しない」から選びます。領域の検出(対応しなければスキーマを付けずに送る)と、ComfyUI のワークフローの「アシスタントで推定」が使います。「自動」では OpenAI の公式の接続先だけを対応とみなすので、OpenAI 互換のプロキシ経由で OpenAI のモデルにつなぐときなどは「対応する」を選びます(ADR-0032 の 2026-10-21 の追記)。
-  - 追加した接続先のキーは、DB ではなく `DATA_DIR/secrets.json` に保存し、画面には設定済みかどうかだけを出し、キーの一部も出しません。キーを設定しなければダミーのキーを送ります(OpenAI のキーは送りません)。
-  - Responses API に対応していないサーバーでは、API 形式で Chat Completions を選びます。
-  - カードには、その接続先を使っている機能(「自動タイトル・タグ」「既定の送り先」など)が出ます。使っている機能がある接続先は削除できません(自動タイトル・タグでは、使い方のどこかのマスで選んでいる接続先)。
-- **既定の送り先:** 「LLM の接続先」のページの上で、「外部」と「ローカル」の「接続先 + モデル名」を決めます(ADR-0063)。自動タイトル・タグ、アシスタント、領域の検出、グループ名の候補は、機能ごとに接続先を選ばなければこれを使います。
-  - **外部:** 外部の画像サービスで作った画像と、アップロード・スケッチの画像に使います。何も決めなければ「OpenAI の設定」と `gpt-6-luna` です。
-  - **ローカル:** ローカル(手元)で作った画像に使います。決めなければ外部と同じです。
-  - 画像が外部かローカルかは、その画像を作った画像のプロバイダーの「接続先」(外部 / ローカル。ComfyUI はワークフローごとの値が優先)で決まります。ComfyUI の接続先は、既定では外部です。手元の ComfyUI で作った画像をローカルの送り先に送るには、ComfyUI の接続先を「ローカル」にします。
-  - 新しいモデルに変えるときは、既定の送り先だけを変えれば、機能ごとに選んでいないところはすべて変わります。
-- **使い方:** タイトル(LLM)とタグ(VLM)のそれぞれで、「外部の画像」「ローカルの画像」ごとに「接続先 + モデル名」を選べます。最初はすべて「既定の送り先」です。
-  - ONNX タガーのタグを LLM で訳すとき(「タグの言語」)は、その画像のタイトルの組を使います。
-  - ローカルの画像で別の接続先を選んだら、その画像は外部の接続先には送りません。その接続先で失敗しても外部には切り替えず、その推定は失敗になります。
-  - 推定の記録には、実際に使ったモデル名が残ります。
-- LLM と VLM を使うかどうか、言語、1 時間の上限、ONNX タガーは、組によらず 1 つの設定です。1 時間の上限は自動タイトル・タグの設定で、接続先ごとの直近 1 時間の呼び出し回数も「1 時間の上限」に出ます。
+- **Connections:** Register them on the "LLM connections" page of the admin settings (`/settings/llm-connections`). They are used not only for LLMs but also for VLMs (models that read images). You can register any number of destinations, each with a name, a base URL, an API style (Responses / Chat Completions), and a key (optional). Use the dialog that opens from "Add endpoint", or from "Edit" on a card in the list.
+  - "OpenAI settings" is a built-in connection that uses the OpenAI settings (key and base URL) as they are. Its name, base URL, and key cannot be changed, and it cannot be deleted (the API style, connection type, and structured outputs support can be changed).
+  - **Structured outputs:** Choose whether the connection supports responses that follow a JSON schema (Structured Outputs): "Auto" (default) / "Supported" / "Not supported". Region detection (which sends the request without a schema if it is not supported) and "Suggest with assistant" for ComfyUI workflows use this. "Auto" treats only the official OpenAI endpoint as supported, so choose "Supported" when, for example, you reach OpenAI models through an OpenAI-compatible proxy (see the 2026-10-21 addition to ADR-0032).
+  - Keys for connections you add are stored in `DATA_DIR/secrets.json`, not in the database. The screen shows only whether a key is set, never any part of it. If you do not set a key, a dummy key is sent (the OpenAI key is not sent).
+  - For a server that does not support the Responses API, choose Chat Completions as the API style.
+  - Each card shows the features that use the connection ("Auto titles and tags", "Default targets", and so on). A connection that a feature uses cannot be deleted (for automatic titles and tags, this means a connection selected in any cell under "Usage").
+- **Default targets:** At the top of the "LLM connections" page, set a connection and model name for "External" and for "Local" (ADR-0063). Automatic titles and tags, the assistant, region detection, and group name suggestions use these unless you choose a connection for that feature.
+  - **External:** Used for images made by external image services, and for uploaded and sketched images. If you set nothing, this is "OpenAI settings" with `gpt-6-luna`.
+  - **Local:** Used for images made locally. If you do not set it, it is the same as External.
+  - Whether an image is external or local depends on the "Connection type" (External / Local) of the image provider that made it (for ComfyUI, the workflow's own value takes priority). ComfyUI is External by default. To send images made with your own ComfyUI to the local target, set the connection type of ComfyUI to "Local".
+  - To move to a new model, change only the default targets. Every feature without its own choice follows.
+- **Usage:** For titles (LLM) and tags (VLM), you can choose a connection and model name separately for "External images" and "Local images". All of them start as "Default target".
+  - When an LLM translates the ONNX tagger's tags ("Tag language"), it uses the pair chosen for that image's title.
+  - If you choose a different connection for local images, those images are not sent to the external connection. If that connection fails, GAKEI does not switch to the external one, and the suggestion fails.
+  - The record of each suggestion keeps the name of the model that was actually used.
+- Whether to use the LLM and VLM, the languages, the hourly limit, and the ONNX tagger are single settings that apply to all pairs. The hourly limit belongs to automatic titles and tags, and "Hourly limit" also shows the number of calls to each connection in the last hour.
 
-**例: LiteLLM などの中継サーバー**(1 つの接続先で複数のモデルを出す)
+**Example: a relay server such as LiteLLM** (one connection offers several models)
 
-1. 「LLM の接続先」に LiteLLM を 1 つ登録します(例: Base URL `http://127.0.0.1:4000/v1`、LiteLLM のキー)。
-2. 既定の送り先の外部とローカルの両方でその接続先を選び、モデル名だけを変えます(例: 外部は `gpt-6-luna`、ローカルは `ollama/qwen3`)。
+1. Register LiteLLM once under "LLM connections" (for example, base URL `http://127.0.0.1:4000/v1` and your LiteLLM key).
+2. In the default targets, choose that connection for both External and Local, and change only the model name (for example, `gpt-6-luna` for External and `ollama/qwen3` for Local).
 
-**例: Ollama**(接続先とモデルが組になる)
+**Example: Ollama** (the connection and model go together)
 
-1. 「LLM の接続先」に Ollama を登録します(例: Base URL `http://127.0.0.1:11434/v1`、API 形式は Chat Completions、キーは空)。
-2. 既定の送り先の「ローカル」に Ollama と、画像入力に対応したモデル(例: `qwen2.5vl:7b`)を選びます。外部は「OpenAI の設定」のままにし、ComfyUI の接続先を「ローカル」にすれば、OpenAI で作った画像は OpenAI で、手元の ComfyUI で作った画像は手元の Ollama で推定します。
-3. タイトルだけ別のモデルにしたいときは、使い方の「ローカルの画像」のタイトルで Ollama と `qwen3:8b` を選びます。
+1. Register Ollama under "LLM connections" (for example, base URL `http://127.0.0.1:11434/v1`, API style Chat Completions, no key).
+2. For "Local" in the default targets, choose Ollama and a model that accepts image input (for example, `qwen2.5vl:7b`). Leave External as "OpenAI settings" and set the connection type of ComfyUI to "Local". Images made with OpenAI are then processed by OpenAI, and images made with your own ComfyUI by your own Ollama.
+3. To use a different model only for titles, choose Ollama and `qwen3:8b` for titles under "Local images" in "Usage".
 
-以前の版で「推定専用の接続先(Base URL)とキー」を設定していた場合は、更新後の最初の起動で接続先「推定専用」に移り、使い方のマスがそれを使います。推定の送り先とモデルは変わりません。
+If you had set a connection (base URL) and key only for suggestions in an earlier version, they move to a connection named "Annotation only" the first time GAKEI starts after the update, and the cells under "Usage" use it. The destination and model for suggestions do not change.
 
-以前の版の「既定」と「ComfyUI の画像」の組は、それぞれ「外部の画像」と「ローカルの画像」のマスになります。「ComfyUI の画像」が「既定と同じ」だったマスには、「既定」の組が入ります。ComfyUI の画像をローカルの画像として扱うには、ComfyUI の接続先を「ローカル」にしてください(外部のままだと、ComfyUI の画像には「外部の画像」のマスを使います)。
+The "Default" and "ComfyUI images" pairs from earlier versions become the "External images" and "Local images" cells. Where "ComfyUI images" was "Same as default", the "Default" pair is filled in. To have ComfyUI images treated as local, set the connection type of ComfyUI to "Local" (if it stays External, ComfyUI images use the "External images" cells).
 
-### ONNX タガーのモデルとメモリ
+### ONNX tagger models and memory
 
-| モデル | ダウンロード | メモリ目安 | 1 枚の推定(参考) |
+| Model | Download | Approx. memory | Time per image (for reference) |
 |---|---|---|---|
-| wd-vit-tagger-v3(Base) | 約 380MB | 約 0.7 GB | 約 3.5 秒 |
-| wd-swinv2-tagger-v3(Base、既定) | 約 470MB | 約 0.8 GB | 約 4 秒 |
-| wd-eva02-large-tagger-v3(Large) | 約 1.3GB | 約 1.6 GB | 約 17 秒 |
+| wd-vit-tagger-v3 (Base) | About 380MB | About 0.7 GB | About 3.5 seconds |
+| wd-swinv2-tagger-v3 (Base, default) | About 470MB | About 0.8 GB | About 4 seconds |
+| wd-eva02-large-tagger-v3 (Large) | About 1.3GB | About 1.6 GB | About 17 seconds |
 
-- **GPU の無い環境では wd-swinv2-tagger-v3(Base)を推奨します。** wd-eva02-large-tagger-v3 は読み込みに多くのメモリを使い、1 枚の推定にも数倍の時間がかかります。
-- 以前の版で既定は wd-vit-tagger-v3 でした。モデルを一度も選ばずに wd-vit-tagger-v3 をダウンロードしていた環境は、更新後も wd-vit-tagger-v3 を使い続けます。切り替えるときは、管理者設定でモデルを選び直してください。
-- メモリ目安は、モデルを読み込んで 1 枚推定したときに GAKEI のプロセスが使うメモリの最大値です(Raspberry Pi 5、aarch64、4 コアでの実測を切り上げた値)。推定の時間も同じ機械での値で、CPU によって変わります。GAKEI 本体と OS の分は別に要ります。
-- 推定の前に空きメモリ(Linux の MemAvailable。コンテナではメモリ上限の残りも)を確かめ、目安より少なければモデルを読み込まずに、その画像の推定を失敗にします。メモリ不足でプロセスが落ちて、再起動のたびに同じモデルを読み込んでまた落ちる、という繰り返しを防ぐためです。Windows と macOS では確かめません。
-- 読み込んだモデルは、10 分使わなければメモリから解放します。
+- **Without a GPU, we recommend wd-swinv2-tagger-v3 (Base).** wd-eva02-large-tagger-v3 needs much more memory to load and takes several times longer per image.
+- In earlier versions, the default was wd-vit-tagger-v3. If you downloaded wd-vit-tagger-v3 without ever choosing a model, GAKEI keeps using it after the update. To switch, choose the model again in the admin settings.
+- The memory figure is the peak memory used by the GAKEI process when it loads the model and processes one image (measured on a Raspberry Pi 5, aarch64, 4 cores, and rounded up). The times are from the same machine and vary with the CPU. GAKEI itself and the OS need memory on top of this.
+- Before running, GAKEI checks the free memory (MemAvailable on Linux, and in a container also what is left of its memory limit). If there is less than the figure above, it does not load the model, and the suggestion for that image fails. This prevents a loop in which the process runs out of memory and crashes, then loads the same model and crashes again after every restart. It does not check on Windows or macOS.
+- A loaded model is released from memory after 10 minutes without use.
 
-## タグの言語
+## Tag language
 
-管理者設定の「タグの言語」で選びます。
+Choose it under "Tag language" in the admin settings.
 
-- **タイトルとタグの言語に合わせる(既定):** VLM は設定した言語でタグを付けます。ONNX タガーの英語のタグはそのまま残し、その訳もタグとして足します(言語が英語のときは訳しません)。訳は、VLM が有効なら同じ呼び出しで作り、VLM が無効で LLM が有効なら LLM で作ります(この呼び出しも 1 時間の上限に数えます)。どちらも無効なら訳しません。管理者がタグ辞書(訳の CSV)を登録していれば、辞書に訳があるタグは辞書の代表の訳を使い、LLM・VLM には辞書に無いタグだけを頼みます([tag-dictionary.md](tag-dictionary.md))。
-- **エンジン任せ:** 各エンジンがそれぞれの言語でタグを付けます。ONNX タガーのタグは英語のままで、訳しません。
+- **Match the language of titles and tags (default):** The VLM adds tags in the language you set. The ONNX tagger's English tags stay as they are, and their translations are added as tags too (nothing is translated if the language is English). If the VLM is enabled, the translations are made in the same call. If the VLM is disabled and the LLM is enabled, the LLM makes them (this call also counts toward the hourly limit). If both are disabled, tags are not translated. If an administrator has registered a tag dictionary (a CSV of translations), tags with a translation in the dictionary use its main translation, and the LLM or VLM is asked only for the tags that are not in it ([tag-dictionary.md](tag-dictionary.md)).
+- **Leave it to each engine:** Each engine adds tags in its own language. The ONNX tagger's tags stay in English and are not translated.
 
-どちらの場合も、VLM には ONNX タガーのタグを渡し、同じ意味のタグを付け直さないよう頼みます。タグとタイトルは利用者のデータなので、画面の言語を切り替えても変わりません。
+In both cases, the VLM is given the ONNX tagger's tags and asked not to add tags with the same meaning. Tags and titles are user data, so they do not change when you switch the display language.
 
-## 実行のタイミング
+## When suggestions run
 
-- **取り込み時に自動:** 設定でオンにすると、生成・アップロード・スケッチのたびに推定します。既定はオフです。
-- **一括実行:** 管理者設定の「まとめて推定する」で、まだ推定していない画像をまとめて推定します。保存していない変更がある間は押せません(保存済みの設定で動くため)。
-- **1 枚ずつ:** 画像ビューアの「再推定」ボタンで推定します。
+- **Automatically when images are added:** If you turn this on, suggestions run for every generated, uploaded, or sketched image. It is off by default.
+- **In a batch:** "Infer all" in the admin settings processes all images that have not been processed yet. You cannot press it while there are unsaved changes (it runs with the saved settings).
+- **One image at a time:** Use the "Infer again" button in the image viewer.

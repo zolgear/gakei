@@ -1,72 +1,72 @@
-# ADR-0046: 画像を手で消した後に DB を合わせるメンテナンスのツール
+# ADR-0046: A maintenance tool that brings the DB in line after images are deleted by hand
 
 **Status:** Proposed
 **Date:** 2026-10-11
 
 ## Context
 
-GAKEI の削除は論理削除だけで、原本のファイルも DB の行も消さない(ADR-0003 2章)。証跡として残すためで、この方針は変えない。
+Deletion in GAKEI is soft delete only. Neither the original files nor the DB rows are removed (ADR-0003, section 2). This is so that they remain as provenance, and this policy does not change.
 
-一方で、設定(OpenAI の接続先、認証、埋め込みのモデル、プロンプトセットなど)は残したまま、画像と履歴だけを初期化したいことがある。今はその手段が無い。データディレクトリから画像のファイルを消したり退避したりすると、DB には原本の無い Asset と Run が残る。一覧のサムネイルが壊れ、埋め込みや自動タグの一括実行も、読めない画像で失敗する。
+On the other hand, there are times when someone wants to reset only the images and the history while keeping the settings (the OpenAI endpoint, authentication, embedding models, prompt sets, and so on). There is no way to do this today. If the image files are deleted or moved out of the data directory, the DB is left with Assets and Runs that have no originals. Thumbnails in lists break, and bulk runs of embeddings and automatic tags fail on images they cannot read.
 
-2026-10-11 にユーザーが、画面の機能ではなく、利用者が手で画像を消した・退避した後に実行する同期のスクリプトを用意すると決めた。
+On 2026-10-11 the user decided to provide this not as a feature on screen, but as a sync script that the user runs after deleting or moving images by hand.
 
 ## Decision
 
-### 1. 範囲
+### 1. Scope
 
-- コマンドラインのツール `python -m app.tools.reconcile_storage` を作る。画面と API には出さない。
-- 使い方: 利用者が、データディレクトリ(またはオブジェクトストレージ)から画像の原本を消すか退避する。その後、サーバーを止めてこのツールを実行する。DB から、原本が無くなった Asset と、それに伴う行を消す。
-- 既定は `--dry-run` と同じで、消す件数を示すだけにする。実際に消すのは `--apply` を付けたときだけ。
-- ADR-0003 の「追記のみ」「論理削除のみ」はアプリの機能の規則で、このツールはその例外にする。利用者が自分の判断でファイルを消した後に、DB をファイルに合わせる保守の手段であり、画面からは呼べない。
+- Build the command-line tool `python -m app.tools.reconcile_storage`. It is not exposed on screen or in the API.
+- Usage: the user deletes or moves the original images out of the data directory (or object storage), then stops the server and runs this tool. It removes from the DB the Assets whose originals are gone, and the rows that go with them.
+- The default is the same as `--dry-run`: it only shows how many items would be deleted. It actually deletes only with `--apply`.
+- "Append-only" and "soft delete only" in ADR-0003 are rules for the app's features, and this tool is an exception to them. It is a means of maintenance for bringing the DB in line with the files after the user has decided to delete files, and it cannot be called from the screen.
 
-### 2. 消す対象
+### 2. What is deleted
 
-- **Asset:** 原本(`blob_key`)が保存先に無い Asset。論理削除済みかどうかは問わない。原本の有無は `AssetStore.content_exists` で調べる(ローカル FS、Azure Blob、S3 で同じ)。同じ内容を共有している Asset(ADR-0026)は、キーごとに調べる。
-- **Asset に付いた行:** タイトルとタグ、埋め込み、知覚ハッシュ、焦点、グループのメンバー、共有の範囲、そのほか Asset を指す行。共有の範囲が空になった共有リンクも消す。
-- **共有リンク:** 範囲が空になるものに加えて、起点の Asset が消えるものも消す(起点は必須の参照のため)。
-- **残すもの(Asset を指さなくなっても):** タグの表記、グループ(中身が空になっても)。アップロードのチケットは行を残し、Asset への参照を null にする。ダウンロードのチケットは行を消す。
-- **派生画像:** 同じ内容(sha256)を使う Asset が残っていれば消さない。
-- **ほかの行からの参照:** 残る Asset の `source_asset_id`(スケッチの下地)と `origin_asset_id`(取り込みの元)が消す Asset を指していたら、null にする。
-- **Run:**
-  - 出力があった Run で、出力がすべて消えたものは消す(入力が残っていても消す)。
-  - `run_input` のうち、消す Asset を指す行は消す。出力が残る Run は残し、系列では、その入力が無い Run として表示される。
-  - 出力が一度も無い Run(失敗・中止)は、既定では消さない。`--include-runs-without-outputs` を付けたときだけ消す。全部を初期化するときに使う。入力が残っている Run も含めて、出力が一度も無い Run をすべて消す。
-  - Run に付いた行(プロンプトの埋め込み、取り込みの記録など)も一緒に消す。
-- **派生画像のファイル:** 消す Asset の派生(thumb / preview。すべての版)を保存先から消す。
-- オブジェクトストレージでは、派生を消すのに削除の権限が要る(GAKEI 本体は削除しないので、このツールのときだけ)。
-- 次は消さない: 設定、利用者、プロンプトセット、パラメーターセット、ComfyUI のワークフロー、タグの辞書、LLM の接続先、アバター、DB に無い保存先のファイル(件数を示すだけにする)。
+- **Assets:** Assets whose original (`blob_key`) is not in the storage, whether or not they are soft-deleted. Whether the original exists is checked with `AssetStore.content_exists` (the same for the local FS, Azure Blob, and S3). Assets that share the same content (ADR-0026) are checked per key.
+- **Rows attached to an Asset:** titles and tags, embeddings, perceptual hashes, focal points, group members, share scopes, and any other rows that point to the Asset. Share links whose scope becomes empty are deleted too.
+- **Share links:** besides those whose scope becomes empty, those whose starting Asset is deleted are also deleted (the starting point is a required reference).
+- **What is kept (even if it no longer points to any Asset):** tag spellings, and groups (even if they become empty). For upload tickets, the row is kept and its reference to the Asset is set to null. For download tickets, the row is deleted.
+- **Derived images:** not deleted if an Asset that uses the same content (sha256) remains.
+- **References from other rows:** if `source_asset_id` (the base of a sketch) or `origin_asset_id` (the source of an import) of a remaining Asset points to an Asset being deleted, it is set to null.
+- **Runs:**
+  - A Run that had outputs, all of which are gone, is deleted (even if its inputs remain).
+  - `run_input` rows that point to an Asset being deleted are deleted. A Run with remaining outputs is kept, and the lineage shows it as a Run without that input.
+  - A Run that never had any output (failed or canceled) is not deleted by default. It is deleted only with `--include-runs-without-outputs`, which is for resetting everything. This deletes every Run that never had any output, including those whose inputs remain.
+  - Rows attached to a Run (prompt embeddings, import records, and so on) are deleted with it.
+- **Derived image files:** the derived images (thumb / preview, all versions) of deleted Assets are removed from the storage.
+- With object storage, removing derived images needs delete permission (GAKEI itself does not delete, so this is only for this tool).
+- The following are not deleted: settings, users, prompt sets, parameter sets, ComfyUI workflows, tag dictionaries, LLM connections, avatars, and files in the storage that are not in the DB (only their number is shown).
 
-### 3. 安全のための決まり
+### 3. Safety rules
 
-- サーバーを止めてから実行する(worker が行を書き換えるため)。docs と、ツールの説明にそう書く。
-- SQLite のときは、`--apply` の前に DB を自動でバックアップする(`gakei.db.bak-<日時>`)。PostgreSQL のときは、バックアップを促す文を出す(`pg_dump` など)。
-- `--apply` のときも、消す件数を示してから確認を求める。`--yes` で確認を省ける。
-- DB の変更は1つのトランザクションで行う。派生画像のファイルは、DB をコミットした後で消す(ファイルが残っても害は無い)。
-- 出力: Asset、Run、その他の行の件数、原本の無かったキーの例、DB に無い保存先のファイルの件数。
+- Run it with the server stopped (because the workers rewrite rows). The docs and the tool's own description say so.
+- With SQLite, the DB is backed up automatically before `--apply` (`gakei.db.bak-<date and time>`). With PostgreSQL, a message urges the user to make a backup (`pg_dump` or similar).
+- Even with `--apply`, it shows how many items will be deleted and then asks for confirmation. `--yes` skips the confirmation.
+- DB changes are made in one transaction. Derived image files are deleted after the DB is committed (it does no harm if files are left over).
+- Output: the number of Assets, Runs, and other rows, examples of keys whose originals were missing, and the number of files in the storage that are not in the DB.
 
-### 4. 元に戻したときの埋め込み
+### 4. Embeddings when an Asset is restored
 
-この ADR とは別の修正として、論理削除した Asset を元に戻したとき、使うモデルのベクトルが無ければ埋め込みの待ち行列に入れる(ADR-0033 5章の取り込み時の自動実行と同じ条件)。
+As a separate fix from this ADR, when a soft-deleted Asset is restored and has no vector for the model in use, it is put in the embedding queue (under the same conditions as the automatic run on import in ADR-0033, section 5).
 
 ## Options Considered
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. 画面に「ゴミ箱を空にする」を作る | 証跡を画面から消せるようになる。ADR-0003 の方針と合わない |
-| B. 手で画像を消した後に、DB を合わせるツール(採用) | 証跡を消すのは、ファイルを消すという利用者の明示の操作の後だけ。画面の方針は変わらない |
-| C. DB をまるごと作り直す | 設定も消える。設定を残したい要望に合わない |
+| A. Add "Empty trash" to the screen | Provenance could then be deleted from the screen. This does not fit the policy of ADR-0003 |
+| B. A tool that brings the DB in line after images are deleted by hand (adopted) | Provenance is deleted only after an explicit action by the user, deleting the files. The policy for the screen does not change |
+| C. Recreate the whole DB | The settings are lost too. This does not meet the request to keep them |
 
 ## Consequences
 
-- 利用者は、画像のファイルを消す・退避することで、設定を残したまま画像と履歴を初期化できる。
-- 消した Asset と Run は元に戻せない(バックアップから戻すしかない)。
-- テーブルを足すときは、Asset や Run を指す行をこのツールでも消すようにする(テストで外部キーを洗い出して確かめる)。
+- By deleting or moving image files, users can reset images and history while keeping the settings.
+- Deleted Assets and Runs cannot be restored (the only way is to restore from a backup).
+- When a table is added, this tool must also delete its rows that point to an Asset or a Run (a test lists the foreign keys to check this).
 
 ## Action Items
 
-1. `app/tools/reconcile_storage.py`(既定は dry-run、`--apply`、`--yes`、`--include-runs-without-outputs`、SQLite の自動バックアップ)。
-2. Asset と Run を指す外部キーを洗い出し、漏れがあればテストで落ちるようにする。
-3. SQLite と PostgreSQL、ローカル FS とオブジェクトストレージ(moto)のテスト。ファイルを扱うので `windows` マーカーを付ける。
-4. `docs/` に初期化の手順を書き、`CLAUDE.md` のコマンドの一覧に足す。
-5. (別の修正)Asset を元に戻したときの埋め込み。
+1. `app/tools/reconcile_storage.py` (dry run by default, `--apply`, `--yes`, `--include-runs-without-outputs`, automatic backup for SQLite).
+2. List the foreign keys that point to Assets and Runs, and make a test fail if any is missed.
+3. Tests with SQLite and PostgreSQL, and with the local FS and object storage (moto). Add the `windows` marker, because files are involved.
+4. Write the reset procedure in `docs/`, and add the command to the list in `CLAUDE.md`.
+5. (Separate fix) Embeddings when an Asset is restored.

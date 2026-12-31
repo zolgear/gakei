@@ -1,65 +1,67 @@
-# Mod とフック
+# Mods and hooks
 
-GAKEI が決まった時点(イベント)で、外部のシステム(Webhook)や、サーバーに置いた Python のコード(Python の Mod)を呼ぶ機能。組織で、生成 AI に送る前の検査や記録、生成した画像の類似・侵害の判定、決まったフォルダへの自動の保存などにつなぐために使う。設計は [ADR-0051](adr/0051-mods-and-hooks.md)。
+English | [日本語](ja/mods.md)
 
-既定では、Mod は1つも動かない。管理者が管理者設定の「Mod」(`/settings/mods`)で登録・有効にしたものだけを呼ぶ。
+Mods let GAKEI call an external system (a webhook) or Python code on the server (a Python Mod) at set points, called events. Organizations use them to inspect or log what goes to a generative AI, to check generated images for similarity or infringement, or to save images to a folder automatically. The design is in [ADR-0051](adr/0051-mods-and-hooks.md).
 
-## 1. できること・できないこと
+No Mod runs by default. GAKEI calls only the Mods that an administrator has registered and enabled on the "Mods" page of the admin settings (`/settings/mods`).
 
-できること:
+## 1. What Mods can and cannot do
 
-- **送る前のチェック:** 外部の AI へ送る直前に呼ばれ、許可か拒否を返す(`ai.before_send`)。拒否すると、その処理は送らずに止まる。
-- **判定の記録:** 画像や Run についての判定(`ok` / `flag` / `deny`、名前、スコア、外部の受付番号、詳細へのリンク)を返し、GAKEI が記録して画面に出す。`deny` を受けた画像は保存しない(5章)。
-- **手元の処理:** 通知を受けて、Mod の側で何かをする(ローカルへの保存、外部の台帳への記録など)。GAKEI は呼び出しの結果を記録するだけ。
+Mods can:
 
-できないこと:
+- **Check before sending:** GAKEI calls the Mod just before it sends something to an external AI, and the Mod answers allow or deny (`ai.before_send`). If the answer is deny, nothing is sent and the operation stops.
+- **Record verdicts:** A Mod can return a verdict on an image or a run (`ok` / `flag` / `deny`, a label, a score, an external reference number, a link to details). GAKEI records it and shows it on screen. An image that receives `deny` is not kept (section 5).
+- **Do their own processing:** A Mod can act on a notification, for example by saving files locally or writing to an external ledger. GAKEI only records the result of the call.
 
-- プロンプト、パラメーター、画像の書き換え。GAKEI は送った値をそのまま記録する(ADR-0003)。
-- 人の判断を待つ「保留」。拒否は、外部のシステムが自動で即答する場合だけ。
-- 画面、API のルート、プロバイダーの追加。Mod の設定は、マニフェストに書いた項目を GAKEI が共通の形で出すだけ。
-- Mod どうしをつないで処理の流れを組むこと。
-- URL からのインストールや配布。Python の Mod のサンドボックス(10章の「危険」)。
+Mods cannot:
 
-## 2. イベント
+- Rewrite prompts, parameters, or images. GAKEI records exactly what it sent (ADR-0003).
+- Put an operation on hold until a person decides. A denial is only possible when the external system answers automatically and immediately.
+- Add screens, API routes, or providers. For Mod settings, GAKEI shows the items declared in the manifest in a common form, and nothing more.
+- Be chained together into a processing pipeline.
+- Be installed from a URL or distributed through GAKEI. Python Mods are also not sandboxed (see "Risks" in section 10).
 
-| イベント | 呼ばれる時点 | 呼び方 | 返せるもの |
+## 2. Events
+
+| Event | When it is called | How it is called | What it can return |
 |---|---|---|---|
-| `ai.before_send` | 外部の AI へ送る直前(下の表) | 同期(応答を待つ) | 許可・拒否 |
-| `asset.ingested` | 画像を取り込み、形式と大きさの確認を終えた後 | 非同期(購読ごとに「判定を待つ」も選べる) | 判定(その Asset に) |
-| `run.finished` | Run が succeeded / failed / canceled になった後 | 非同期(購読ごとに「判定を待つ」も選べる) | 判定(その Run と出力の Asset に) |
+| `ai.before_send` | Just before sending to an external AI (see the table below) | Synchronously (GAKEI waits for the response) | Allow or deny |
+| `asset.ingested` | After an image has been taken in and its format and size have been checked | Asynchronously (each subscription can choose "Wait for verdict" instead) | Verdicts (on that Asset) |
+| `run.finished` | After a run becomes succeeded / failed / canceled | Asynchronously (each subscription can choose "Wait for verdict" instead) | Verdicts (on that run and its output Assets) |
 
-`ai.before_send` の目的(`purpose`):
+Purposes (`purpose`) of `ai.before_send`:
 
-| `purpose` | 呼ばれる時点 | 拒否されたとき |
+| `purpose` | When it is called | If denied |
 |---|---|---|
-| `image_run` | Run を実行する直前(OpenAI、ComfyUI、SD WebUI のどれでも。ローカルの ComfyUI・SD WebUI も含む) | Run は失敗になる(`error.code = hook_denied`、理由と Mod の名前を記録) |
-| `annotation` | 自動タイトル・タグで LLM・VLM を呼ぶ前(タグの訳を含む)。ローカルの WD Tagger は呼ばない | その画像の自動付与は失敗になる |
-| `assistant` | アシスタントが LLM を呼ぶたび(道具の呼び出しの往復を含む) | その回の応答を止め、理由をチャットに出す |
-| `embedding` | リモートの埋め込みを呼ぶ前(画像・文章)。ローカルの ONNX は呼ばない | その埋め込みは失敗になる |
-| `workflow_analysis` | 管理者が ComfyUI のワークフローの登録・編集画面で「アシスタントで推定」を押したとき | 推定は止まり、理由が画面に出る(規則による読み取りはそのまま使える) |
-| `region_detection` | 領域の四角の検出(ADR-0053 7章)で VLM を呼ぶ前。接続先がローカルでも呼ぶ | 検出は止まり、理由が画面に出る(四角は手で描ける) |
-| `group_naming` | グループの提案のページで、名前の候補を LLM に求める前(ADR-0056)。接続先がローカルでも呼ぶ | 候補が出ないだけで、提案のページはそのまま使える |
+| `image_run` | Just before a run is executed (OpenAI, ComfyUI, or SD WebUI, including local ComfyUI and SD WebUI) | The run fails (`error.code = hook_denied`; the reason and the Mod's name are recorded) |
+| `annotation` | Before calling an LLM or VLM for automatic titles and tags (including tag translation). Not called for the local WD Tagger | Automatic titles and tags fail for that image |
+| `assistant` | Every time the assistant calls the LLM (including each round trip for tool calls) | That response stops, and the reason is shown in the chat |
+| `embedding` | Before calling remote embeddings (images and text). Not called for local ONNX | That embedding fails |
+| `workflow_analysis` | When an administrator presses "Suggest with assistant" on the screen for registering or editing a ComfyUI workflow | The suggestion stops, and the reason is shown on screen (rule-based detection still works) |
+| `region_detection` | Before calling a VLM to detect region boxes (ADR-0053, section 7). Called even when the connection is local | Detection stops, and the reason is shown on screen (boxes can still be drawn by hand) |
+| `group_naming` | Before asking an LLM for name candidates on the group suggestions page (ADR-0056). Called even when the connection is local | No candidates are shown. The suggestions page itself still works |
 
-管理者設定の「接続を確認」は、検査用の固定の文しか送らないので対象にしない。MCP から作った Run も `image_run` を通る。繰り返しの実行は Run ごとに呼ぶ。
+Connection checks in the admin settings are not covered, because they send only a fixed test text. Runs created through MCP also go through `image_run`. For repeated runs, the Mod is called once per run.
 
-`asset.ingested` の取り込みの経路(`source`):
+Where an image came from (`source`) in `asset.ingested`:
 
-| `source` | 何の取り込みか |
+| `source` | What was taken in |
 |---|---|
-| `generated` | 生成の出力 |
-| `upload` | ローカルの画像・貼り付け |
-| `url` | URL からの取り込み |
-| `sketch` | スケッチ |
-| `mask` | マスク |
-| `composite` | 入力画像の配置 |
-| `import` | 系列の取り込み(ZIP) |
-| `mcp` | MCP からの取り込み |
+| `generated` | Output of a generation |
+| `upload` | A local or pasted image |
+| `url` | An import from a URL |
+| `sketch` | A sketch |
+| `mask` | A mask |
+| `composite` | An arrangement of input images |
+| `import` | A lineage import (ZIP) |
+| `mcp` | An import through MCP |
 
-購読ごとに、イベント、`purpose`、`source`、プロバイダーで絞り込める。`ai.before_send` は外部の AI を呼ぶたびに待ちが入るので、検査が要るものだけに絞るとよい。
+Each subscription can be filtered by event, `purpose`, `source`, and provider. `ai.before_send` adds a wait to every call to an external AI, so limit it to what needs checking.
 
-## 3. 契約
+## 3. Contract
 
-Webhook と Python の Mod は同じ中身を受け取る。すべてのイベントは同じ形の封筒を持つ。
+Webhooks and Python Mods receive the same content. Every event uses the same envelope.
 
 ```json
 {
@@ -68,16 +70,16 @@ Webhook と Python の Mod は同じ中身を受け取る。すべてのイベ�
   "event_id": "0b6f4c1e-3f8a-4b7e-9c55-2d1a7a0c9e10",
   "occurred_at": "2026-10-16T03:04:05.123456+00:00",
   "instance": { "version": "0.9.1", "name": "design-team" },
-  "actor": { "id": "5e0c…", "email": "user@example.com", "name": "山田" },
-  "subject": { "…": "イベントごとの中身" }
+  "actor": { "id": "5e0c…", "email": "user@example.com", "name": "Yamada" },
+  "subject": { "…": "content specific to each event" }
 }
 ```
 
-- `instance.name` は、管理者設定の「Mod」で決めた名前(未設定なら `null`)。
-- `actor` は実行したユーザー。個人モード(認証なし)では `null`。
-- `occurred_at` は ISO 8601(UTC)。
+- `instance.name` is the name set on the "Mods" page of the admin settings (`null` if not set).
+- `actor` is the user who performed the action. It is `null` in personal mode (no authentication).
+- `occurred_at` is ISO 8601 (UTC).
 
-### `ai.before_send` の `subject`
+### `subject` of `ai.before_send`
 
 ```json
 {
@@ -104,17 +106,17 @@ Webhook と Python の Mod は同じ中身を受け取る。すべてのイベ�
 }
 ```
 
-- `target` は送り先。API キーは含めない。`connection` は LLM・VLM・埋め込みの接続先のとき(`{ "id", "name", "builtin" }`)。
-- `text` の `role` は `prompt`、`negative_prompt`、`system`、`user`、`assistant`、`tool`、`tags`、`query` など。
-- `images` の `role` は `primary`(主たる入力)、`reference`(参照)、`mask`、`attachment`(アシスタントへの添付)。画像で探すときの画像のように Asset でないものは `asset_id` が `null`。
-- `run_id` は `image_run` のとき、`asset_id` は自動タイトル・タグと領域の四角の検出の対象の画像。
-- `image_run` で領域の指示の四角(ADR-0053)を付けたとき: `region_count` が四角の数(付けていなければ `null`)。`text` に、四角ごとの指示(`role` が `region`)と描く文字(`role` が `region_text`)が入る。四角を描いた画像は `images` に `reference` として入る。
-- `workflow_analysis` のとき: `target` はアシスタントの接続先とモデル。`text` は LLM への指示(`role` が `system`)と、ワークフローのノードの要約(`role` が `workflow`。1行が1ノードで、id・種類・タイトル・配線・直値。文字列は先頭 60 文字まで、秘密に見える値は `***`)。テンプレートの JSON そのものは送らない。`params` は `workflow_id`(登録前は `null`)、`workflow_name`、`model`、`reasoning_effort`。画像は送らない。
-- `region_detection` のとき: `target` は検出の接続先とモデル。`text` は VLM への指示(`role` が `system`)と、探す物(`role` が `query`。言葉が無ければ `role` が `user` の決まった文)。`images` は対象の画像1枚(`role` が `primary`)、`asset_id` もその画像。実際に送るのは、その画像を長辺 1536px 以内に縮めた JPEG(`detail: high`)。`params` は `model`、`query`(無ければ `null`)、`max_items`、`image_max_side`、`image_detail`、`reasoning_effort`。
-- `group_naming` のとき: `target` は名前の候補の接続先とモデル。`text` は LLM への指示(`role` が `system`)と、実際に送る文面(`role` が `user`)。文面に入るのはタグだけで、集まりごとの特徴的なタグと出現率、作品・キャラクターの印、作品の集計。接続先が外部(`locality = external`)なら、センシティブなタグを外した後の文面になる。`params` は `model`、`clusters`(送る集まりの数)、`sensitive_tags_removed`、`reasoning_effort`。画像は送らない。
-- ComfyUI の Run の `params` は、共有リンクと同じ規則で秘密に見える値を伏せる。
+- `target` is the destination. It never includes the API key. `connection` is set for LLM, VLM, and embedding connections (`{ "id", "name", "builtin" }`).
+- `role` in `text` is `prompt`, `negative_prompt`, `system`, `user`, `assistant`, `tool`, `tags`, `query`, and so on.
+- `role` in `images` is `primary` (the main input), `reference`, `mask`, or `attachment` (attached to the assistant). For an image that is not an Asset, such as one used to search by image, `asset_id` is `null`.
+- `run_id` is set for `image_run`. `asset_id` is the image being processed for automatic titles and tags and for region box detection.
+- For `image_run` with region instruction boxes (ADR-0053): `region_count` is the number of boxes (`null` if there are none). `text` contains each box's instruction (`role` is `region`) and the text to draw (`role` is `region_text`). The image with the boxes drawn on it is in `images` as `reference`.
+- For `workflow_analysis`: `target` is the assistant's connection and model. `text` contains the instructions to the LLM (`role` is `system`) and a summary of the workflow's nodes (`role` is `workflow`; one line per node with its id, type, title, wiring, and literal values; strings are cut to the first 60 characters, and values that look secret become `***`). The template JSON itself is not sent. `params` has `workflow_id` (`null` before registration), `workflow_name`, `model`, and `reasoning_effort`. No images are sent.
+- For `region_detection`: `target` is the detection connection and model. `text` contains the instructions to the VLM (`role` is `system`) and what to look for (`role` is `query`; if no words were given, a fixed sentence whose `role` is `user`). `images` is the one target image (`role` is `primary`), and `asset_id` is that same image. What is actually sent is a JPEG of that image, reduced so that its long side is at most 1536px (`detail: high`). `params` has `model`, `query` (`null` if none), `max_items`, `image_max_side`, `image_detail`, and `reasoning_effort`.
+- For `group_naming`: `target` is the connection and model for name candidates. `text` contains the instructions to the LLM (`role` is `system`) and the text actually sent (`role` is `user`). That text contains only tags: the characteristic tags of each cluster with their frequency, marks for works and characters, and totals per work. If the connection is external (`locality = external`), it is the text after sensitive tags have been removed. `params` has `model`, `clusters` (the number of clusters sent), `sensitive_tags_removed`, and `reasoning_effort`. No images are sent.
+- In `params` for ComfyUI runs, values that look secret are masked by the same rules as for share links.
 
-### `asset.ingested` の `subject`
+### `subject` of `asset.ingested`
 
 ```json
 {
@@ -126,9 +128,9 @@ Webhook と Python の Mod は同じ中身を受け取る。すべてのイベ�
 }
 ```
 
-`run_id` は生成の出力のとき、`rating` はレーティングを判定済みのとき([content-rating.md](content-rating.md))。
+`run_id` is set for generation outputs. `rating` is set if the image has already been rated ([content-rating.md](content-rating.md)).
 
-### `run.finished` の `subject`
+### `subject` of `run.finished`
 
 ```json
 {
@@ -146,134 +148,135 @@ Webhook と Python の Mod は同じ中身を受け取る。すべてのイベ�
 }
 ```
 
-失敗のときは `error` に `{ "code", "message" }` が入る。
+If the run failed, `error` contains `{ "code", "message" }`.
 
-### JSON Schema と版
+### JSON Schema and versions
 
-すべての定義は JSON Schema(2020-12)で書き出せる。
+You can export all definitions as JSON Schema (2020-12).
 
 ```bash
 cd backend
-uv run python -m app.tools.export_mod_schema mods-schema.json   # - なら標準出力
+uv run python -m app.tools.export_mod_schema mods-schema.json   # use - for standard output
 ```
 
-`$defs` に、封筒(`AiBeforeSendEvent`、`AssetIngestedEvent`、`RunFinishedEvent`)、`subject`、`ai.before_send` の応答(`Decision`)、判定の応答(`VerdictsResponse`)、判定の受付の API の本文(`VerdictSubmission`)が入る。
+`$defs` contains the envelopes (`AiBeforeSendEvent`, `AssetIngestedEvent`, `RunFinishedEvent`), each `subject`, the `ai.before_send` response (`Decision`), the verdict response (`VerdictsResponse`), and the request body of the verdict API (`VerdictSubmission`).
 
-`schema_version` の互換性の規則:
+Compatibility rules for `schema_version`:
 
-- **項目を足すときは、版を上げない。** 受ける側は、知らない項目を無視すること。
-- `purpose` などの値の種類を足すときも、版を上げない(2026-10-17 に `workflow_analysis`、2026-10-20 に `region_detection`、2026-10-24 に `group_naming` を足した)。受ける側は、知らない値を受けても壊れないようにし、許可するか拒否するかは Mod の方針で決める。
-- **項目を消す・意味を変えるときは、`schema_version` を上げる。** 受ける側は、知らない版を受けたら、何もしないか拒否する。
-- Python の Mod の関数の呼ばれ方の版は、マニフェストの `api_version`(今は `1`)。合わない Mod は読み込みエラーになる。
+- **Adding a field does not raise the version.** Receivers must ignore fields they do not know.
+- Adding a new kind of value, for example to `purpose`, does not raise the version either (`workflow_analysis` was added on 2026-10-17, `region_detection` on 2026-10-20, and `group_naming` on 2026-10-24). Receivers must not break on an unknown value. Whether to allow or deny it is up to the Mod's policy.
+- **Removing a field or changing its meaning raises `schema_version`.** A receiver that gets a version it does not know should do nothing or deny.
+- The version of the Python Mod calling convention is `api_version` in the manifest (currently `1`). A Mod with a different value gets a load error.
 
-## 4. 応答
+## 4. Responses
 
 **`ai.before_send`:**
 
 ```json
-{ "decision": "deny", "reason": "社外秘の語を含みます", "reference": "DLP-2026-0042" }
+{ "decision": "deny", "reason": "Contains a confidential term", "reference": "DLP-2026-0042" }
 ```
 
-- `decision` は `allow` か `deny`(必須)。
-- `reason` は利用者に見せる文(画面に「◯◯ が送信を止めました: 理由」と出る)。`reference` は外部の受付番号など。どちらも省略できる。
+- `decision` is `allow` or `deny` (required).
+- `reason` is text shown to the user (the screen shows "{Mod name} blocked sending: {reason}"). `reference` is an external reference number or similar. Both are optional.
 
-**`asset.ingested` と `run.finished`:** 判定の配列。返すものが無ければ、空の配列、`null`、空の本文のどれでもよい。`{"verdicts": [...]}` の形も受ける。
+**`asset.ingested` and `run.finished`:** An array of verdicts. If there is nothing to return, send an empty array, `null`, or an empty body. The form `{"verdicts": [...]}` is also accepted.
 
 ```json
 [
   {
     "target": { "type": "asset", "id": "…" },
     "verdict": "flag",
-    "label": "類似の疑い",
+    "label": "Possible similarity",
     "score": 0.91,
-    "message": "既存の作品 A に似ています",
+    "message": "Resembles the existing work A",
     "reference": "case-1234",
     "url": "https://check.example.com/cases/1234"
   }
 ]
 ```
 
-- `target.type` は `asset` か `run`。受けるのは、そのイベントで届いた Asset と Run だけ(`run.finished` なら、その Run と出力の Asset)。ほかは捨てる。
-- `verdict` は `ok`(問題なし)、`flag`(印を付けて表示するだけ)、`deny`(拒否。5章)。
-- `score` は 0〜1(省略できる)、`url` は `http`/`https`。
-- 1回の応答に 100 件まで。文は長すぎれば切る。
+- `target.type` is `asset` or `run`. Only the Assets and the run delivered in that event are accepted (for `run.finished`, that run and its output Assets). Verdicts on anything else are discarded.
+- `verdict` is `ok` (no problem), `flag` (only marked on screen), or `deny` (denied; section 5).
+- `score` is 0 to 1 (optional). `url` must be `http`/`https`.
+- One response can contain up to 100 verdicts. Text that is too long is cut.
 
-判定は、同じ Mod が後で送り直せば、最新のものが効く(記録は追記で残る)。判定は、その画像が見える人にだけ見せる。共有リンクと系列の ZIP には含めない。
+If the same Mod sends another verdict later, the latest one takes effect (records are append-only, so earlier ones remain). Verdicts are shown only to people who can see the image. They are not included in share links or lineage ZIPs.
 
-**判定の効力:** ある Asset への最新の判定が `deny` の Mod が1つでもあれば、その Asset は外部の AI へ送らない。入力に使った Run は作成の時点で断り、アシスタントへの添付、VLM、リモートの埋め込みにも使わない。`flag` は表示だけで、動作は変えない。
+**Effect of a verdict:** If at least one Mod's latest verdict on an Asset is `deny`, that Asset is not sent to an external AI. A run that uses it as input is refused when it is created, and the image is not used as an assistant attachment or for a VLM or remote embeddings. `flag` is display only and does not change behavior.
 
-## 5. 判定を待つ購読と、画像を残さない処理
+## 5. Waiting for a verdict, and withholding images
 
-### 判定を待つ
+### Waiting for a verdict
 
-`asset.ingested` と `run.finished` は、既定では、画像を保存して記録を確定させた後に、待たずに送る(非同期)。判定が返るまでの間、画像は保存され、利用者に見える(ダウンロードもできる)。
+By default, `asset.ingested` and `run.finished` are sent without waiting, after the image has been saved and its record committed (asynchronous). Until a verdict comes back, the image is stored and visible to users, who can also download it.
 
-購読で「判定を待つ」を選ぶと、画像をストレージに書く前に呼び、応答を待つ。
+If a subscription uses "Wait for verdict", GAKEI calls the Mod before it writes the image to storage, and waits for the response.
 
-- その分、アップロードや生成の完了が遅れる。
-- `deny` なら、画像を一度もストレージに書かない。
-- 失敗・時間切れは、その Mod の「失敗のとき」の扱いに従う(6章)。「止める」なら、届いた画像すべてに、GAKEI が「チェックの失敗」の `deny` を記録する。
-- Webhook で画像を送る設定なら、保存前の画像をそのまま送る。
+- Uploads and generations take that much longer to complete.
+- If the verdict is `deny`, the image is never written to storage.
+- Failures and timeouts follow the Mod's "On failure" setting (section 6). With "Block", GAKEI records a "Check failed" `deny` on every image that was delivered.
+- If the webhook is set to send images, the image is sent as it is, before being saved.
+- Failed and canceled runs have no image to hold back, so their `run.finished` is sent without waiting even to these subscriptions.
 
-### 画像を残さない(取り消せない)
+### Withholding an image (cannot be undone)
 
-`deny` の判定を受けた画像は保存しない。
+An image that receives a `deny` verdict is not kept. This document calls it a withheld image.
 
-- **判定を待つ購読**では、原本を最初から書かない。**非同期の購読**では、判定を受けた時点で原本と派生(サムネイル・カード・プレビュー)を消す。
-- 残るもの: 画像の記録(sha256、大きさ、形式、来歴)、系列のノードと辺、Run の記録、判定と呼び出しの記録。系列は途切れず、ノードは「画像なし(拒否)」として表示する。ストックからも外さない。
-- 画像から作ったもの(埋め込み、知覚ハッシュ、焦点など)も消す。タイトル・タグ・レーティングの文字の記録は残す。
-- 中身・ダウンロード・共有リンク・系列の ZIP・MCP は、画像を返さない(中身は 410 で理由を付ける)。入力に使おうとすると断る。
-- 画像を残さなかった画像を起点に、系列を書き出すことはできない(409)。ほかの画像を起点にした系列の途中にあれば、ノードとして書き出す(画像は含めない)。
-- **同じ内容の画像にも及ぶ。** sha256 が同じ画像は原本のファイルを共有しているので、同じ内容のほかの画像も同じ状態にし、そのことを記録する(判定の記録の `propagated_from_id` が元の判定を指す)。後から同じ内容を取り込もうとしたときも、保存せずに同じ状態にする。
-- **取り消せない。** 後で同じ Mod が `ok` を返しても、画像は戻らない。判定の誤りで消えた画像は、同じ設定で生成し直すしかない(結果は同じにならない)。
-- 原本の無い画像を消すツール([reconcile-storage.md](reconcile-storage.md))は、画像を残さなかった画像を対象にしない。
+- With a subscription that **waits for a verdict**, the original is never written. With an **asynchronous subscription**, the original and its derived images (thumbnail, card, preview) are deleted when the verdict arrives.
+- What remains: the image's record (sha256, size, format, provenance), its nodes and edges in the lineage, the run's record, and the records of verdicts and calls. The lineage is not broken; the node is shown as "No image (denied)". The image also stays listed in the stock.
+- Data made from the image (embeddings, perceptual hash, focal point, and so on) is also deleted. The text records of its title, tags, and rating remain.
+- Content requests, downloads, share links, lineage ZIPs, and MCP do not return the image (content requests get a 410 with the reason). Trying to use it as input is refused.
+- You cannot export a lineage starting from a withheld image (409). If it is in the middle of a lineage that starts from another image, it is exported as a node without the image.
+- **The same content is affected too.** Images with the same sha256 share one original file, so other images with the same content are withheld as well, and this is recorded (`propagated_from_id` in the verdict record points to the original verdict). If someone later tries to add the same content, it is not saved and is withheld in the same way.
+- **It cannot be undone.** Even if the same Mod returns `ok` later, the image does not come back. If an image was lost to a wrong verdict, the only option is to generate again with the same settings, and the result will not be the same.
+- The tool that removes images whose originals are missing ([reconcile-storage.md](reconcile-storage.md)) skips withheld images.
 
-非同期の `deny` は、判定が返る前に始めた Edit を止めない。外部へ送ること自体を止めたいときは、`ai.before_send` を購読してそこで止める。
+An asynchronous `deny` does not stop an edit that started before the verdict came back. To stop content from being sent out at all, subscribe to `ai.before_send` and deny it there.
 
-## 6. 失敗のとき
+## 6. When a call fails
 
-| イベント | 失敗・時間切れ・契約に合わない応答のとき |
+| Event | On failure, timeout, or a response that breaks the contract |
 |---|---|
-| `ai.before_send` | Mod ごとに選ぶ。「止める」(既定。拒否と同じ扱いで、理由は「送る前のチェックに失敗しました」)か「通す」(通したことを記録する) |
-| `asset.ingested` / `run.finished`(非同期) | GAKEI の動作は止めない。間隔を延ばしながら送り直し(30 秒、60 秒、120 秒、240 秒)、5 回失敗したら配達を「失敗」として残す。サーバーが落ちても、再起動の後に配り直す |
-| `asset.ingested` / `run.finished`(判定を待つ) | `ai.before_send` と同じく「止める」「通す」を選ぶ。「止める」なら画像を残さない |
+| `ai.before_send` | Chosen per Mod: "Block" (default; treated as a denial with the reason "The check before sending failed") or "Allow" (GAKEI records that it was let through) |
+| `asset.ingested` / `run.finished` (asynchronous) | GAKEI keeps working. It retries at increasing intervals (30, 60, 120, and 240 seconds), and after 5 failures marks the delivery as failed. If the server goes down, delivery resumes after a restart |
+| `asset.ingested` / `run.finished` (waiting for a verdict) | Chosen as for `ai.before_send`: "Block" or "Allow". With "Block", the image is withheld |
 
-- 待つ時間は Mod ごとに 1〜300 秒(既定 10 秒)。
-- 複数の Mod が `ai.before_send` を購読しているときは、管理者が決めた順に呼び、最初の拒否で止める。
-- 配る時点でその Mod を無効にしていたら、送らずに済ませる(記録は `skipped`)。
-- 呼び出しは、許可・拒否・失敗をすべて記録する。管理者設定の「Mod」に、直近の呼び出しと配達の失敗が出る。Run の詳細には `ai.before_send` の結果、ビューアの詳細には判定が出る。
+- The timeout is 1 to 300 seconds per Mod (default 10 seconds).
+- When several Mods subscribe to `ai.before_send`, they are called in the order the administrator set, and GAKEI stops at the first denial.
+- If a Mod is disabled by the time a delivery is due, nothing is sent (recorded as `skipped`).
+- Every call is recorded, whether it was allowed, denied, or failed. The "Mods" page of the admin settings shows recent calls and failed deliveries. Run details show the results of `ai.before_send`, and the viewer's details show verdicts.
 
-## 7. 接続先(locality)
+## 7. Connection type (locality)
 
-送り先が外部かローカルかを、管理者が設定で決める。値は `external`(外部。組織の外のサービスへ送る)と `local`(ローカル。組織の中で処理する)の2つ。
+An administrator sets whether each destination is external or local. There are two values: `external` (sent to a service outside the organization) and `local` (processed inside the organization).
 
-- **GAKEI は自動で判定しない。** ホスト名が手元でも、ComfyUI のワークフローに外部の API を呼ぶノードがあれば、データは外に出る。逆に、OpenAI 互換の接続先が組織の中のサーバーのこともある。
-- **GAKEI はこの値で動作を変えない。** `ai.before_send` の `target.locality` に載せるだけで、判断は Mod に任せる(例: 「`external` だけ検査する」)。
-- 既定値: 接続はすべて `external`(決めていない接続を、安全な側に倒す)。OpenAI の公式の接続先かどうかでは変えない。
-- ComfyUI のワークフローの既定は「接続の設定に従う」。`external` か `local` を選べば、接続の値より優先する。`target.locality` に載るのは `external` か `local` だけ。
-- どこで決まったかを `target.locality_source`(`workflow` / `connection` / `default`)で送る。
+- **GAKEI does not detect this automatically.** Even if the host name is local, data leaves the organization when a ComfyUI workflow has a node that calls an external API. Conversely, an OpenAI-compatible connection can be a server inside the organization.
+- **GAKEI does not change its behavior based on this value.** It only puts the value in `target.locality` of `ai.before_send` and leaves the decision to the Mod (for example, "check only `external`").
+- Default: every connection is `external`. This errs on the side of caution for connections nobody has set. Whether it is the official OpenAI endpoint makes no difference.
+- The default for ComfyUI workflows is "Follow the connection setting". Choosing `external` or `local` overrides the connection's value. `target.locality` is always either `external` or `local`.
+- `target.locality_source` (`workflow` / `connection` / `default`) says where the value was decided.
 
-設定する場所(どれも Mod を有効にしていなくても出る。後から Mod を足したときに設定し直さなくて済むように):
+Where to set it (all of these are shown even when no Mod is enabled, so you do not have to come back and set them when you add a Mod later):
 
-| 対象 | 場所 |
+| Applies to | Where |
 |---|---|
-| OpenAI、ComfyUI、SD WebUI の接続 | 管理者設定のそれぞれのページの「接続先」 |
-| ComfyUI のワークフロー | ワークフローの登録・編集の「接続先」(「接続の設定に従う」なら ComfyUI の接続の値を使う) |
-| LLM・VLM の接続先 | 管理者設定の LLM の接続先の登録・編集 |
-| リモートの埋め込みの接続先 | 同上(埋め込みが使う接続先) |
+| OpenAI, ComfyUI, and SD WebUI connections | "Connection type" on each one's page in the admin settings |
+| ComfyUI workflows | "Connection type" when registering or editing the workflow ("Follow the connection setting" uses the ComfyUI connection's value) |
+| LLM and VLM connections | When adding or editing a connection under "LLM connections" in the admin settings |
+| Remote embedding connections | Same as above (the connection that embeddings use) |
 
-## 8. Webhook
+## 8. Webhooks
 
-管理者設定の「Mod」で登録する。名前、URL、署名の鍵、購読するイベントと絞り込み、画像を送るか、待つ時間、失敗のときの扱い、判定を待つか、を決める。
+Register webhooks on the "Mods" page of the admin settings. For each one, set the name, the URL, the signing key, the events to subscribe to and their filters, whether to send images, the timeout, what to do on failure, and whether to wait for a verdict.
 
-- 鍵は 32 文字以上(1000 文字まで)。判定の受付(9章)の認証にも使うので、推測されにくい乱数にする(例: `openssl rand -hex 32`)。短い鍵は保存できない(422)。32 文字の決まりより前に保存した短い鍵はそのまま動くが、一覧と編集の画面に「鍵が短い」と出るので差し替える。
-- 鍵は GAKEI のサーバーの `DATA_DIR/secrets.json` に保存する。画面と API の応答には、一部も出さない(設定済みかどうかと、短いかどうかだけ)。
-- 要求は `POST`。リダイレクトは辿らない。2xx 以外と、JSON として読めない応答は失敗。応答の本文は 1 MB まで読む。
-- ヘッダー: `X-Gakei-Event`(イベント名)、`X-Gakei-Delivery`(`event_id`)、`X-Gakei-Timestamp`(UNIX 秒)、`X-Gakei-Signature`、`User-Agent: GAKEI/<版>`。
+- The key must be at least 32 characters (up to 1000). It also authenticates the verdict API (section 9), so use a random value that is hard to guess (for example, `openssl rand -hex 32`). Shorter keys cannot be saved (422). A short key saved before the 32-character rule keeps working, but the list and the edit screen warn that the key is too short, so replace it.
+- The key is stored in `DATA_DIR/secrets.json` on the GAKEI server. No part of it appears on screen or in API responses (only whether it is set and whether it is too short).
+- The request is a `POST`. Redirects are not followed. A non-2xx status or a response that cannot be read as JSON counts as a failure. Up to 1 MB of the response body is read.
+- Headers: `X-Gakei-Event` (event name), `X-Gakei-Delivery` (`event_id`), `X-Gakei-Timestamp` (Unix seconds), `X-Gakei-Signature`, `User-Agent: GAKEI/<version>`.
 
-### 署名の確かめ方
+### Verifying the signature
 
-`X-Gakei-Signature` は `sha256=` に続けて、鍵による `"<X-Gakei-Timestamp>." + 本文のバイト列` の HMAC-SHA256 の hex。multipart のときも、送られたバイト列そのもの(境界を含む)に署名している。受ける側は、署名が合うことと、時刻が古すぎないこと(例: 前後 5 分以内)を確かめる。本文は、読む前に加工しない(JSON として読み直してから署名を計算すると合わない)。
+`X-Gakei-Signature` is `sha256=` followed by the hex HMAC-SHA256, using the key, of `"<X-Gakei-Timestamp>." + the body bytes`. For multipart requests, the signature also covers the exact bytes sent, including the boundaries. On the receiving side, check that the signature matches and that the timestamp is not too old (for example, within 5 minutes either way). Do not modify the body before verifying it (if you parse the JSON and serialize it again, the signature will not match).
 
 Python:
 
@@ -310,43 +313,43 @@ export function verify(secret, timestamp, signature, body /* Buffer */, maxSkew 
 }
 ```
 
-### multipart の形
+### Multipart format
 
-「画像を送る」がオフ(既定)なら、本文は `application/json` のイベントだけ。オンなら `multipart/form-data` で次の部分を送る。base64 にはしない。
+When "Send images" is off (default), the body is only the event as `application/json`. When it is on, GAKEI sends `multipart/form-data` with the parts below. Images are not base64-encoded.
 
-| 部分の名前 | ファイル名 | 中身 |
+| Part name | File name | Content |
 |---|---|---|
-| `event` | `event.json` | イベントの JSON(`application/json`) |
-| `images`(画像の数だけ) | `<Asset の id>.<拡張子>`(Asset でない画像は `<sha256>.<拡張子>`) | 画像の原本のバイト列 |
+| `event` | `event.json` | The event JSON (`application/json`) |
+| `images` (one per image) | `<Asset id>.<extension>` (`<sha256>.<extension>` for an image that is not an Asset) | The bytes of the original image |
 
-送る画像は、`ai.before_send` は `subject.images`、`asset.ingested` は `subject.asset`、`run.finished` は `subject.outputs`。画像を残さなかった画像は送らない(メタ情報だけ)。受ける側から GAKEI へ画像を取りに来る仕組みは無い(社内のシステムから GAKEI へ届かない配置が多いため)。
+The images sent are `subject.images` for `ai.before_send`, `subject.asset` for `asset.ingested`, and `subject.outputs` for `run.finished`. Withheld images are not sent (only their metadata). There is no way for the receiver to fetch images from GAKEI, because in many setups an internal system cannot reach GAKEI.
 
-### テスト送信
+### Sending a test
 
-一覧の「テスト送信」で、ダミーのイベント(id は実在しない。画像は 8×8 の灰色の PNG で、`asset_id` が `null`)を送り、応答と所要時間を確かめられる。Webhook は有効にしていなくても送れる(Python の Mod は、有効にして読み込めたものだけ)。テスト送信は記録を残さない。
+"Send test" in the list sends a dummy event and shows the response and how long it took. The ids in it do not exist, and the image is an 8×8 gray PNG whose `asset_id` is `null`. You can send a test to a webhook even when it is not enabled. A Python Mod must be enabled and loaded first. Tests leave no record.
 
-## 9. 判定の受付の API
+## 9. Verdict API
 
-非同期の判定を後から返したいシステムのための受け口。外部の審査に時間がかかるときは、配達にはすぐ空の応答を返し、結果が出てからここへ送る。
+This endpoint is for systems that return asynchronous verdicts later. If an external review takes time, answer the delivery right away with an empty response, then send the result here once it is ready.
 
 ```
-POST /api/mods/{Webhook の id}/verdicts
+POST /api/mods/{webhook id}/verdicts
 Content-Type: application/json
-X-Gakei-Timestamp: <UNIX 秒>
-X-Gakei-Signature: sha256=<HMAC-SHA256(鍵, "<timestamp>." + 本文) の hex>
+X-Gakei-Timestamp: <Unix seconds>
+X-Gakei-Signature: sha256=<hex of HMAC-SHA256(key, "<timestamp>." + body)>
 
-[ { "target": { "type": "asset", "id": "…" }, "verdict": "deny", "label": "侵害の疑い", "reference": "case-1234" } ]
+[ { "target": { "type": "asset", "id": "…" }, "verdict": "deny", "label": "Possible infringement", "reference": "case-1234" } ]
 ```
 
-- 認証は、その Webhook の署名の鍵による署名(ログインのセッションやアクセストークンではない)。署名の作り方は送るときと同じ。時刻が前後 300 秒を超えてずれていれば断る。
-- 本文は応答と同じ判定の配列(`{"verdicts": [...]}` も可)。1 MB まで(超えると 413)。
-- 送れる対象は、その Webhook の呼び出しで届いた Asset と Run だけ(`asset.ingested` で届いた Asset、`run.finished` で届いた Run とその出力の Asset)。対象外が1つでもあれば、何も記録せずに 403。
-- 同じ要求は1度だけ受け付ける。`X-Gakei-Timestamp` と本文が同じ要求が 300 秒の窓の中でもう一度届いても、記録しない(前の判定の再送で、後の判定を上書きさせない)。そのときは1回目と同じ `accepted` に `"duplicate": true` を付けて 200 を返すので、応答を受け取れずに送り直した Mod は成功として扱える。判定を新しく送るときは、その時点の時刻で署名し直す。
-- 応答: `{"accepted": <記録した数>, "duplicate": false}`。署名が無い・合わない・古いと 401、無効な・無い Webhook は 404、同じ要求を処理している間に送り直すと 409(1回目の応答を待つ)、形が合わないと 422、受け付けた要求の記録が上限(窓の中で 1 万件)に達すると 429。403・422 で断った要求は覚えないので、直して(または同じ要求をそのまま)送り直せる。
-- 受け付けた要求の記録はサーバーのメモリーに置く。GAKEI を再起動すると消えるので、再起動の前に受けた要求は、窓の中ならもう一度受け付ける(同じ判定が二重に記録されるだけで、効力は変わらない)。
-- `deny` は応答で返したときと同じく、画像を残さない(5章)。
+- Authentication is a signature made with that webhook's signing key, not a sign-in session or an access token. The signature is made the same way as for the requests GAKEI sends. A request is refused if its timestamp is off by more than 300 seconds either way.
+- The body is the same array of verdicts as in a response (`{"verdicts": [...]}` also works). It can be up to 1 MB (413 if larger).
+- You can send verdicts only on Assets and runs that were delivered in calls to that webhook (Assets delivered by `asset.ingested`, and runs delivered by `run.finished` with their output Assets). If even one target is not among these, nothing is recorded and the response is 403.
+- The same request is accepted only once. If a request with the same `X-Gakei-Timestamp` and body arrives again within the 300-second window, it is not recorded, so resending an earlier verdict cannot override a later one. In that case GAKEI returns 200 with the same `accepted` as the first time plus `"duplicate": true`, so a Mod that resent because it never got the response can treat it as success. To send a new verdict, sign it again with the current time.
+- Response: `{"accepted": <number recorded>, "duplicate": false}`. The status is 401 if the signature is missing, wrong, or too old; 404 if the webhook is disabled or does not exist; 409 if you resend while the same request is still being processed (wait for the first response); 422 if the format is wrong; and 429 if the record of accepted requests is full (10,000 within the window). Requests refused with 403 or 422 are not remembered, so you can fix them (or send the same request again unchanged).
+- The record of accepted requests is kept in the server's memory. It is lost when GAKEI restarts, so a request received before the restart is accepted once more if it is still within the window (the same verdict is recorded twice, but its effect does not change).
+- A `deny` withholds the image, just as when it is returned in a response (section 5).
 
-`curl` の例(鍵と本文はシェルの変数に入れる):
+Example with `curl` (put the key and the body in shell variables):
 
 ```bash
 ts=$(date +%s)
@@ -356,55 +359,55 @@ curl -X POST "https://gakei.example.com/api/mods/$webhook_id/verdicts" \
   -H "X-Gakei-Signature: sha256=$sig" --data-binary "$body"
 ```
 
-Webhook の id は、管理者設定の「Mod」の Webhook の一覧で確かめる。
+The webhook id is not shown on the "Mods" page. Get it from `webhooks[].id` in the response of `GET /api/settings/mods` (administrators only).
 
-## 10. Python の Mod
+## 10. Python Mods
 
-### フォルダの構成
+### Folder layout
 
-`MODS_DIR`(既定は `DATA_DIR/mods`。[configuration.md](configuration.md))の下に、Mod ごとのフォルダを置く。
+Put one folder per Mod under `MODS_DIR` (default `DATA_DIR/mods`; see [configuration.md](configuration.md)).
 
 ```
 data/mods/
   banned-words/
-    gakei-mod.toml      # マニフェスト
-    main.py             # マニフェストの module
-    helper.py           # 同じフォルダのほかのモジュール(from . import helper で読める)
+    gakei-mod.toml      # manifest
+    main.py             # the manifest's module
+    helper.py           # another module in the same folder (from . import helper)
 ```
 
-- マニフェストは起動のときに読む。置いただけでは動かず、管理者が画面で有効にしたときに import する。
-- **置いた・書き換えたら、GAKEI を再起動する**(マニフェストは起動のときに読み、一度 import した Mod は読み直さない)。
-- マニフェストの不正や import の失敗は、その Mod を「読み込みエラー」として一覧に出すだけで、起動は止めない。
-- フォルダの名前が `.` か `_` で始まるものは読まない。同じ id の Mod が2つあれば、後のもの(フォルダの名前の順)を読み込みエラーにする。同梱の Mod と同じ id のものも読み込みエラーにする(同梱のほうを使う)。
+- Manifests are read at startup. A Mod does nothing just by being there; it is imported when an administrator enables it on screen.
+- **After adding or changing a Mod, restart GAKEI** (manifests are read at startup, and a Mod that has been imported is not reloaded).
+- If a manifest is invalid or an import fails, that Mod is listed as "Load error", and startup continues.
+- Folders whose names start with `.` or `_` are not read. If two Mods have the same id, the later one (in order of folder name) becomes a load error. A Mod with the same id as a bundled Mod is also a load error (the bundled one is used).
 
-### マニフェスト(`gakei-mod.toml`)
+### Manifest (`gakei-mod.toml`)
 
 ```toml
-id = "banned-words"                 # 必須。英小文字・数字・._- で 64 文字まで(先頭は英小文字か数字)
-name = "禁止語のチェック"            # 必須。文字列か { ja = "...", en = "..." }。100 文字まで
-version = "1.0.0"                   # 必須。Mod の版(表示用)
-api_version = 1                     # 必須。関数の呼ばれ方の版。今は 1
-module = "main"                     # 必須。フォルダの中のモジュール(main.py か main/__init__.py)
-events = ["ai.before_send"]         # 必須。購読できるイベント(管理者が画面でさらに絞れる)
-returns_verdicts = true             # 任意。asset.ingested・run.finished に判定を返すか。既定は true
+id = "banned-words"                 # Required. Lowercase letters, digits, and ._- up to 64 characters (must start with a letter or digit)
+name = "Banned word check"          # Required. A string or { ja = "...", en = "..." }. Up to 100 characters
+version = "1.0.0"                   # Required. The Mod's version (for display)
+api_version = 1                     # Required. Version of the calling convention. Currently 1
+module = "main"                     # Required. A module in the folder (main.py or main/__init__.py)
+events = ["ai.before_send"]         # Required. Events it can subscribe to (an administrator can narrow them on screen)
+returns_verdicts = true             # Optional. Whether it returns verdicts for asset.ingested and run.finished. Default true
 
-[settings.words]                    # 設定の項目(任意。いくつでも)
+[settings.words]                    # A setting (optional; any number of them)
 type = "string"                     # string / number / bool / path / secret
-label = { ja = "禁止語(カンマ区切り)", en = "Banned words (comma-separated)" }   # 文字列でもよい
-default = "社外秘,confidential"     # 型に合う値。secret には既定値を書けない
+label = { ja = "禁止語(カンマ区切り)", en = "Banned words (comma-separated)" }   # a plain string also works
+default = "internal only,confidential"     # A value that matches the type. A secret cannot have a default
 ```
 
-- 設定の項目のキーは Python の識別子(64 文字まで)。
-- `secret` の値は `DATA_DIR/secrets.json` に保存し、画面と API の応答には出さない(設定済みかどうかだけ)。
-- `path` は文字列で、画面は文字列と同じく入力させる。存在の確認などは Mod の側で行う。
-- `returns_verdicts = false` は「判定を返さない Mod」(書き出すだけの Mod など)。この Mod では「判定を待つ」を選べない(画面にスイッチを出さず、API で `wait_for_verdict: true` を送ると 422)。前に「判定を待つ」で保存した設定が残っていても、待たずに非同期で呼ぶ。返した判定(`submit_verdicts` で送ったものを含む)は記録せずに捨て、サーバーのログに残す。`ai.before_send` の許可・拒否には関係しない。Webhook は受け側が判定を返すかを GAKEI から知れないので、この区別は無い。
-- 名前とラベルを言語ごとの表にすると、画面の言語に合わせて出す(無い言語は `ja`、それも無ければ最初の値)。記録に残る Mod の名前は `ja`(無ければ最初の値)。
+- A setting's key must be a Python identifier (up to 64 characters).
+- `secret` values are stored in `DATA_DIR/secrets.json` and never shown on screen or in API responses (only whether they are set).
+- `path` is a string, and the screen takes it like any other string. Checking that it exists, for example, is up to the Mod.
+- `returns_verdicts = false` marks a Mod that does not return verdicts, such as one that only exports files. "Wait for verdict" is not available for it (the switch is not shown, and sending `wait_for_verdict: true` through the API returns 422). If "Wait for verdict" was saved earlier, it is ignored and the Mod is called asynchronously. Verdicts it returns anyway, including ones sent with `submit_verdicts`, are discarded, not recorded, and GAKEI writes a note to the server log. This does not affect allow or deny for `ai.before_send`. Webhooks have no such setting, because GAKEI cannot know whether the receiver returns verdicts.
+- If the name and labels are tables by language, the screen shows the one for its language (falling back to `ja`, then to the first value). The Mod's name in records is the `ja` one (or the first value if there is none).
 
-画面では、Webhook と同じく、有効・無効、購読するイベントと絞り込み、順番、待つ時間、失敗のときの扱い、判定を待つか、と、マニフェストの設定の項目の値を決める。
+On screen, you set the same things as for a webhook: enabled or disabled, the events to subscribe to and their filters, the order, the timeout, what to do on failure, and whether to wait for a verdict. You also set the values of the settings in the manifest.
 
-### 関数の形
+### Function signatures
 
-購読するイベントの分だけ、モジュールに `async def` の関数を置く。
+For each event you subscribe to, define an `async def` function in the module.
 
 ```python
 from gakei_mod import Decision, Event, ModContext, Verdict
@@ -414,34 +417,34 @@ async def on_asset_ingested(event: Event, ctx: ModContext) -> list[Verdict] | No
 async def on_run_finished(event: Event, ctx: ModContext) -> list[Verdict] | None: ...
 ```
 
-- `event` は封筒(3章)の型付きの形(`event.subject` は `BeforeSendSubject` / `AssetIngestedSubject` / `RunFinishedSubject`)。
-- 戻り値は応答(4章)。`Decision.allow()` / `Decision.deny("理由")`、`Verdict(target=VerdictTarget(type="asset", id=...), verdict="flag", ...)`。辞書で返してもよい。
-- 時間切れと例外は、Webhook と同じく6章の扱いになる。非同期のイベントで例外を出すと、配達の失敗として送り直される。
-- 関数は GAKEI のイベントループの上で動く。ファイルの読み書きや重い計算などの同期の処理は、`await asyncio.to_thread(...)` でスレッドへ逃がす(そうしないと、その間 GAKEI 全体が止まる)。
+- `event` is the typed form of the envelope (section 3). `event.subject` is `BeforeSendSubject` / `AssetIngestedSubject` / `RunFinishedSubject`.
+- The return value is the response (section 4): `Decision.allow()` / `Decision.deny("reason")`, or `Verdict(target=VerdictTarget(type="asset", id=...), verdict="flag", ...)`. You can also return dictionaries.
+- Timeouts and exceptions are handled as in section 6, the same as for webhooks. If a function raises an exception for an asynchronous event, the delivery counts as failed and is retried.
+- Functions run on GAKEI's event loop. Move synchronous work such as file access or heavy computation to a thread with `await asyncio.to_thread(...)`. Otherwise all of GAKEI stops while it runs.
 
-### 公開モジュール `gakei_mod`
+### The public module `gakei_mod`
 
-Mod が使ってよいのは `gakei_mod` の型と関数だけ。GAKEI の内部のモジュール(`app.…`)を import した Mod は、版が上がったときの動作を保証しない。
+A Mod may use only the types and functions in `gakei_mod`. If a Mod imports GAKEI's internal modules (`app.…`), there is no guarantee that it will keep working in later versions.
 
-主なもの: `Event`、`BeforeSendSubject`、`AssetIngestedSubject`、`RunFinishedSubject`、`ImageRef`、`Target`、`TextPart`、`Decision`、`Verdict`、`VerdictTarget`、`ModContext`、`ImageWithheld`、イベント名の定数(`AI_BEFORE_SEND`、`ASSET_INGESTED`、`RUN_FINISHED`)、値の一覧(`PURPOSES`、`SOURCES`、`LOCALITIES`、`IMAGE_ROLES`、`VERDICTS`)、`SCHEMA_VERSION`、`API_VERSION`。
+Main contents: `Event`, `BeforeSendSubject`, `AssetIngestedSubject`, `RunFinishedSubject`, `ImageRef`, `Target`, `TextPart`, `Decision`, `Verdict`, `VerdictTarget`, `ModContext`, `ImageWithheld`, event name constants (`AI_BEFORE_SEND`, `ASSET_INGESTED`, `RUN_FINISHED`), lists of values (`PURPOSES`, `SOURCES`, `LOCALITIES`, `IMAGE_ROLES`, `VERDICTS`), `SCHEMA_VERSION`, `API_VERSION`.
 
 ### `ModContext`
 
-| 項目 | 内容 |
+| Member | Description |
 |---|---|
-| `mod_id` | この Mod の id |
-| `settings` | マニフェストの設定の項目の値(既定値 → 画面で保存した値。`secret` も値が入るので、ログに出さない) |
-| `open_image(ref)` | 画像の原本のバイト列を返す(`await`)。`ImageRef` か Asset の id を渡す |
-| `open_image_with_lineage(ref)` | ダウンロードと同じ、系列の情報を埋め込んだ PNG を返す([ADR-0014](adr/0014-embedded-lineage-metadata.md))。系列は、その画像を作った人に見える範囲。PNG でない原本と、まだ保存していない画像(判定を待つ購読、テスト送信)は原本のまま返す |
-| `get_run(run_id)` | `run.finished` の `subject` と同じ形の Run の情報(無ければ `None`) |
-| `submit_verdicts(verdicts)` | 判定を後から送る(9章の受付の API と同じ扱い)。対象は、この Mod に届いた Asset と Run だけ。受け取った `ctx` を覚えておき、後で呼んでよい。記録した数を返す |
-| `logger` | この Mod のロガー(`gakei.mods.<id>`) |
+| `mod_id` | This Mod's id |
+| `settings` | Values of the settings in the manifest (values saved on screen override the defaults). `secret` values are included, so do not log them |
+| `open_image(ref)` | Returns the bytes of the original image (`await`). Pass an `ImageRef` or an Asset id |
+| `open_image_with_lineage(ref)` | Returns a PNG with embedded lineage, the same as a download ([ADR-0014](adr/0014-embedded-lineage-metadata.md)). The lineage covers what the image's creator can see. Originals that are not PNG, and images not saved yet (subscriptions that wait for a verdict, and tests), are returned unchanged |
+| `get_run(run_id)` | Returns run information in the same form as the `subject` of `run.finished` (`None` if there is no such run) |
+| `submit_verdicts(verdicts)` | Sends verdicts later (handled like the verdict API in section 9). Targets are limited to Assets and runs delivered to this Mod. You can keep the `ctx` you received and call this later. Returns the number recorded |
+| `logger` | This Mod's logger (`gakei.mods.<id>`) |
 
-画像を残さなかった画像(5章)を開こうとすると、`open_image` と `open_image_with_lineage` は `ImageWithheld` を出す。原本はもう無いので、その画像は飛ばしてよい。
+If you try to open a withheld image (section 5), `open_image` and `open_image_with_lineage` raise `ImageWithheld`. The original no longer exists, so you can skip that image.
 
-### 例: 禁止語で拒否する最小の Mod
+### Example: a minimal Mod that denies banned words
 
-`data/mods/banned-words/gakei-mod.toml` は上のマニフェストの例。`main.py`:
+`data/mods/banned-words/gakei-mod.toml` is the manifest example above. `main.py`:
 
 ```python
 from gakei_mod import Decision, Event, ModContext
@@ -452,21 +455,21 @@ async def on_ai_before_send(event: Event, ctx: ModContext) -> Decision:
     text = "\n".join(part.text for part in event.subject.text)
     for word in words:
         if word.lower() in text.lower():
-            return Decision.deny(f"禁止語「{word}」を含みます")
+            return Decision.deny(f"Contains the banned word '{word}'")
     return Decision.allow()
 ```
 
-置いたら GAKEI を再起動し、管理者設定の「Mod」で有効にして、「テスト送信」で確かめる(ダミーのイベントの文は `GAKEI test event`)。
+Once the files are in place, restart GAKEI, enable the Mod on the "Mods" page of the admin settings, and try it with "Send test" (the text in the dummy event is `GAKEI test event`).
 
-### 依存のパッケージ
+### Dependencies
 
-GAKEI は Mod の依存のパッケージを入れない。必要なら、GAKEI と同じ Python の環境に入れる。
+GAKEI does not install packages that a Mod depends on. If you need any, install them in the same Python environment as GAKEI.
 
-- `run.sh` / `run.bat` で動かしているとき: `cd backend && uv pip install <パッケージ>`。`uv sync` を実行すると消えるので、そのときは入れ直す。
-- Docker: イメージを派生させて入れる。
+- With `run.sh` / `run.bat`: `cd backend && uv pip install <package>`. Running `uv sync` removes them, so install them again afterwards.
+- With Docker: build an image on top of the GAKEI one and install them there.
 
 ```dockerfile
-# 使う版に固定する(例: 0.y.z)
+# Pin the version you use (e.g. 0.y.z)
 ARG GAKEI_VERSION=latest
 FROM ghcr.io/zolgear/gakei:${GAKEI_VERSION}
 USER root
@@ -476,73 +479,73 @@ USER gakei
 
 ```bash
 docker build -t gakei-with-mods .
-# Mod は DATA_DIR(/data)のボリュームの mods/ に置く(または MODS_DIR を変える)
+# Put Mods in mods/ in the volume for DATA_DIR (/data), or change MODS_DIR
 ```
 
-### 危険
+### Risks
 
-- **Python の Mod は、GAKEI のプロセスの中で、GAKEI と同じ権限で動く。** DB、画像、`secrets.json`(API キーを含む)を読み書きでき、外へ送ることもできる。サンドボックスは無い。
-- 作りの悪い Mod は、GAKEI を遅くしたり落としたりできる。時間切れと例外は捕まえるが、隔離はしない。
-- 置けるのは、サーバーのファイルを書ける人だけ(画面からは置けない)。中身を読んで信頼できるものだけを置く。`MODS_DIR` を、ほかの人が書き込めるフォルダにしない。
+- **A Python Mod runs inside the GAKEI process with the same permissions as GAKEI.** It can read and write the database, the images, and `secrets.json` (including API keys), and it can send data out. There is no sandbox.
+- A badly written Mod can slow GAKEI down or crash it. Timeouts and exceptions are caught, but the Mod is not isolated.
+- Only someone who can write files on the server can add a Mod (it cannot be done from the screen). Add only Mods whose code you have read and trust. Do not point `MODS_DIR` at a folder that other people can write to.
 
-## 11. 同梱の Mod「ローカルに保存」
+## 11. Bundled Mod: "Save to a local folder"
 
-生成の出力(と、選べば取り込んだ画像)を、決めたフォルダへ自動で書き出す。Python の Mod の例を兼ねて GAKEI に同梱している(`backend/app/mods/builtin/local_export/`。`gakei_mod` だけを使う)。id は `local-export`。既定は無効で、管理者設定の「Mod」で有効にする。
+This Mod automatically writes generation outputs (and imported images, if you choose) to a folder you set. It is bundled with GAKEI and also serves as an example of a Python Mod (`backend/app/mods/builtin/local_export/`; it uses only `gakei_mod`). Its id is `local-export`. It is disabled by default. Enable it on the "Mods" page of the admin settings.
 
-**保存先は GAKEI のサーバーの上のフォルダ**で、利用者の PC ではない。
+**The destination is a folder on the GAKEI server**, not on the user's PC.
 
-- Docker では、コンテナの中のパスを指定し、そのパスにホストのフォルダをマウントする。コンテナは uid 10001 で動くので、マウントするフォルダはこの uid で書けるようにする。
+- With Docker, set a path inside the container and mount a host folder at that path. The container runs as uid 10001, so make the mounted folder writable by that uid.
 
   ```bash
   docker run -d --name gakei -p 127.0.0.1:8000:8000 \
     -v gakei-data:/data -v /srv/gakei-export:/export \
     ghcr.io/zolgear/gakei:latest
-  # 保存先のフォルダ: /export
+  # Destination folder: /export
   ```
 
-- 共有のファイルサーバーや同期されるフォルダに書くときは、サーバーにマウントしておく。
+- To write to a shared file server or a synced folder, mount it on the server first.
 
-設定の項目:
+Settings:
 
-| 項目 | 既定 | 内容 |
+| Setting | Default | Description |
 |---|---|---|
-| 保存先のフォルダ(`folder`) | なし(必須) | サーバーの上の絶対パス。無ければ作る |
-| ファイル名のひな形(`filename`) | `{date}/{time}_{run_id8}_{index}.{ext}` | 保存先からの相対パス。`/` でフォルダを分けられる |
-| PNG に系列の情報を埋め込む(`embed_lineage`) | オン | ダウンロードと同じ PNG(ADR-0014)で書く。PNG でない原本はそのまま |
-| Run の情報の JSON を横に置く(`write_json`) | オフ | 画像と同じ名前で拡張子が `.json` のファイルに、画像の情報、Run の情報、イベントの JSON を書く |
-| 取り込みも保存する経路(`ingested_sources`) | 空 | `asset.ingested` で保存する経路をカンマ区切りで書く(例: `upload,url`)。空なら、生成の出力(`run.finished`)だけを保存する。`generated` を書くと、生成の出力を `run.finished` と二重に保存する |
+| Destination folder (`folder`) | None (required) | An absolute path on the server. Created if it does not exist |
+| File name template (`filename`) | `{date}/{time}_{run_id8}_{index}.{ext}` | A path relative to the destination. Use `/` to make subfolders |
+| Embed lineage in PNG files (`embed_lineage`) | On | Writes the same PNG as a download (ADR-0014). Originals that are not PNG are written unchanged |
+| Write a JSON file with the run details next to each image (`write_json`) | Off | Writes the image information, the run information, and the event JSON to a file with the image's name and the extension `.json` |
+| Also save imported images from these sources (`ingested_sources`) | Empty | The `asset.ingested` sources to save, separated by commas (e.g. `upload,url`). If empty, only generation outputs (`run.finished`) are saved. If you include `generated`, outputs are saved twice, because `run.finished` saves them too |
 
-ファイル名のひな形で使える置き換え:
+Placeholders for the file name template:
 
-| 置き換え | 値 |
+| Placeholder | Value |
 |---|---|
-| `{date}` | `2026-10-16`(イベントの時刻を GAKEI のサーバーのローカル時刻にしたもの。Docker のコンテナでは既定で UTC) |
-| `{time}` | `153012`(時分秒) |
+| `{date}` | `2026-10-16` (the time of the event in the GAKEI server's local time; UTC by default in a Docker container) |
+| `{time}` | `153012` (hours, minutes, seconds) |
 | `{year}` `{month}` `{day}` | `2026` `10` `16` |
-| `{run_id}` `{run_id8}` | Run の id と、その先頭 8 文字(Run の無い取り込みでは空) |
-| `{asset_id}` `{asset_id8}` | 画像(Asset)の id と、その先頭 8 文字 |
-| `{sha256}` `{sha8}` | 画像の sha256 と、その先頭 8 文字 |
-| `{index}` | Run の出力の番号(0 から)。取り込みでは 0 |
-| `{ext}` | `png`、`jpg`、`webp`、`gif` |
-| `{provider}` `{model}` | Run のプロバイダーとモデル(Run の無い取り込みでは空) |
-| `{source}` | 取り込みの経路(`run.finished` では `generated`) |
+| `{run_id}` `{run_id8}` | The run's id and its first 8 characters (empty for imports without a run) |
+| `{asset_id}` `{asset_id8}` | The image's (Asset's) id and its first 8 characters |
+| `{sha256}` `{sha8}` | The image's sha256 and its first 8 characters |
+| `{index}` | The number of the output within the run (from 0). 0 for imports |
+| `{ext}` | `png`, `jpg`, `webp`, `gif` |
+| `{provider}` `{model}` | The run's provider and model (empty for imports without a run) |
+| `{source}` | Where the image came from (`generated` for `run.finished`) |
 
-書き方の約束:
+How files are written:
 
-- 置き換えの値は、英数字と `._-` 以外を `_` にし、先頭の `.` を落とす。値から `/` や `..` は作れない。
-- ひな形が絶対パス、`..`、空のフォルダ名、Windows で使えない文字や名前(`:` `*` `?` `CON` など)を含むと失敗にする。組み立てたパスが保存先の外に出ても(シンボリックリンクを辿った先を含む)失敗にする。
-- 同じ名前のファイルがあれば上書きせず、`_1`、`_2` … を付ける。中身が同じファイルが既にあれば書かない(送り直しで同じファイルを重ねて作らない)。
-- 同じフォルダの一時ファイルに書いてから置き換える(書きかけのファイルを残さない)。
-- 画像を残さなかった画像(5章)は書かない。
-- 書けなかったとき(保存先が無い・書けない、ひな形が不正など)は、配達の失敗として残り、送り直される。管理者設定の「Mod」の配達の失敗で確かめる。
-- 大きな画像をネットワークのフォルダに書くと、既定の待つ時間(10 秒)を超えることがある。超えるときは待つ時間を延ばす。
-- この Mod は判定を返さない(マニフェストに `returns_verdicts = false`)ので、「判定を待つ」は選べない。書けなかったことが `deny` として記録され、画像を残さない扱いになることは無い。
-- 「テスト送信」は、ダミーの画像(8×8 の灰色の PNG)を実際に保存先へ書く。書けるかどうかの確認に使える。
+- In placeholder values, characters other than letters, digits, and `._-` become `_`, and leading `.` characters are dropped. A value can never produce `/` or `..`.
+- The write fails if the template contains an absolute path, `..`, an empty folder name, or characters or names that Windows does not allow (`:` `*` `?` `CON` and so on). It also fails if the resulting path is outside the destination, including after following symbolic links.
+- An existing file with the same name is never overwritten; `_1`, `_2`, and so on are added. If a file with the same content already exists, nothing is written (so a retry does not create duplicates).
+- Data is written to a temporary file in the same folder, which then replaces the target (no half-written files are left).
+- Withheld images (section 5) are not written.
+- If a write fails (the destination is missing or not writable, the template is invalid, and so on), it is recorded as a failed delivery and retried. Check the failed deliveries on the "Mods" page of the admin settings.
+- Writing a large image to a network folder can take longer than the default timeout (10 seconds). If it does, raise the timeout.
+- This Mod does not return verdicts (`returns_verdicts = false` in its manifest), so "Wait for verdict" is not available. A failed write is never recorded as `deny` and never causes an image to be withheld.
+- "Send test" really writes the dummy image (an 8×8 gray PNG) to the destination. Use it to check that the folder is writable.
 
-## 12. 運用の注意
+## 12. Operational notes
 
-- **イベントには、実行した人の情報(id、メール、表示名)と、プロンプトや画像が入る。** 外部のシステムに送ってよいかは組織の判断で、管理者が Mod を有効にすることで、その判断をしたことになる。送り先の取り扱い(保存期間、アクセスできる人)を確かめてから有効にする。
-- `ai.before_send` を「止める」で使うと、検査のシステムが止まったときに、GAKEI の生成・自動タイトル・タグ・アシスタント・リモートの埋め込みも止まる。
-- `ai.before_send` を自動タイトル・タグや埋め込みに掛けると、取り込みのたびに検査のシステムへ要求が飛ぶ。`purpose` の絞り込みで範囲を決める。
-- 画像を残さない処理は取り消せない(5章)。外部のシステムの誤判定に備え、`deny` を返す条件は慎重に決める。
-- Webhook の URL には、組織の中の受け口だけを登録する。鍵は推測できない長い値にし、漏れたら画面で差し替える。
+- **Events contain information about the person who acted (id, email, display name), along with prompts and images.** Whether they may be sent to an external system is for your organization to decide, and by enabling a Mod the administrator makes that decision. Before enabling it, check how the destination handles the data (how long it is kept, who can access it).
+- If you use `ai.before_send` with "Block" and the checking system goes down, generation, automatic titles and tags, the assistant, and remote embeddings in GAKEI also stop.
+- If you apply `ai.before_send` to automatic titles and tags or to embeddings, every import sends a request to the checking system. Use the `purpose` filter to limit the scope.
+- Withholding an image cannot be undone (section 5). External systems can be wrong, so choose the conditions for returning `deny` carefully.
+- Register only endpoints inside your organization as webhook URLs. Use a long key that cannot be guessed, and if it leaks, replace it on screen.

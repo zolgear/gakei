@@ -30,6 +30,8 @@ MODERATION_KEY = "generation.moderation"
 TIMEOUT_KEY = "comfyui.timeout_seconds"
 SDWEBUI_TIMEOUT_KEY = "sdwebui.timeout_seconds"
 SVG_AUTHOR_MODEL_KEY = "generation.svg_author_model"
+OPENAI_HIDDEN_MODELS_KEY = "openai.hidden_models"
+OPENAI_FILTER_BY_CONNECTION_KEY = "openai.filter_models_by_connection"
 
 Moderation = Literal["auto", "low"]
 _MODERATION_VALUES: tuple[Moderation, ...] = get_args(Moderation)
@@ -163,6 +165,58 @@ def save_svg_author_model(db: Session, value: str | None) -> None:
         _delete(db, SVG_AUTHOR_MODEL_KEY)
         return
     _save(db, SVG_AUTHOR_MODEL_KEY, value)
+
+
+# -- OpenAI の使うモデル(ADR-0017 4章) -------------------------------------------
+# 管理者が選択肢から外したモデルと、接続先のモデル一覧に無いモデルを外すかどうか。絞り込み
+# そのものは `app/providers/openai_models.py`。
+
+
+def get_hidden_openai_models(db: Session) -> list[str]:
+    """管理者が外したモデル(定義の順)。今の定義に無い名前は捨てる。"""
+    from app.providers import openai_spec
+
+    value = _get_raw_value(db, OPENAI_HIDDEN_MODELS_KEY)
+    if not isinstance(value, list):
+        return []
+    return [model for model in openai_spec.MODELS if model in value]
+
+
+def validate_hidden_openai_models(value: list[str] | None) -> None:
+    """`value=None`(リセット)は常に有効。知らないモデルと、全部を外す指定は拒否する。"""
+    from app.providers import openai_spec
+
+    if value is None:
+        return
+    if any(model not in openai_spec.MODELS for model in value):
+        raise GeneralSettingsValidationError(t("settings.openaiModels.unknownModel"))
+    if set(value) >= set(openai_spec.MODELS):
+        raise GeneralSettingsValidationError(t("settings.openaiModels.allHidden"))
+
+
+def save_hidden_openai_models(db: Session, value: list[str] | None) -> None:
+    """保存する。`None` と空の一覧は保存済みの行を削除する(全部を出す)。"""
+    from app.providers import openai_spec
+
+    validate_hidden_openai_models(value)
+    if not value:
+        _delete(db, OPENAI_HIDDEN_MODELS_KEY)
+        return
+    _save(db, OPENAI_HIDDEN_MODELS_KEY, [m for m in openai_spec.MODELS if m in value])
+
+
+def get_openai_filter_by_connection(db: Session) -> bool:
+    """接続先のモデル一覧に無いモデルを外すか(既定は外す)。"""
+    value = _get_raw_value(db, OPENAI_FILTER_BY_CONNECTION_KEY)
+    return value if isinstance(value, bool) else True
+
+
+def save_openai_filter_by_connection(db: Session, value: bool | None) -> None:
+    """保存する。`None` と既定の値(True)は保存済みの行を削除する。"""
+    if value is None or value is True:
+        _delete(db, OPENAI_FILTER_BY_CONNECTION_KEY)
+        return
+    _save(db, OPENAI_FILTER_BY_CONNECTION_KEY, False)
 
 
 # -- ComfyUI のタイムアウト(秒) ------------------------------------------------

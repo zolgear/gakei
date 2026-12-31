@@ -25,7 +25,8 @@ class Settings(BaseSettings):
     # OpenAI 本体の呼び出し(AsyncOpenAI)に使う。
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
 
-    # 429 の再試行回数。SDK の既定(2)より少し多めにする。
+    # Retries for 5xx and connection errors (the runner handles 429s; ADR-0065). Slightly more
+    # than the SDK default (2).
     openai_max_retries: int = Field(default=4, alias="OPENAI_MAX_RETRIES")
 
     # 4K・高品質だと数分かかる前提で長めにする(秒)。
@@ -88,6 +89,12 @@ class Settings(BaseSettings):
     # ComfyUI と同じく、画面(設定 → SD WebUI)で一度も設定していない間だけ使う既定値。
     sdwebui_url: str = Field(default="", alias="SDWEBUI_URL")
     sdwebui_timeout_seconds: float = Field(default=600.0, alias="SDWEBUI_TIMEOUT_SECONDS")
+
+    # ADR-0064: Gemini (Nano Banana 3, experimental). Off by default; turn it on under Settings →
+    # Gemini. This key takes precedence over the one saved on the screen (`DATA_DIR/secrets.json`),
+    # as with OpenAI.
+    gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
+    gemini_timeout_seconds: float = Field(default=600.0, alias="GEMINI_TIMEOUT_SECONDS")
 
     # ADR-0019: 個人モード(none)か OIDC(Keycloak・Entra ID 等)か。ADR-0034 1章: 明示した
     # ときだけ DB(画面の設定)より優先し、画面のモード切り替えをロックする(緊急の無効化にも

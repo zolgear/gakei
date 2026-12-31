@@ -1,67 +1,89 @@
-# ADR-0017: OpenAI の接続先(Base URL)を変えられるようにし、`PROVIDER` 設定を廃止する
+# ADR-0017: Make the OpenAI endpoint (base URL) configurable and drop the `PROVIDER` setting
 
 **Status:** Proposed
 **Date:** 2026-09-26
 
 ## Context
 
-- **`PROVIDER` の役割が小さくなった。** ADR-0013 でプロバイダーの登録簿を導入し、OpenAI と ComfyUI を同時に使えるようになった。`PROVIDER` が今も決めているのは、主プロバイダーを `openai` にするか `fake` にするかだけである。`fake` はダミー画像を返す開発・テスト用の実装で、利用者が選ぶものではない。それなのに `PROVIDER` は利用者向けの設定一覧(`docs/configuration.md`、`.env.example`、README)に載っている。
-- **OpenAI 互換のプロキシを経由したい。** LiteLLM などのプロキシを使うと、キーの一元管理、利用量の集計、利用者ごとの上限を組織側で持てる。今は接続先が OpenAI 本体に固定されていて、プロキシを使えない。
+- **`PROVIDER` has less to do.** ADR-0013 introduced the provider registry, so OpenAI and ComfyUI can be used at the same time. The only thing `PROVIDER` still decides is whether the primary provider is `openai` or `fake`. `fake` is an implementation for development and tests that returns dummy images; it is not something users choose. Even so, `PROVIDER` appears in the user-facing settings docs (`docs/configuration.md`, `.env.example`, and the README).
+- **We want to go through OpenAI-compatible proxies.** With a proxy such as LiteLLM, an organization can manage keys centrally, collect usage figures, and set limits per user. Today the endpoint is fixed to OpenAI itself, so a proxy cannot be used.
 
 ## Decision
 
-### 1. `PROVIDER` を廃止し、`fake` は開発用のフラグに格下げする
+### 1. Drop `PROVIDER` and demote `fake` to a development flag
 
-- OpenAI を常に主プロバイダーにする(登録簿のキーは `openai`)。
-- 環境変数 `FAKE_PROVIDER=1` を指定したときだけ、OpenAI の代わりに `fake` を主プロバイダーとして登録する(登録簿のキーは `fake`。Run の `provider` 列にも `fake` と記録されるので、ダミーの Run と区別できる)。このフラグは開発・CI・確認用で、利用者向けの設定一覧(`docs/configuration.md`、`.env.example`、README のクイックスタート)には載せない。載せるのは README の「開発」節と CLAUDE.md だけにする。
-- 自動テストは環境変数を経由せず、`create_app` に設定を渡して `fake` を使う(`conftest.py` の既存のフィクスチャを置き換える)。
-- **移行の安全策:** `PROVIDER` が設定されたまま起動した場合、
-  - `PROVIDER=openai`: 無視して警告を出す(従来と同じ動作)。
-  - それ以外(`fake` など): 起動を中止し、`FAKE_PROVIDER=1` を使うよう案内する。`PROVIDER=fake` のつもりで実 API に課金される事故を防ぐため、黙って OpenAI で起動しない。
+- OpenAI is always the primary provider (registry key `openai`).
+- Only when the environment variable `FAKE_PROVIDER=1` is set, `fake` is registered as the primary provider instead of OpenAI (registry key `fake`. The `provider` column of a Run also records `fake`, so dummy Runs can be told apart). This flag is for development, CI, and checking. It is not listed in the user-facing settings docs (`docs/configuration.md`, `.env.example`, and the quick start in the README). It is documented only in the "Development" section of the README and in CLAUDE.md.
+- Automated tests do not go through the environment variable. They use `fake` by passing settings to `create_app` (replacing the existing fixture in `conftest.py`).
+- **Safeguard for migration:** if GAKEI is started with `PROVIDER` still set:
+  - `PROVIDER=openai`: ignore it and show a warning (same behavior as before).
+  - Anything else (such as `fake`): abort startup and tell the user to use `FAKE_PROVIDER=1`. GAKEI does not silently start with OpenAI, to prevent someone who meant `PROVIDER=fake` from being charged by the real API.
 
-### 2. OpenAI の Base URL を設定できるようにする
+### 2. Make the OpenAI base URL configurable
 
-- 環境変数 `OPENAI_BASE_URL` と、設定画面の両方で指定できる。扱いは API キー(ADR-0012 Decision 4)と同じにする。
-  - 優先順位: 環境変数 / `.env` > 画面で保存した値 > 未設定(OpenAI 本体)。
-  - 環境変数で指定している間は、画面から変更・削除できない(409)。
-  - 画面で保存した値は、キーと同じ `DATA_DIR/secrets.json` に入れる(接続先の組み合わせを1か所で持つ。社内のホスト名を含みうるので、キーと同じ権限で守る)。
-- 値は OpenAI SDK の `base_url` にそのまま渡す(通常は `/v1` まで含む。例: `http://127.0.0.1:4000/v1`)。受け付けるのは `http` / `https` で、ユーザー情報(`user:pass@`)、クエリー、フラグメントを含むものは拒否する。末尾の `/` は取り除く。
-- 画面から Base URL を保存するときは、有効なキーがあれば、その URL に対してキーの確認(モデル一覧。ADR-0012 と同じく 401 だけを拒否)を行う。キーがなければ形式の確認だけで保存する。逆に、キーを保存するときの確認は、その時点で有効な Base URL に対して行う。
-- 画面では、Base URL は全文を表示する(秘密ではない)。
-- ループバック以外への `http`(TLS なし)を指定した場合は、起動時と保存時に警告をログに出す。キーと画像が平文で流れるため(ComfyUI の警告と同じ扱い。ADR-0013)。
-- Run には Base URL を記録しない(キーも記録していない。ADR-0003 の `params` は API に送った値で、接続先は含まない)。
-- プロキシ側のモデル名は、GAKEI が送るモデル名(`openai_spec.py` の定義)と同じにしておく必要がある。モデル名の読み替え(エイリアス)は GAKEI では行わない。料金の目安(pricing)は OpenAI の価格のままで、プロキシ経由では実際の請求と一致しないことがある。
+- It can be set with the environment variable `OPENAI_BASE_URL` or on the settings screen. It is handled the same way as the API key (ADR-0012 Decision 4).
+  - Precedence: environment variable / `.env` > value saved on the screen > not set (OpenAI itself).
+  - While it is set by an environment variable, it cannot be changed or deleted on the screen (409).
+  - A value saved on the screen goes into `DATA_DIR/secrets.json`, the same file as the key (this keeps the key and endpoint pair in one place. The URL can contain internal host names, so it is protected with the same permissions as the key).
+- The value is passed as is to `base_url` of the OpenAI SDK (normally including `/v1`. Example: `http://127.0.0.1:4000/v1`). Only `http` / `https` are accepted, and a value that contains user information (`user:pass@`), a query, or a fragment is rejected. A trailing `/` is removed.
+- When the base URL is saved on the screen and a key is in effect, the key is checked against that URL (list of models; as in ADR-0012, only 401 is rejected). Without a key, only the format is checked before saving. Conversely, the check done when saving a key uses the base URL in effect at that time.
+- The screen shows the base URL in full (it is not a secret).
+- If `http` (without TLS) to anything other than loopback is set, a warning is logged at startup and on saving, because the key and images travel in plain text (the same treatment as the ComfyUI warning; ADR-0013).
+- The base URL is not recorded in the Run (neither is the key. `params` in ADR-0003 holds the values sent to the API, which do not include the endpoint).
+- The model names on the proxy must be the same as the ones GAKEI sends (defined in `openai_spec.py`). GAKEI does not map model names (aliases). Estimated costs (pricing) stay at OpenAI's prices, so through a proxy they may not match the actual bill.
 
-### 3. 画面
+### 3. Screen
 
-- 設定画面の OpenAI の節に、API キーと並べて「接続先(Base URL)」を置く。空なら OpenAI 本体を使う旨を示す。環境変数で指定されているときは、キーと同じく読み取り専用で出所を示す。
-- 文言は ADR-0015 に従い、日本語と英語の JSON に置く。
+- In the OpenAI section of the settings screen, place "Base URL" next to the API key. Indicate that OpenAI itself is used when it is empty. When it is set by an environment variable, show it read-only with its source, as for the key.
+- Following ADR-0015, the strings go into the Japanese and English JSON files.
+
+### 4. Remove models the endpoint cannot use from the choices (added 2026-12-17)
+
+The model definitions (`openai_spec.py`) are fixed, and all of them appeared as choices whatever the endpoint was. If the endpoint (an OpenAI-compatible proxy, Azure OpenAI, and so on) has only some of the models, some choices can be selected but always fail. Two mechanisms are combined to remove unusable models from the choices and from Run validation.
+
+- **Remove by the endpoint's model list (enabled by default):** remove models that are not in the endpoint's model list (`GET /models`, the same free API used to check the key).
+  - If the list cannot be fetched (403 for a key without permission to list, an endpoint that does not support listing, or no connection), nothing is removed.
+  - If the list contains none of the models GAKEI knows, nothing is removed either (the endpoint is assumed not to list image models. It is better to keep showing them as before than to remove everything and make GAKEI unusable).
+  - Names in the list that contain `*` are matched as wildcards (some proxies register model names with wildcards and list them as they are).
+  - The list is fetched in the background and remembered for a short time (60 seconds) per pair of key and endpoint. `GET /api/capabilities` and Run creation are not kept waiting. If the list has never been fetched, the first request waits only briefly (0.2 seconds); if the fetch is not done by then, the response is returned unfiltered with `checking: true` (the frontend reloads it a little later, as in ADR-0013 section 6).
+  - Models that are listed but cannot be used remain (the Azure OpenAI list returns the models available to the resource, not the ones that are deployed). These are removed with the next setting.
+- **Remove by the administrator:** in "Models to use" in the OpenAI admin settings, choose the models to leave out of the choices. Not all of them can be removed.
+- Filtering by the list can be turned off in the admin settings (for endpoints whose list does not match reality).
+- If the default model is removed, the first of the remaining models becomes the default. If none remain, OpenAI is reported as "unavailable" with the reason.
+- The settings are stored in `app_setting` (they are not secret). The API is `GET` / `PATCH /api/settings/openai-models` (only administrators can update). `GET` returns, for each model, whether it is in the list (null if that cannot be determined).
+- Past Runs, prompt sets, and estimated costs do not change (Runs of removed models can still be viewed).
 
 ## Options Considered
 
-| `fake` の残し方 | 評価 |
+| How to keep `fake` | Assessment |
 |---|---|
-| A: 開発用フラグ `FAKE_PROVIDER=1`(採用) | 利用者向けの設定から消せる。実キーなしで起動して画面を確認する手段と CI の起動確認は残る |
-| B: テスト専用にする | 最も単純だが、実キーなしでサーバーを起動して確認する手段がなくなる |
-| C: OpenAI 互換のダミーサーバーを作り、Base URL で向ける | 本物の経路を通せるが、ストリーミングや部分画像まで模倣する必要があり、作業量が大きい |
+| A: A development flag, `FAKE_PROVIDER=1` (chosen) | It can be removed from the user-facing settings. A way to start without a real key and check the screens remains, and so does the CI startup check |
+| B: Tests only | The simplest, but leaves no way to start the server and check it without a real key |
+| C: Build an OpenAI-compatible dummy server and point the base URL at it | Exercises the real path, but it would have to imitate streaming and partial images too, which is a lot of work |
 
-| Base URL の設定場所 | 評価 |
+| Where to set the base URL | Assessment |
 |---|---|
-| A: 環境変数と設定画面(採用) | キーと同じ扱いで一貫する。Docker(ADR-0016)でも `.env` を触らずに設定できる |
-| B: 環境変数だけ | 変更は小さいが、キーだけ画面で設定できて接続先は `.env`、という分かりにくさが残る |
+| A: Environment variable and settings screen (chosen) | Consistent with the key. With Docker (ADR-0016), it can also be set without touching `.env` |
+| B: Environment variable only | A small change, but it stays confusing: the key can be set on the screen while the endpoint is in `.env` |
+
+| How to remove unusable models (2026-12-17) | Assessment |
+|---|---|
+| A: By the endpoint's model list | Needs no setup. If an endpoint's list does not match reality, it may remove too many or too few |
+| B: By hand, by an administrator | Reliable. Has to be corrected by hand each time the endpoint changes |
+| C: Both (chosen) | Most endpoints work without setup, and the ones that do not can be corrected by hand |
 
 ## Consequences
 
-- `docs/configuration.md`、`.env.example`、README から `PROVIDER` が消え、`OPENAI_BASE_URL` が加わる。
-- CLAUDE.md、`docs/localization.md`、CI の `PROVIDER=fake` は `FAKE_PROVIDER=1` に置き換わる。ADR-0016 の Docker の CI ジョブ(PR #24)も、マージ後に同じく置き換える。
-- ADR-0013 の「主プロバイダー(設定 `PROVIDER`)」は、「主プロバイダー(OpenAI。`FAKE_PROVIDER=1` のときは fake)」と読み替える。ADR-0013 の本文は変えず、この ADR で上書きする。
-- プロキシを経由すると、キーとプロンプトと画像がプロキシに渡る。プロキシの信頼性は利用者の責任になる。
-- 本線(Azure OpenAI。ADR-0005)の接続先の扱いとは別の話で、本線の方針は変えない。
+- `PROVIDER` disappears from `docs/configuration.md`, `.env.example`, and the README, and `OPENAI_BASE_URL` is added.
+- `PROVIDER=fake` in CLAUDE.md, `docs/localization.md`, and CI is replaced by `FAKE_PROVIDER=1`. The Docker CI job of ADR-0016 (PR #24) is replaced the same way after it is merged.
+- "Primary provider (the `PROVIDER` setting)" in ADR-0013 is to be read as "primary provider (OpenAI, or fake when `FAKE_PROVIDER=1`)". The text of ADR-0013 is not changed; this ADR overrides it.
+- When going through a proxy, the key, prompts, and images are handed to the proxy. Whether the proxy can be trusted is the user's responsibility.
+- This is separate from how the main track (Azure OpenAI; ADR-0005) handles its endpoint, and the plan for the main track does not change.
 
 ## Action Items
 
-1. [x] `PROVIDER` の廃止、`FAKE_PROVIDER` の導入、起動時の移行チェック
-2. [x] テスト(`conftest.py`)の fake の指定を環境変数から設定の注入に変える
-3. [x] `OPENAI_BASE_URL` と `secrets.json` への保存、設定 API、キーの確認で Base URL を使う
-4. [x] 設定画面(日本語と英語)
-5. [x] ドキュメント(`docs/configuration.md`、`.env.example`、README、`docs/localization.md`、CLAUDE.md)と CI
+1. [x] Drop `PROVIDER`, introduce `FAKE_PROVIDER`, and add the migration check at startup
+2. [x] Change how tests (`conftest.py`) select fake, from the environment variable to injected settings
+3. [x] `OPENAI_BASE_URL`, saving to `secrets.json`, the settings API, and using the base URL for the key check
+4. [x] Settings screen (Japanese and English)
+5. [x] Docs (`docs/configuration.md`, `.env.example`, README, `docs/localization.md`, CLAUDE.md) and CI

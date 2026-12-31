@@ -23,6 +23,7 @@ import {
 } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useI18n } from '../../i18n'
+import { ToastHost, useToast } from '../../components/Toast'
 import { isMobileViewport } from '../../lib/viewport'
 import { listPromptSets, type AssetDetail } from '../../api/client'
 import { useRunFormLogic } from '../run-form/useRunFormLogic'
@@ -52,6 +53,7 @@ import { useMentionPlacement } from '../prompt-sets/useMentionPlacement'
 import { AddInputImagesDialog } from './AddInputImagesDialog'
 import { InputChipsRow, type InputImagesProps } from './InputChipsRow'
 import { InputImageTiles } from './InputImageTiles'
+import { InputImageTools } from './InputImageTools'
 import { ModelSelect } from './ModelSelect'
 import { OtherParamsDetails, PrimaryParamFields } from './ParamFields'
 import { AssetGroupField } from '../run-form/AssetGroupField'
@@ -110,6 +112,9 @@ interface InputPaneProps {
   layout: StudioLayout
 }
 
+/** 文字数を出し始める割合(上限に対する)。 */
+const CHAR_COUNT_FROM = 0.8
+
 export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPreviewAsset, layout }: InputPaneProps) {
   const { t } = useI18n()
   const ip = t.workspace.inputPane
@@ -125,6 +130,8 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
   const [addDialogOpen, setAddDialogOpen] = useState(false)
   // 領域の指示(ADR-0053)の編集画面。
   const [regionEditorOpen, setRegionEditorOpen] = useState(false)
+  // モデルの切り替えで変えた設定の知らせ。
+  const modelToast = useToast()
   const form = useRunFormLogic(onRunCreated, () => {
     setSubmittedNotice(ip.submittedNotice)
     // 送信後もフォームは変わらないので、テキストエリアの内容やカーソル位置はそのまま。
@@ -144,6 +151,7 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
     form.maxInputImageBytes,
     compositeCanvasSize,
     form.setCompositeRedrawing,
+    form.noteCompositeRedrawn,
   )
 
   // 1枚目の入力の検出の候補(プレビューの重ね描きを出せるか。`RegionPromptAssist` と同じキャッシュ)。
@@ -422,9 +430,8 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
   const blockReasons: string[] = []
   // テンプレートモード(実験)では、プロンプト欄ではなく組み立ての結果を見る(その案内は
   // テンプレートの選択の中に出す)。
-  if (!promptValid && form.promptTemplate === null) {
-    blockReasons.push(ip.promptRequired)
-  }
+  // まだ何も書いていないだけのときは赤字で出さず、押せない生成ボタンのツールチップで伝える。
+  const promptMissing = !promptValid && form.promptTemplate === null
   if (!form.sizeValid) blockReasons.push(...form.sizeErrors)
   if (form.incompatibleErrors.length > 0) blockReasons.push(...form.incompatibleErrors)
   if (form.hasDeletedInputs) blockReasons.push(ip.deletedInputsPresent)
@@ -462,8 +469,9 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
   // textarea + メンションポップオーバーは mention state と密結合なので、ここで組み立てて
   // スロット(ReactNode)として渡す(コンポーネント化しない)。
   // 文字数はプロンプト欄の右下に重ねる(欄のすぐそばで、操作列を広げない)。
-  const charCount = (
-    <span className={styles.charCount}>
+  // 上限に近づいたときだけ出す。
+  const charCount = form.promptLength >= form.promptMax * CHAR_COUNT_FROM && (
+    <span className={styles.charCount} data-over={form.promptLength > form.promptMax || undefined}>
       {form.promptLength} / {form.promptMax}
     </span>
   )
@@ -633,6 +641,7 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
       repeat={form.repeat}
       canSubmit={form.canSubmit}
       isSubmitting={form.isSubmitting}
+      disabledReason={promptMissing ? ip.promptRequired : null}
       onSubmit={() => form.submit()}
       variant={layout === 'sidebar' ? 'stacked' : 'inline'}
     />
@@ -658,7 +667,11 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
       provider={form.provider}
       model={form.model}
       selectedModelDescription={selectedModel?.description}
-      onSelect={form.selectModel}
+      onSelect={(provider, model) => {
+        const message = form.selectModel(provider, model)
+        if (message !== null) modelToast.show({ message })
+        else modelToast.dismiss()
+      }}
     />
   )
 
@@ -688,7 +701,7 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
       value={form.assetGroupId}
       groups={form.assetGroups}
       onChange={form.setAssetGroupId}
-      className={styles.spanTwo}
+      className={`${styles.spanTwo} ${styles.paramRow}`}
     />
   )
 
@@ -705,6 +718,8 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
 
   const slots = {
     inputImages,
+    inputTools: layout === 'sidebar' ? <InputImageTools {...inputImagesProps} /> : null,
+    onDropInputs: editLogic.handleDrop,
     promptEditor,
     promptAssist: (
       <RegionPromptAssist
@@ -739,6 +754,8 @@ export function InputPane({ onRunCreated, onExposeInsertPrompt, resetAt, onPrevi
       <PromptEditScopeContext.Provider value={{ provider: form.provider, model: form.model }}>
         {layout === 'sidebar' ? <InputPaneSidebarLayout {...slots} /> : <InputPaneBottomLayout {...slots} />}
       </PromptEditScopeContext.Provider>
+
+      <ToastHost toast={modelToast.toast} onDismiss={modelToast.dismiss} />
 
       <AddInputImagesDialog
         open={addDialogOpen}

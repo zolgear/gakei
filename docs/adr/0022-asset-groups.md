@@ -1,36 +1,36 @@
-# ADR-0022: グループ(ストックの手動整理)
+# ADR-0022: Groups (organizing the stock by hand)
 
 **Status:** Proposed
 **Date:** 2026-09-27
 
 ## Context
 
-ストック(`GET /api/assets`)は kind による絞り込みと、削除しかない。ADR-0003 の採用/不採用(`asset_mark`)とタグは設計だけで、ローカル MVP には実装していない。生成と取り込みを重ねるとストックが数百枚になり、「この案件の画像」「参考画像」のようなまとまりを利用者が作れないと探せなくなる。
+The stock (`GET /api/assets`) offers only filtering by kind and deletion. Pick/reject (`asset_mark`) and tags of ADR-0003 are only designed and are not implemented in the local MVP. As generations and imports pile up, the stock reaches hundreds of images, and nothing can be found unless users can make collections such as "images for this project" or "reference images".
 
-系列(lineage)は生成の来歴を表す軸で、利用者の意図による分類とは別の軸が要る。ADR-0001 の非ゴール表は「汎用 DAM(任意ファイル管理、フォルダ階層)」を作らない理由として「プロジェクト+フラグ+タグで足りる」としている。この「プロジェクト」に当たるものがまだ無い。
+Lineage is an axis that shows the provenance of generation. A separate axis is needed for classification by the user's intent. The non-goals table of ADR-0001 says "projects + flags + tags are enough" as the reason for not building a "general-purpose DAM (managing arbitrary files, folder hierarchy)". Nothing yet corresponds to this "project".
 
-Issue [#6](https://github.com/zolgear/gakei/issues/6)。自動整理(タグや VLM による分類。[#5](https://github.com/zolgear/gakei/issues/5))は後続で、この ADR は手動整理の器だけを決める。
+Issue [#6](https://github.com/zolgear/gakei/issues/6). Automatic organization (classification by tags or a VLM; [#5](https://github.com/zolgear/gakei/issues/5)) comes later. This ADR decides only the container for organizing by hand.
 
 ## Decision
 
-### 1. 範囲
+### 1. Scope
 
-- **グループは階層なしのフラットな集まり。** **1 つの Asset が属するグループは 1 つだけ**(2026-09-28 に多対多から変更。複数に属せるのはタグの性質で、そちらは将来の #5 の範囲)。グループに入れる操作は常に「移す」で、元のグループからは外れる。フォルダ階層、グループの入れ子は作らない(グループ同士の並べ替えは利用者が決める。2章)。
-- **グループは証跡ではない。** 名前の変更、メンバーの追加・削除、グループの削除は自由に行える(ADR-0003 の追記のみの規則の対象外。タグや `asset_mark` と同じ扱い)。
-- グループは利用者全員で共有する(oidc モードでも個人ごとに分けない。ADR-0019 の「閲覧範囲は全員が全件」に合わせる)。作成・変更は管理者に限定しない。
-- 対象は削除済みでない Asset で、kind は問わない(マスクも入れられる)。
-- **使われ方は縛らない。** グループに入る入り口は 3 つを想定する(2026-09-27 追記)。(a) 生成時にグループを指定し、出力がそのグループに入る。(b) 生成後に利用者が手で整理する(ドロップ、選択モード、ビューア)。(c) 将来、種類(イラスト、キャラクター、素材など)ごとに自動で分類する(#5)。今回は (a) と (b) を作る。(c) を足すときも、自動で入れたメンバーを人が外せることを前提にする。(c) は、画像の埋め込みで見つけた集まりを提案として出し、人が受け入れたものだけをグループにする形で作った(自動では入れない。2026-10-24 追記、ADR-0056)。
+- **Groups are flat collections without a hierarchy.** **An Asset belongs to only one group** (changed from many-to-many on 2026-09-28; belonging to several is a property of tags, which is the scope of the future #5). Putting an image in a group is always a "move", and it leaves its previous group. Folder hierarchies and nested groups are not built (the order among groups is decided by the user; section 2).
+- **Groups are not provenance.** Renaming, adding and removing members, and deleting groups can be done freely (outside the append-only rule of ADR-0003; treated like tags and `asset_mark`).
+- Groups are shared by all users (they are not separated per person even in oidc mode, in line with "everyone can view everything" in ADR-0019). Creating and changing them is not limited to admins.
+- They cover Assets that are not deleted, of any kind (masks can be put in too).
+- **How they are used is not restricted.** Three ways into a group are assumed (added 2026-09-27). (a) A group is chosen when generating, and the outputs go into it. (b) The user organizes by hand after generating (drop, selection mode, viewer). (c) In the future, images are classified automatically by type (illustration, character, material, and so on) (#5). This time (a) and (b) are built. When (c) is added, it is also assumed that a person can remove members that were added automatically. (c) was built in a form where clusters found with image embeddings are offered as suggestions, and only those a person accepts become groups (nothing is added automatically; added 2026-10-24, ADR-0056).
 
-### 2. データモデル
+### 2. Data model
 
 ```
 asset_group(
   id UUID PK,
   name VARCHAR(100) NOT NULL,
-  position INTEGER NOT NULL,                      -- 利用者が決める並び順(小さいほど上。2026-09-28 追加)
-  created_by_user_id UUID NULL FK app_user.id,   -- none モードは NULL(ADR-0019 と同じ)
+  position INTEGER NOT NULL,                      -- order decided by the user (smaller is higher; added 2026-09-28)
+  created_by_user_id UUID NULL FK app_user.id,   -- NULL in none mode (same as ADR-0019)
   created_at, updated_at TIMESTAMPTZ NOT NULL,
-  deleted_at TIMESTAMPTZ NULL                     -- 論理削除(prompt_set と同じ。復元の余地を残す)
+  deleted_at TIMESTAMPTZ NULL                     -- soft delete (same as prompt_set; leaves room for restoring)
 )
 asset_group_member(
   asset_group_id UUID FK asset_group.id,
@@ -38,91 +38,91 @@ asset_group_member(
   added_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (asset_group_id, asset_id)
 )
-UNIQUE INDEX ux_asset_group_member_asset_id (asset_id)   -- 1 つの Asset は 1 つのグループにだけ(2026-09-28 に通常の索引から変更)
+UNIQUE INDEX ux_asset_group_member_asset_id (asset_id)   -- an Asset is in only one group (changed from a normal index on 2026-09-28)
 ```
 
-- メンバーの削除は物理削除。グループの削除は `deleted_at` を立てるだけで、メンバー行は残す(復元 API は今は作らない)。削除済みグループに残っている Asset を別のグループに入れると、その行は移る(所属は常に 1 行)。
-- Asset を論理削除してもメンバー行は残し、一覧では `asset.deleted_at IS NULL` で除く。Asset の復元(ADR-0008)でグループにも戻る。
-- 表紙画像は列に持たず、`added_at` が最新のメンバーを一覧の応答で返す。
-- **生成時の指定**は `run.asset_group_id`(NULL 可、FK `asset_group.id`)に持つ。作成時に一度だけ書く列なので ADR-0003 の追記のみの規則に反しない。Run が成功して出力の Asset を取り込んだ直後に、worker がその Asset をグループに入れる(`added_at` は取り込み時刻)。指定したグループが実行までに削除されていたら、入れずに成功させる(Run は失敗にしない)。
-- **並び順は利用者が決める**(2026-09-28 追加)。`position` の昇順(同値は `created_at DESC`)で返し、新しいグループは先頭(既存の最小値 − 1)に入る。並べ替えは全件の順序を一度に受け取って 0 から振り直す。**順序が変わるのは明示的な並べ替えだけ**で、メンバーの追加・削除、名前の変更、生成時の追加では動かない(`updated_at DESC` で並べていた間は、画像を入れるたびにそのグループが先頭へ動いてしまった)。
-- 名前は前後の空白を除いて 1〜100 文字。同名のグループを禁止しない(利用者が付けた名前をサーバーが拒む理由が弱い)。
+- Removing a member is a physical delete. Deleting a group only sets `deleted_at` and keeps the member rows (no restore API for now). When an Asset that remains in a deleted group is put into another group, its row moves (membership is always one row).
+- When an Asset is soft-deleted, its member row stays, and lists exclude it with `asset.deleted_at IS NULL`. Restoring the Asset (ADR-0008) also puts it back in the group.
+- The cover image is not stored in a column; the list response returns the member with the latest `added_at`.
+- **The group chosen when generating** is held in `run.asset_group_id` (nullable, FK `asset_group.id`). It is written only once, at creation, so it does not violate the append-only rule of ADR-0003. Right after a Run succeeds and its output Assets are ingested, the worker puts them in the group (`added_at` is the ingestion time). If the chosen group was deleted before execution, the Run succeeds without adding them (it is not marked as failed).
+- **The user decides the order** (added 2026-09-28). Groups are returned in ascending `position` (ties by `created_at DESC`), and a new group goes to the top (the current minimum − 1). Reordering receives the whole order at once and renumbers from 0. **Only explicit reordering changes the order**; adding or removing members, renaming, and additions at generation do not move groups (while they were ordered by `updated_at DESC`, a group jumped to the top every time an image was added).
+- Names are 1 to 100 characters after trimming surrounding whitespace. Duplicate names are not forbidden (there is little reason for the server to refuse a name the user chose).
 
 ### 3. API
 
-すべて `require_user`(ADR-0019 の既定)。
+All require `require_user` (the default of ADR-0019).
 
-| メソッド | パス | 内容 |
+| Method | Path | Content |
 |---|---|---|
-| `GET` | `/api/asset-groups` | 削除済みでないグループを `position ASC, created_at DESC` で全件(2026-09-28 に `updated_at DESC` から変更)。各行は `{id, name, member_count, cover_asset_id, created_at, updated_at}`(`member_count` と `cover_asset_id` は削除済みでない Asset だけを数える。ページングなし。prompt-sets と同じ) |
-| `POST` | `/api/asset-groups` | `{name}` → 201、作成した行 |
-| `PATCH` | `/api/asset-groups/{id}` | `{name}` → 更新した行 |
-| `DELETE` | `/api/asset-groups/{id}` | 論理削除 → 204 |
-| `PUT` | `/api/asset-groups/order` | `{group_ids: [UUID, ...]}`。削除済みでない全グループの id を望む順に並べたもの。過不足があれば 422。`position` を 0 から振り直し、一覧の順で返す(2026-09-28 追加) |
-| `POST` | `/api/asset-groups/{id}/assets` | `{asset_ids: [UUID, ...]}`(1〜200 件)。**そのグループへ移す**: 別のグループに入っていれば外してから入れる(2026-09-28)。既に入っているものは無視し、削除済みや存在しない Asset は 404 で全体を拒む → 更新後のグループ行 |
-| `POST` | `/api/asset-groups/{id}/assets/remove` | `{asset_ids}` → 入っていないものは無視 → 更新後のグループ行 |
-| `GET` | `/api/assets?group_id=` | 既存の一覧に `group_id` を足す。`kind` と併用でき、並びとカーソルは既存のまま(`created_at DESC, id DESC`)。存在しない・削除済みのグループは 404 |
-| `GET` | `/api/assets?ungrouped=true` | 削除済みでないどのグループにも入っていない Asset だけ(ストックの「グループなし」の節)。`group_id` と同時に指定すると 422 |
+| `GET` | `/api/asset-groups` | All groups that are not deleted, ordered by `position ASC, created_at DESC` (changed from `updated_at DESC` on 2026-09-28). Each row is `{id, name, member_count, cover_asset_id, created_at, updated_at}` (`member_count` and `cover_asset_id` consider only Assets that are not deleted; no paging, the same as prompt-sets) |
+| `POST` | `/api/asset-groups` | `{name}` → 201, the created row |
+| `PATCH` | `/api/asset-groups/{id}` | `{name}` → the updated row |
+| `DELETE` | `/api/asset-groups/{id}` | Soft delete → 204 |
+| `PUT` | `/api/asset-groups/order` | `{group_ids: [UUID, ...]}`: the ids of all groups that are not deleted, in the desired order. 422 if any are missing or extra. Renumbers `position` from 0 and returns the groups in list order (added 2026-09-28) |
+| `POST` | `/api/asset-groups/{id}/assets` | `{asset_ids: [UUID, ...]}` (1 to 200). **Moves them to this group**: if an Asset is in another group, it is removed from there first (2026-09-28). Those already in the group are ignored; a deleted or nonexistent Asset rejects the whole request with 404 → the updated group row |
+| `POST` | `/api/asset-groups/{id}/assets/remove` | `{asset_ids}` → those not in the group are ignored → the updated group row |
+| `GET` | `/api/assets?group_id=` | Adds `group_id` to the existing list. Can be combined with `kind`; the order and the cursor stay as they are (`created_at DESC, id DESC`). A nonexistent or deleted group returns 404 |
+| `GET` | `/api/assets?ungrouped=true` | Only Assets that are not in any group that is not deleted (the "Ungrouped" section of the stock). 422 if specified together with `group_id` |
 
-- `RunCreateRequest.asset_group_id`(任意)。存在しない・削除済みなら 404 `assetGroups.notFound`。`RunSummary` / `RunDetail` に `asset_group: {id, name} | null` を足す(削除済みグループなら null。**再実行でフォームに戻すためだけ**。画面には出さない。2026-09-28 変更)。
-- `AssetDetail.group: {id, name} | null` を足す(2026-09-28 に `groups: []` から変更)。ビューアの詳細で表示と切り替え・解除に使う。`AssetSummary` には足さない(一覧が重くなる)。
-- メンバーの追加・削除・名前変更でグループの `updated_at` を進める。
-- 削除済みグループに対する `PATCH` / メンバー操作 / `group_id` 絞り込みは 404。
+- `RunCreateRequest.asset_group_id` (optional). If it does not exist or is deleted, 404 `assetGroups.notFound`. `asset_group: {id, name} | null` is added to `RunSummary` / `RunDetail` (null for a deleted group; **only for restoring it to the form on a re-run**; not shown on screen; changed 2026-09-28).
+- `AssetDetail.group: {id, name} | null` is added (changed from `groups: []` on 2026-09-28). The viewer's details use it to show, switch, and clear the group. It is not added to `AssetSummary` (it would make lists heavier).
+- Adding or removing members and renaming advance the group's `updated_at`.
+- `PATCH`, member operations, and `group_id` filtering on a deleted group return 404.
 
-### 4. 画面
+### 4. Screen
 
-グループは「絞り込み」ではなく **入れもの** として見せる(Claude Code のサイドバーがセッションをグループの下に並べるのと同じ形。2026-09-27 に、絞り込みのチップ行と縦リストを試した上で改めた)。
+Groups are presented as **containers**, not as a "filter" (the same form as the Claude Code sidebar, which lists sessions under groups; changed on 2026-09-27 after trying a row of filter chips and a vertical list).
 
-- **ストックパネルはグループごとの節に分かれる。** 上から、「グループなし」の節、続いて各グループの節(利用者が決めた並び順。`position ASC`)(2026-09-27 に「グループなし」を先頭へ。新規作成の「+」をグループの並びの起点に置くため)。各節は見出し行(開閉の印、名前、件数、右端に「⋯」)と、その下のサムネイルのグリッド(既存の 2 列のタイル)でできている。「グループなし」は `GET /api/assets?ungrouped=true`、各グループは `GET /api/assets?group_id=` で取り、kind のチップは全節に共通の絞り込みとして残す(見出し「種類」を付ける)。スケッチとマスクのチップは、「表示」の設定で出すときだけ出す。出さないときは、各節の取得とグループの件数・表紙も `kind` で生成画像とアップロードに絞る(2026-10-04、ADR-0035)。
-- **開閉**: 節は畳める。開閉の状態はグループごとに localStorage(`gakei:stock-group-open`、id → 真偽の JSON)に持ち、既定は開いた状態。畳んだ節は取得しない。各節は最初の 1 ページ(30 件)を出し、続きは「さらに表示」で足す。「グループなし」だけは末尾の番兵で自動的に続きを読む(既存の無限スクロール)。
-- **空のグループ**は見出しの下に「ここに画像をドロップ」の枠を出す。
-- **入れる**: タイルを節の見出し(または空の枠)に **ドラッグ&ドロップ** するとそのグループに入る(既存のドラッグ(入力に使う)と同じ `dataTransfer` の型を使う)。所属は 1 つなので、別の節へ落とすとそこへ移り、元の節からは消える。「グループなし」の見出し(または空の枠)に落とすとグループから外れる(確認は出さない)。PC のファイルを節(見出し・タイル・空の枠)に落とすと、アップロードしてそのグループに入れる。既存の Asset に一致したときも、そのグループへ移す。「グループなし」の節とパネルの余白に落としたときは、どのグループにも入れない(2026-11-09 追記)。ドラッグできない環境(タッチ)向けと一括操作向けに **選択モード** も残す: ヘッダーの「選択」でタイルをチェックし、下部の「N 枚を選択中」「グループに移す」(ポップオーバー: 一覧と「新しいグループ…」)「グループから外す」「選択を解除」。
-- **出す**: 節のタイルにホバーで出る「外す」(×。既存の削除ボタンの並び)で、そのグループから外す(確認なし。Asset は消えない)。
-- **並べ替え**(2026-09-28 追加): 節の見出し行をドラッグして別の節の見出しの上に落とすと、その位置に移る(落とす先の上半分なら前、下半分なら後ろ。挿入位置の線を出す)。画像のドラッグとは `dataTransfer` の型を分ける。「グループなし」は先頭に固定で動かさない。ドラッグできない環境向けに、見出しの「⋯」に「上へ移動」「下へ移動」も置く。並びはサーバーに保存し、ストックの節、フォームの選択、追加のポップオーバーで同じ順になる。
-- **グループの操作**: 「グループなし」の見出し行の右端(他の節で「⋯」がある位置)に「+」のアイコンボタンを置く。文字のラベルは付けず、説明はツールチップと `aria-label`(ADR-0009 の「説明文はツールチップに」の原則)。押すとその見出し行の下にその場で名前の入力(Enter で作成、Escape で取り消し)を出し、作ったグループの節が「グループなし」の直後に空で現れる。パネルのヘッダーには置かない(ストックの見出しの横ではグループの並びから離れて見える)。節の見出しの「⋯」に「名前を変更」(その場で入力)と「削除」(確認ダイアログ。Asset は消えない)。
-- **生成時の指定**: 生成フォームの **モデルの直下** に「グループ」の選択(なし / 各グループ)を置く。新規作成は選択肢にせず、選択欄の右に「+」のアイコンボタン(ストックの「グループなし」の見出しの「+」と同じ見た目と操作: ラベルなし、ツールチップと `aria-label`、押すと下に名前の入力、Enter で作成してそのまま選ぶ、Escape で取り消し)。選んだ値はフォームの状態として保持し(他のパラメーターと同じ扱い)、再実行(履歴の「同じ設定で」)でも戻る。加えて **最後に選んだグループを localStorage(`gakei:last-asset-group`)に覚え**、「新規生成」でフォームを新しくしても既定値にする(グループが消えていれば「なし」)。同じ案件で続けて生成する使い方を想定する。送信後に出力がそのグループの節に現れる(2026-09-27 に位置と作成の操作をストックと揃えた)。
-- **単体の操作**: ビューア(`/assets/:id`)の詳細に「グループ」の節を足し、所属グループを 1 つのチップで出し、× で外す。「変更」で同じポップオーバーを開いて別のグループへ移す(未所属なら「グループに入れる」)。
-- **グループは後から変わる情報で証跡ではない。** 履歴カード、Run 詳細(Generated 詳細)、系列グラフには出さず、ダウンロードする PNG の系列情報(ADR-0014)にも埋め込まない。所属グループが見えるのはストックの節とビューアの詳細だけ(2026-09-28 に、履歴カードと Run 詳細に出していた「生成時に指定したグループ」の表示をやめた)。
-- 狭い幅(768px 未満)でも節の開閉、選択モード、下部の操作が使えること(ADR-0009)。ドラッグ&ドロップは PC だけでよい。
-- 文言は `frontend/src/i18n/locales/{ja,en}.json` の `stock.groups.*`、`stock.selection.*`、`viewer.groups.*`、サーバー側は `backend/app/locales/{ja,en}.json` の `assetGroups.*`(ADR-0015)。
+- **The stock panel is divided into a section per group.** From the top: the "Ungrouped" section, then a section for each group (in the order decided by the user; `position ASC`) ("Ungrouped" moved to the top on 2026-09-27, so that the "+" for creating a group is at the start of the list of groups). Each section consists of a heading row (open/close mark, name, count, and "⋯" at the right end) and a grid of thumbnails below it (the existing 2-column tiles). "Ungrouped" is fetched with `GET /api/assets?ungrouped=true` and each group with `GET /api/assets?group_id=`. The kind chips stay as a filter common to all sections (with the heading "Type"). The sketch and mask chips appear only when the "Display" setting shows them. When it does not, fetching each section and the counts and covers of groups are also limited by `kind` to generated images and uploads (2026-10-04, ADR-0035).
+- **Opening and closing**: sections can be collapsed. The state is kept per group in localStorage (`gakei:stock-group-open`, a JSON of id → boolean), and the default is open. A collapsed section is not fetched. Each section shows the first page (30 items), and "Show more" adds more. Only "Ungrouped" loads more automatically through a sentinel at its end (the existing infinite scroll).
+- **An empty group** shows a "Drop images here" frame below its heading.
+- **Putting in**: **dragging and dropping** a tile onto a section heading (or an empty frame) puts it in that group (using the same `dataTransfer` type as the existing drag for "use as input"). An image belongs to one group, so dropping it on another section moves it there and it disappears from the original section. Dropping it on the "Ungrouped" heading (or its empty frame) removes it from its group (without confirmation). Dropping files from the PC onto a section (heading, tile, or empty frame) uploads them and puts them in that group. If a file matches an existing Asset, that Asset is also moved to the group. Dropping on the "Ungrouped" section or on blank space in the panel does not put them in any group (added 2026-11-09). For environments where dragging is not possible (touch) and for bulk operations, there is also a **selection mode**: "Select" in the header lets you check tiles, with "N selected", "Move to a group" (popover: the list and "New group…"), "Remove from group", and "Clear selection" at the bottom.
+- **Taking out**: "Remove" (×, next to the existing delete button), which appears on hover over a tile in a section, removes the image from that group (without confirmation; the Asset is not deleted).
+- **Reordering** (added 2026-09-28): dragging a section's heading row onto another section's heading moves it to that position (before it on the upper half of the target, after it on the lower half; a line shows the insertion position). It uses a different `dataTransfer` type from image dragging. "Ungrouped" is fixed at the top and does not move. For environments where dragging is not possible, "Move up" and "Move down" are also in the heading's "⋯". The order is saved on the server and is the same in the stock sections, the selection in the form, and the popover for adding.
+- **Group operations**: a "+" icon button is at the right end of the "Ungrouped" heading row (where other sections have "⋯"). It has no text label; the explanation goes in a tooltip and `aria-label` (the principle "explanatory text goes in tooltips" of ADR-0009). Pressing it shows a name input in place below the heading row (Enter creates, Escape cancels), and the section of the new group appears, empty, right after "Ungrouped". It is not in the panel header (next to the stock heading it looks detached from the list of groups). The section heading's "⋯" has "Rename" (input in place) and "Delete" (confirmation dialog; the Assets are not deleted).
+- **Choosing when generating**: **directly below the model** in the generation form there is a "Group" selection (None / each group). Creating a new one is not an option in the list but a "+" icon button to the right of the field (the same look and operation as the "+" in the stock's "Ungrouped" heading: no label, tooltip and `aria-label`, pressing it shows a name input below, Enter creates the group and selects it, Escape cancels). The chosen value is held as form state (treated like the other parameters) and also comes back on a re-run ("Re-run with same settings" in the history). In addition, **the last chosen group is remembered in localStorage (`gakei:last-asset-group`)** and becomes the default when "New" resets the form ("None" if the group is gone). This assumes that people keep generating for the same project. After submitting, the outputs appear in that group's section (the position and the creation operation were aligned with the stock on 2026-09-27). On 2026-12-22 it moved to a single line after the main parameters (ADR-0009 section 1, "Rework of the studio").
+- **Operations on a single image**: a "Group" section is added to the details in the viewer (`/assets/:id`). It shows the group as one chip, with × to remove it. "Change" opens the same popover to move the image to another group ("Add to a group" if it is in none).
+- **Groups are information that changes later, not provenance.** They are not shown in the history cards, the Run details (Generated details), or the lineage graph, and are not embedded in the lineage information of downloaded PNGs (ADR-0014). The group is visible only in the stock sections and the viewer's details (on 2026-09-28, the display of "the group chosen when generating" in the history cards and the Run details was dropped).
+- Opening and closing sections, the selection mode, and the actions at the bottom must also be usable at narrow widths (under 768px) (ADR-0009). Drag and drop is only needed on PCs.
+- Strings are in `stock.groups.*`, `stock.selection.*`, and `viewer.groups.*` of `frontend/src/i18n/locales/{ja,en}.json`, and on the server in `assetGroups.*` of `backend/app/locales/{ja,en}.json` (ADR-0015).
 
 ## Options Considered
 
-### Option A: タグを先に実装し、グループはタグの一種にする
-**Pros:** テーブルが 1 組で済む。ADR-0003 のタグ設計をそのまま使える。
-**Cons:** 「まとまり」と「性質のラベル」は使い方が違う。グループは数が少なく一覧で選び、タグは多くて検索で使う。#5 の自動タグ付けを入れると、人が作った分類が自動タグに埋もれる。
+### Option A: Implement tags first and make groups a kind of tag
+**Pros:** One set of tables is enough. The tag design of ADR-0003 can be used as is.
+**Cons:** "Collections" and "labels for properties" are used differently. Groups are few and chosen from a list; tags are many and used for search. With the automatic tagging of #5, the classification made by people would be buried under automatic tags.
 
-### Option B: フラットなグループ(採用。所属は 1 つ)
-**Pros:** 利用者が欲しい「案件ごとのまとまり」を最短で出せる。データモデルは自動整理を足しても変わらない。
-**Cons:** タグを後で足すと整理の軸が 2 つになる。ADR-0001 の「プロジェクト+フラグ+タグ」に沿っているので許容する。
+### Option B: Flat groups (adopted; an image belongs to one)
+**Pros:** The shortest way to give users the "collection per project" they want. The data model does not change when automatic organization is added.
+**Cons:** Adding tags later makes two axes of organization. This is accepted because it follows "projects + flags + tags" in ADR-0001.
 
-### Option C: フォルダ階層
-**Pros:** ファイラーに近く直感的。
-**Cons:** ADR-0001 の非ゴール(汎用 DAM)。1 つの Asset を複数の文脈に置けない。
+### Option C: Folder hierarchy
+**Pros:** Close to a file manager and intuitive.
+**Cons:** A non-goal of ADR-0001 (general-purpose DAM). An Asset cannot be placed in several contexts.
 
-### 見せ方: 絞り込み(フィルター)か、入れもの(コンテナー)か
-最初はグループを kind と同じ「絞り込み」として、チップ行と縦リストで作った。しかし画面で見ると kind の絞り込みと見分けがつかず、利用者の頭の中の「この案件の画像をここに入れる」という操作にも合わなかった。ストックそのものをグループの節に分け、ドロップで入れる形に改めた(2026-09-27)。
+### Presentation: a filter or a container
+At first, groups were built as a "filter" like kind, with a row of chips and a vertical list. On screen, however, they could not be told apart from the kind filter, and they did not match the operation users have in mind, "put the images for this project in here". The design was changed to divide the stock itself into group sections and put images in by dropping (2026-09-27).
 
-### 一覧の取り方: `GET /api/asset-groups/{id}/assets` を新設するか、`GET /api/assets?group_id=` にするか
-既存の一覧に `group_id` を足す方を採る。ストックパネルの無限スクロール、kind の併用、カーソルの実装をそのまま使え、フロントは引数を 1 つ渡すだけになる。
+### Fetching the list: a new `GET /api/asset-groups/{id}/assets`, or `GET /api/assets?group_id=`
+Adding `group_id` to the existing list is adopted. The stock panel's infinite scroll, the combination with kind, and the cursor implementation can be used as they are, and the frontend only passes one more argument.
 
 ## Trade-off Analysis
 
-- 名前の重複を許すので、同名のグループが並ぶことがある。並びが `updated_at DESC` なので、直近に触ったものが上に来て見分けはつく。制約が必要になったら足す。
-- メンバー行を物理削除するため、「いつ誰が外したか」は残らない。グループは証跡ではないので割り切る。
-- `member_count` を一覧のたびに数える。グループ数は少数で、メンバー表には主キーと `asset_id` の索引があるので、SQLite / PostgreSQL のどちらでも問題にならない量。
-- マイグレーションは新規テーブルの作成だけで `batch_alter_table` を使わない。#4(PostgreSQL)でそのまま通る。
+- Duplicate names are allowed, so groups with the same name can be listed together. The order is `updated_at DESC`, so the one touched most recently comes first and they can be told apart. A constraint will be added if it becomes necessary.
+- Member rows are physically deleted, so "who removed it and when" is not kept. This is accepted because groups are not provenance.
+- `member_count` is counted on every list. There are few groups, and the member table has a primary key and an index on `asset_id`, so the amount is no problem on either SQLite or PostgreSQL.
+- The migration only creates new tables and does not use `batch_alter_table`. It works as is with #4 (PostgreSQL).
 
 ## Consequences
 
-- ADR-0001 の非ゴール表「汎用 DAM」に、フラットなグループは「プロジェクト」に当たり非ゴールではない旨を追記する。
-- Alembic `0012_asset_groups`。`backend/app/domain/models.py` に `AssetGroup` / `AssetGroupMember`、`backend/app/domain/asset_groups.py` に操作、`backend/app/api/asset_groups.py` にルーター。`AssetDetail` の変更で `npm run gen:api` が要る。
-- #5(自動タグ・タイトル)は、この ADR のグループに「自動で入れる」規則(種類ごとの分類など)を足す形で設計する。#8(エージェント)はこの API をツールとして使う。
+- A note is added to "general-purpose DAM" in the non-goals table of ADR-0001: flat groups correspond to "projects" and are not a non-goal.
+- Alembic `0012_asset_groups`. `AssetGroup` / `AssetGroupMember` in `backend/app/domain/models.py`, the operations in `backend/app/domain/asset_groups.py`, and the router in `backend/app/api/asset_groups.py`. The change to `AssetDetail` requires `npm run gen:api`.
+- #5 (automatic tags and titles) will be designed by adding rules that "put images in automatically" (classification by type and so on) to the groups of this ADR. #8 (agent) uses this API as a tool.
 
 ## Action Items
 
-- [x] AI-1: マイグレーション、モデル、ドメイン、ルーター、テスト(backend)
-- [x] AI-2: ストックパネルのグループ行、選択モード、ポップオーバー、ビューアの節、i18n、テスト(frontend)
-- [x] AI-3: ADR-0001 の追記、ADR README の行、CLAUDE.md の構成の更新
-- [x] AI-5: 並べ替え(`position`、`PUT /api/asset-groups/order`、見出しのドラッグと「上へ / 下へ」)
-- [x] AI-4: 生成時のグループ指定(`run.asset_group_id`、worker での追加、フォームの選択、履歴・Run 詳細の表示)
+- [x] AI-1: migration, models, domain, router, tests (backend)
+- [x] AI-2: group rows in the stock panel, selection mode, popover, the viewer's section, i18n, tests (frontend)
+- [x] AI-3: the addition to ADR-0001, the row in the ADR README, updating the structure in CLAUDE.md
+- [x] AI-5: reordering (`position`, `PUT /api/asset-groups/order`, dragging headings and "up / down")
+- [x] AI-4: choosing a group when generating (`run.asset_group_id`, adding in the worker, the selection in the form, the display in the history and Run details)

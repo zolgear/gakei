@@ -1,47 +1,47 @@
-# ADR-0024: タイトルとタグ(人の編集と、LLM・VLM・ONNX タガーによる自動付与)
+# ADR-0024: Titles and tags (edited by people, and added automatically by an LLM, a VLM, and an ONNX tagger)
 
 **Status:** Proposed
 **Date:** 2026-09-28
 
-2026-09-28 にユーザーが次の3点を決めた。推定には VLM とホスト内の ONNX タガーの両方を使う(3章)。取り込み時の自動実行と一括実行の両方を用意する(4章)。人も編集でき、自動で付いたものは見た目で区別する(2章)。同日、自動のタグは色とデザインで表し「自動」の文字は出さないこと、タイトルは Open WebUI のようにプロンプトから LLM で推測することを追加で指示された(2章、3章)。同日、この内容(ADR-0001 の非ゴール表の改訂を含む)がユーザーに承認された。
+On 2026-09-28, the user decided the following three points. Suggestions use both a VLM and an ONNX tagger that runs on the host (section 3). Both automatic runs on import and batch runs are provided (section 4). People can edit too, and what was added automatically is distinguished visually (section 2). On the same day, the user gave two more instructions: automatic tags are to be shown through color and design without the word "automatic", and titles are to be inferred from the prompt by an LLM, as Open WebUI does (sections 2 and 3). On the same day, the user approved this content (including the amendment to the non-goals table in ADR-0001).
 
 ## Context
 
-ストックが増えると、画像を探す手がかりがプロンプトしかない。アップロード画像には、そのプロンプトすら無いことが多い。他のツールの埋め込みメタ情報(ADR-0018)が無い画像も多い。現在の Asset には名前もタグも無く、キーワード検索の対象は Run のプロンプトと埋め込みメタ情報だけになっている。
+As the stock grows, the prompt is the only clue for finding an image. Uploaded images often do not even have a prompt, and many have no metadata embedded by other tools (ADR-0018) either. An Asset currently has neither a name nor tags, and keyword search covers only Run prompts and embedded metadata.
 
-ADR-0001 は「自動タグ付け」を「類似画像検索、自動品質採点」と並べて Phase 3 以降の非ゴールとしていた。この ADR はそのうち自動タグ付けだけを前倒しし、ADR-0001 の非ゴール表を改める。類似画像検索(埋め込みベクトルによる検索)と自動品質採点は引き続き作らない。
+ADR-0001 listed "automatic tagging" as a non-goal for Phase 3 or later, alongside "similar image search, automatic quality scoring". This ADR brings forward only automatic tagging and amends the non-goals table in ADR-0001. Similar image search (search by embedding vectors) and automatic quality scoring are still not built.
 
-Issue [#5](https://github.com/zolgear/gakei/issues/5)。
+Issue [#5](https://github.com/zolgear/gakei/issues/5).
 
 ## Decision
 
-### 1. 範囲
+### 1. Scope
 
-- Asset に **タイトル**(1 つ)と **タグ**(複数)を持たせる。対象は生成画像、アップロード画像、スケッチ。マスクは対象外。
-- タイトルとタグは **人が付けられる**。そのうえで **自動で推定する** 仕組みを足す。
-- タイトルとタグは証跡ではない。ADR-0003 の「採用/不採用とタグは証跡ではないので更新可」に従い、更新と削除ができる。来歴の列(`asset`、`run`、`run_input`)には書き込まない。
-- **埋め込みベクトルは保存しない。** CLIP による分類や類似検索には広げない(ADR-0001 の非ゴールを守る)。
-  - 2026-10-03 追記(ADR-0033): 埋め込みを保存しないとしたのは、初期実装を簡単にするためだけだった。埋め込み(CLIP 系)は ADR-0033 で、自動タイトル・タグとは別の機能として入れた。この ADR の推定(LLM、VLM、ONNX タガー)の中身は変えない。
-- 推定結果をもとにグループ(ADR-0022)へ自動で振り分ける機能は作らない。タグで絞り込み、選んだ画像をグループへ移す操作で足りるとする。
+- An Asset has a **title** (one) and **tags** (any number). This covers generated images, uploaded images, and sketches. Masks are excluded.
+- **People can add** titles and tags. On top of that, a mechanism to **suggest them automatically** is added.
+- Titles and tags are not provenance. Following ADR-0003 ("picked/rejected marks and tags are not provenance, so they can be updated"), they can be updated and deleted. Nothing is written to provenance columns (`asset`, `run`, `run_input`).
+- **Embedding vectors are not stored.** This does not extend to classification or similarity search with CLIP (keeping to the non-goals in ADR-0001).
+  - Added 2026-10-03 (ADR-0033): the only reason for not storing embeddings was to keep the initial implementation simple. Embeddings (CLIP family) were added in ADR-0033 as a feature separate from automatic titles and tags. The suggestion engines in this ADR (LLM, VLM, ONNX tagger) do not change.
+- No feature is built to sort images into groups (ADR-0022) automatically from the suggestions. Filtering by tag and moving the selected images to a group is considered enough.
 
-### 2. 人の編集と自動の区別
+### 2. Human edits versus automatic results
 
-- 自動で付いたタイトルとタグには `source = auto` を記録する。人が付けたものは `source = user`。
-- 画面では **色とデザインで区別し、「自動」などの文字のラベルは出さない。** 例として、自動のタグは淡い色と点線の枠のチップ、人のタグは塗りのチップにする。自動のタイトルは控えめな色で出す。色だけに頼らないよう、枠線の形も変える。自動の結果は正しいとは限らないことを、見た目で示すための区別。
-- **人の判断を優先する。** 人がタイトルを編集すると `user` になり、以後の再推定でも上書きしない。
-- 人が自動のタグを消した場合も、そのことを記録する。同じタグを再推定で付け直さない。
-- 人がタグを足した場合、そのタグは `user` になる。
-- 再推定では、`auto` のタイトルと、人が消していない `auto` のタグだけを入れ替える。
-- 編集できるのは、その Asset が見える利用者(ADR-0025。認証モードでは本人だけ。見えない Asset は 404)。タグの一覧と件数も、本人に見える Asset だけで数える。一括実行と設定の変更は管理者だけ。一括実行の推定は Asset に対する処理なので全 Asset を対象にし、未実行の件数もインスタンス全体で数える(画面に他人のタイトルやタグは出ない)。
+- Titles and tags added automatically are recorded with `source = auto`. Those added by a person have `source = user`.
+- On screen, they are **distinguished by color and design, with no text label such as "automatic".** For example, an automatic tag is a chip with a pale color and a dotted outline, and a human tag is a filled chip. Automatic titles are shown in a muted color. The outline style also differs, so that the distinction does not rely on color alone. The distinction is there to show visually that automatic results are not necessarily correct.
+- **Human decisions take priority.** When a person edits a title, it becomes `user`, and later suggestions do not overwrite it.
+- When a person removes an automatic tag, that is recorded too. Suggestions that run again do not add the same tag back.
+- When a person adds a tag, that tag becomes `user`.
+- Running suggestions again replaces only `auto` titles and the `auto` tags that no person has removed.
+- Editing is open to users who can see the Asset (ADR-0025. In authentication mode, only the owner. An Asset that cannot be seen returns 404). The tag list and its counts also cover only the Assets the user can see. Only administrators can run batches and change settings. A batch run is an operation on Assets, so it covers all Assets, and the count of images not yet processed also covers the whole instance (other people's titles and tags do not appear on screen).
 
 ```
 asset_annotation(
   asset_id UUID PK FK asset.id,
   title VARCHAR(200) NULL,
   title_source VARCHAR(8) NULL,         -- auto | user
-  auto_status VARCHAR(16) NULL,         -- queued | running | succeeded | failed(NULL は未実行)
-  auto_engines VARCHAR(32) NULL,        -- 実行したエンジン(vlm、onnx、vlm+onnx)
-  auto_models JSON NULL,                -- 使ったモデル名(例 {"vlm": "...", "onnx": "wd-vit-tagger-v3"})
+  auto_status VARCHAR(16) NULL,         -- queued | running | succeeded | failed (NULL means never run)
+  auto_engines VARCHAR(32) NULL,        -- engines that ran (vlm, onnx, vlm+onnx)
+  auto_models JSON NULL,                -- model names used (e.g. {"vlm": "...", "onnx": "wd-vit-tagger-v3"})
   auto_error VARCHAR(500) NULL,
   auto_requested_at TIMESTAMPTZ NULL,
   auto_finished_at TIMESTAMPTZ NULL,
@@ -50,7 +50,7 @@ asset_annotation(
 
 tag(
   id UUID PK,
-  name VARCHAR(100) NOT NULL UNIQUE,    -- NFKC、前後の空白除去、小文字化した表記
+  name VARCHAR(100) NOT NULL UNIQUE,    -- normalized: NFKC, surrounding whitespace removed, lowercase
   created_at TIMESTAMPTZ NOT NULL
 )
 
@@ -58,233 +58,233 @@ asset_tag(
   asset_id UUID FK asset.id,
   tag_id UUID FK tag.id,
   source VARCHAR(8) NOT NULL,           -- auto | user
-  score FLOAT NULL,                     -- ONNX タガーの確信度(VLM と人は NULL)
-  removed BOOLEAN NOT NULL,             -- 人が消した(再推定で付け直さない)。画面には出さない
+  score FLOAT NULL,                     -- confidence from the ONNX tagger (NULL for the VLM and people)
+  removed BOOLEAN NOT NULL,             -- removed by a person (not added back by later suggestions). Not shown on screen
   created_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (asset_id, tag_id)
 )
 ```
 
-### 3. 推定のエンジン
+### 3. Suggestion engines
 
-タイトルとタグで、使うエンジンを分ける。どのエンジンも管理者設定でそれぞれ有効にする。
+Titles and tags use different engines. Each engine is enabled separately in the admin settings.
 
-| エンジン | 付けるもの | 入力 | 実行場所 | 費用 |
+| Engine | What it adds | Input | Where it runs | Cost |
 |---|---|---|---|---|
-| **LLM**(テキスト) | タイトル | プロンプト | OpenAI 互換 API(OpenAI、またはローカルの Ollama・LM Studio など) | 従量課金。短い文章だけなので安い |
-| **VLM** | タグ。プロンプトが無い画像にはタイトルも | 画像(と、あればプロンプト) | 同上 | 従量課金(ローカルのサーバーなら無料) |
-| **ONNX タガー**(WD Tagger v3) | タグ | 画像 | GAKEI のプロセス内(onnxruntime、CPU) | 無料。モデルのダウンロード(数百 MB)が要る |
+| **LLM** (text) | Titles | Prompt | OpenAI-compatible API (OpenAI, or local Ollama, LM Studio, and so on) | Pay per use. Cheap, because it is only short text |
+| **VLM** | Tags. Also titles for images without a prompt | Image (and the prompt, if there is one) | Same as above | Pay per use (free with a local server) |
+| **ONNX tagger** (WD Tagger v3) | Tags | Image | Inside the GAKEI process (onnxruntime, CPU) | Free. Requires a model download (several hundred MB) |
 
-VLM と ONNX タガーを両方有効にすると、両方のタグを合わせて付ける。
+When both the VLM and the ONNX tagger are enabled, the tags from both are added together.
 
-**タイトル(LLM):**
-- Open WebUI が最初のメッセージから会話のタイトルを作るのと同じく、プロンプトから短いタイトルを LLM に推測させる。
-- 生成画像では Run のプロンプトを使う。1 回の Run に 1 回だけ呼び、その Run の出力すべてに同じタイトルを付ける。アップロード画像では、埋め込みメタ情報のプロンプトを使う。
-- プロンプトが無い画像(多くのアップロード画像)は、VLM が有効なら VLM が画像から付ける。VLM も無効なら、タイトルは付けない。
-- タイトルは 30 文字程度までとし、言語は設定で選ぶ。
-- モデル名は VLM とは別に設定できる。既定は `gpt-5.6-luna` を候補とし、実装時に公式ドキュメントで確かめる。
+**Titles (LLM):**
+- The LLM infers a short title from the prompt, in the same way that Open WebUI makes a conversation title from the first message.
+- For generated images, the prompt of the Run is used. The LLM is called only once per Run, and all outputs of that Run get the same title. For uploaded images, the prompt in the embedded metadata is used.
+- For images without a prompt (most uploaded images), the VLM adds a title from the image if the VLM is enabled. If the VLM is disabled too, no title is added.
+- Titles are up to about 30 characters, and the language is chosen in the settings.
+- The model name can be set separately from the VLM's. The candidate for the default is `gpt-5.6-luna`, to be checked against the official documentation at implementation time.
 
-**VLM と LLM の接続:**
-- 接続先は、既定では OpenAI の設定(キー、Base URL。ADR-0017)を使う。ローカルの VLM サーバーを使うときは、推定専用の Base URL とキーを別に設定できる。
-- 接続先の既定と別指定の仕組みは、LLM と VLM で共通。
-- 呼び出しは Responses API を既定とし、Chat Completions も選べる(ローカルのサーバーには Chat Completions しか持たないものがあるため)。
-- モデル名は設定で変えられる。既定のモデルは、実装時に公式ドキュメントで画像入力に対応していることを確かめて決める。
-- 送るのは 1024px 以内に縮めた画像。原本は送らない。
-- 手がかりとして、生成画像なら Run のプロンプト、アップロード画像なら埋め込みメタ情報のプロンプトも送る。
-- 応答は JSON(タグ最大 10 個。プロンプトが無い画像ではタイトル 1 つも)で受ける。
-- タイトルとタグの言語は設定で選ぶ(既定は日本語)。
+**Connection for the VLM and LLM:**
+- By default, the connection is the OpenAI settings (key and base URL; ADR-0017). To use a local VLM server, a base URL and key only for suggestions can be set separately.
+- The default connection and the way to set a separate one are shared by the LLM and the VLM.
+- Calls use the Responses API by default, and Chat Completions can also be chosen (because some local servers have only Chat Completions).
+- The model name can be changed in the settings. The default model is decided at implementation time, after checking in the official documentation that it supports image input.
+- What is sent is the image shrunk to within 1024px. The original is not sent.
+- As a clue, the prompt is sent too: the Run prompt for generated images, or the prompt in the embedded metadata for uploaded images.
+- The response is received as JSON (up to 10 tags; for images without a prompt, also one title).
+- The language of titles and tags is chosen in the settings (Japanese by default).
 
-**ONNX タガー:**
-- SmilingWolf の WD Tagger v3(Apache-2.0)を使う。対象はイラスト向けで、写真には向かない。これは設定画面に明記する。
-- モデルは次の 3 つから選ぶ。
-  - `wd-vit-tagger-v3`(約 380MB)
-  - `wd-swinv2-tagger-v3`(既定、約 470MB。2026-10-24 に既定を vit から変えた。7章)
-  - `wd-eva02-large-tagger-v3`(約 1.3GB)
-- モデルは配布物に含めない。管理者が設定画面のボタンで Hugging Face からダウンロードし、`DATA_DIR/models/` に置く。取得元のリビジョンを固定し、ハッシュを確かめる。
-- タグは英語で、`_` を空白に置き換える。確信度がしきい値(既定 0.35)以上の一般タグとキャラクタータグを、多い順に最大 20 個付ける。rating(年齢区分)のタグは付けない。rating の確率はレーティングの判定に使う(2026-10-14、ADR-0049)。
-- `onnxruntime` を通常の依存に加える(aarch64 と x86_64 と Windows に wheel があり、約 20MB)。モデルは初回の推定で読み込み、しばらく使わなければ解放する。
+**ONNX tagger:**
+- Use WD Tagger v3 by SmilingWolf (Apache-2.0). It is made for illustrations and is not suited to photos. This is stated clearly on the settings screen.
+- The model is chosen from the following 3.
+  - `wd-vit-tagger-v3` (about 380MB)
+  - `wd-swinv2-tagger-v3` (default, about 470MB. The default was changed from vit on 2026-10-24. Section 7)
+  - `wd-eva02-large-tagger-v3` (about 1.3GB)
+- Models are not included in the distribution. An administrator downloads them from Hugging Face with a button on the settings screen, and they are placed in `DATA_DIR/models/`. The source revision is pinned and the hash is verified.
+- Tags are in English, with `_` replaced by a space. General tags and character tags with a confidence at or above the threshold (default 0.35) are added, highest first, up to 20. Rating (age category) tags are not added. The rating probabilities are used to determine the content rating (2026-10-14, ADR-0049).
+- `onnxruntime` is added to the regular dependencies (wheels exist for aarch64, x86_64, and Windows; about 20MB). The model is loaded at the first suggestion and released after it has not been used for a while.
 
-### 4. 実行のタイミング
+### 4. When suggestions run
 
-- **取り込み時の自動実行:** 管理者設定でオンにすると、生成の出力、アップロード、スケッチの取り込みのたびに推定を待ち行列に入れる。既定はオフ。
-- **一括実行:** 管理者設定から、推定を一度も実行していない画像(削除済みを除く)をまとめて待ち行列に入れる。実行前に件数を示す。
-- **1 枚ずつの再推定:** Asset の詳細から実行する。人が決めたタイトルやタグは保つ。
-- 待ち行列は `asset_annotation.auto_status = 'queued'` の行そのもの。Run と同じく、プロセス内の worker が 1 件ずつ処理する(ADR-0005、ADR-0008 と同じ構成)。起動時に `running` の行を `queued` に戻す。
-- 推定は Run ではない。画像 API の実行ではなく、来歴にも加わらないため。
-- VLM の呼び出しには 1 時間あたりの上限を設ける(既定 100 件)。上限に達すると失敗にはせず、次の枠まで待つ。
-- 推定に失敗したときは `failed` と理由を記録し、自動では再試行しない。
+- **Automatic run on import:** when turned on in the admin settings, a suggestion is queued each time a generation output, upload, or sketch is imported. Off by default.
+- **Batch run:** from the admin settings, queue all images for which suggestions have never run (excluding deleted ones). The count is shown before running.
+- **Running again for one image:** started from the details of the Asset. Titles and tags decided by a person are kept.
+- The queue is the rows with `asset_annotation.auto_status = 'queued'` themselves. As with Runs, an in-process worker processes them one at a time (the same structure as ADR-0005 and ADR-0008). At startup, `running` rows are returned to `queued`.
+- A suggestion is not a Run, because it is not an execution of the image API and does not become part of the provenance.
+- VLM calls have an hourly limit (100 by default). When the limit is reached, suggestions do not fail; they wait for the next available slot.
+- When a suggestion fails, `failed` and the reason are recorded, and it is not retried automatically.
 
-### 5. 検索と画面
+### 5. Search and screens
 
-- **検索:** キーワード検索の対象にタイトルとタグ名を加える。ストックに「タグで絞り込む」を足す。MCP の `search_assets` にもタグの絞り込みを加え、`get_asset` はタイトルとタグ(`source` 付き)を返す(ADR-0023)。MCP からの書き込みは今回は提供しない。
-- **ストックと履歴のカード:** タイトルがあれば出す。
-- **Asset の詳細(ビューアの情報欄):** 次を置く。
-  - タイトルの編集
-  - タグの追加と削除
-  - 推定の状態
-  - 再推定のボタン
+- **Search:** add titles and tag names to what keyword search covers. Add "Filter by tag" to the stock. Add tag filtering to `search_assets` in MCP as well, and have `get_asset` return the title and tags (with `source`) (ADR-0023). Writing through MCP is not provided this time.
+- **Cards in the stock and history:** show the title if there is one.
+- **Asset details (the information panel of the viewer):** place the following.
+  - Editing the title
+  - Adding and removing tags
+  - The state of the suggestion
+  - A button to run suggestions again
   
-  自動と人の区別は 2 章の見た目で示す。
-- **管理者設定 →「自動タイトル・タグ」:** 次を設定する。
-  - 取り込み時の自動実行
-  - LLM(タイトル)と VLM(タグ)の有効化、それぞれのモデル、共通の接続先、API 形式、言語、1 時間の上限
-  - ONNX タガーの有効化、モデルの選択とダウンロード、しきい値
-  - 未実行の件数と一括実行
-- LLM と VLM を有効にする画面には、プロンプトや画像が外部の API に送られることを書く。
+  Automatic and human entries are told apart by the visual design in section 2.
+- **Admin settings, "Auto titles and tags":** set the following.
+  - Automatic run on import
+  - Enabling the LLM (titles) and the VLM (tags), the model for each, and the shared connection, API style, language, and hourly limit
+  - Enabling the ONNX tagger, choosing and downloading a model, and the threshold
+  - The count of images not yet processed, and the batch run
+- The screen where the LLM and VLM are enabled states that prompts and images are sent to an external API.
 
-### 6. タグの言語と重複(2026-09-28 追記、実機テストを受けて)
+### 6. Tag language and duplicates (added 2026-09-28, after testing on a real setup)
 
-実機のテスト(Issue #5 のコメント)で、ONNX の英語タグと VLM の日本語タグが同じ意味で重複した(candy とキャンディ、halloween とハロウィン)。同日、ユーザーは、日本語のタグが付いたのは良かったとして、タグの言語を設定で選べるようにし、ローカライズするなら英語のタグを訳して足すよう指示した。
+In testing on a real setup (a comment on Issue #5), English tags from ONNX and Japanese tags from the VLM duplicated each other with the same meaning (candy and キャンディ, halloween and ハロウィン). On the same day, the user said that getting Japanese tags was good, and gave the instruction to make the tag language selectable in the settings and, when localizing, to translate the English tags and add the translations.
 
-- **タグの言語は設定で選ぶ**(管理者設定 `tag_language`、既定 `localized`)。
-  - `native`(エンジン任せ): 各エンジンがそれぞれの言語でタグを付ける。WD Tagger は英語のまま。VLM にはタグの言語を指定しない。翻訳はしない。
-  - `localized`(ローカライズ): 3章の言語の設定(`language`)に合わせる。VLM のタグは `language` で付ける。WD Tagger の英語のタグは残し、その訳をタグとして足す(`language` が英語なら訳さない)。
-    - VLM が有効なら、ONNX のタグの訳も同じ VLM の呼び出しで返させる(API の呼び出しを増やさない)。このとき VLM には、訳と同じ意味の新しいタグを付けないよう頼む。
-    - VLM が無効で LLM が有効なら、LLM(テキスト)で ONNX のタグを訳す。この呼び出しも 1 時間の上限に数える。
-    - どちらも無効なら訳さない(英語のタグだけ)。
-  - 訳したタグは `source = auto` で、`score` は元の ONNX のタグの値を引き継ぐ。
-- **VLM は ONNX のタグと重複させない。** ONNX と VLM を両方有効にしたときは、ONNX を先に動かし、その結果のタグを VLM に渡す。VLM には、同じ意味のタグを別の言語で付け直さず、足りない観点だけを付けるよう頼む(`native` でも同じ)。
-- **待ち時間を減らす。** LLM(タイトル)は ONNX と並行して動かし、VLM(または翻訳の LLM)は ONNX の後に動かす。どれか 1 つが失敗したら全体を `failed` にする(4章)。ONNX のモデルの読み込みと推論は別スレッドで行い、推論のスレッド数は CPU コア数の半分に抑える(API の応答を妨げないため)。
-- タグとタイトルは利用者のデータで、画面の文言ではない。そのため言語ファイル(ADR-0015)には載せず、画面の言語を切り替えても変わらない。
-- タイトルは、LLM の出力からマークダウンの記号(強調、見出し)、前後の引用符・かぎ括弧、末尾の句点を取り除いてから保存する(出力が揺れるため、プロンプトの指示だけに頼らない)。
+- **The tag language is chosen in the settings** (admin setting `tag_language`, default `localized`).
+  - `native` (leave it to each engine): each engine adds tags in its own language. WD Tagger stays in English. The VLM is not told which language to use for tags. Nothing is translated.
+  - `localized`: match the language setting in section 3 (`language`). The VLM adds tags in `language`. The English tags from WD Tagger are kept, and their translations are added as tags (if `language` is English, nothing is translated).
+    - If the VLM is enabled, the same VLM call also returns the translations of the ONNX tags (so the number of API calls does not grow). In this case, the VLM is asked not to add new tags with the same meaning as the translations.
+    - If the VLM is disabled and the LLM is enabled, the LLM (text) translates the ONNX tags. This call also counts toward the hourly limit.
+    - If both are disabled, nothing is translated (English tags only).
+  - Translated tags have `source = auto`, and `score` is carried over from the original ONNX tag.
+- **The VLM must not duplicate ONNX tags.** When both ONNX and the VLM are enabled, ONNX runs first and its tags are given to the VLM. The VLM is asked not to add tags with the same meaning in another language, and to add only what is missing (the same applies to `native`).
+- **Reduce waiting time.** The LLM (titles) runs in parallel with ONNX, and the VLM (or the LLM for translation) runs after ONNX. If any one of them fails, the whole suggestion becomes `failed` (section 4). Loading the ONNX model and inference run in a separate thread, and the number of inference threads is kept to half the number of CPU cores (so that API responses are not held up).
+- Tags and titles are user data, not UI strings. They are therefore not placed in the language files (ADR-0015), and they do not change when the UI language is switched.
+- Before a title is saved, Markdown symbols (emphasis, headings), surrounding quotation marks and Japanese brackets, and a trailing full stop are removed from the LLM output (the output varies, so we do not rely on the prompt instructions alone).
 
-- 2026-10-10 追記(ADR-0041): 管理者がタグ辞書(訳の CSV)を登録していれば、WD Tagger の英語のタグの訳は、まず辞書の代表の訳を使い、辞書に無いタグだけを VLM・LLM に頼む。辞書の訳はタグの長さの上限に収まるものだけを使う。
+- Added 2026-10-10 (ADR-0041): if an administrator has registered a tag dictionary (a CSV of translations), the English tags from WD Tagger are first translated with the dictionary's main translation, and only tags that are not in the dictionary are sent to the VLM or LLM. Only dictionary translations that fit within the tag length limit are used.
 
-### 7. ONNX タガーのメモリ(2026-09-29 追記)
+### 7. Memory use of the ONNX tagger (added 2026-09-29)
 
-メモリ 4GB・GPU なしの VM で `wd-eva02-large-tagger-v3` を選んだところ、読み込みで OOM になり GAKEI のプロセスが落ちた。落ちると処理中の行が `running` のまま残り、起動時に `queued` に戻る(4章)ので、同じモデルを読み込んでまた落ちるおそれがある。
+On a VM with 4GB of memory and no GPU, choosing `wd-eva02-large-tagger-v3` caused an OOM while loading, and the GAKEI process died. When it dies, the row being processed stays `running` and is returned to `queued` at startup (section 4), so GAKEI could load the same model and die again.
 
-- onnxruntime のセッションは、重みの prepacking とメモリパターンを切って作る。実測(Raspberry Pi 5)で最大 RSS が 25〜33% 下がり、推論時間の増加は 5〜10%、タグは変わらなかった。
-- 各モデルにメモリの目安を持たせ、設定画面のモデルの選択肢に出す。GPU の無い環境では `wd-swinv2-tagger-v3` を推奨すると書く。既定のモデルは変えない。
-  - 2026-10-24 追記: 推奨と既定がちぐはぐなので、既定のモデルも `wd-swinv2-tagger-v3` にそろえる(Raspberry Pi 5 の実測で、対策後の最大メモリと 1 枚の推定は vit 約 0.53GB・約 3.5 秒、swinv2 約 0.70GB・約 4 秒で、差は小さい)。設定は変えた項目だけを保存するので、モデルを一度も選んでいない環境は既定に頼っている。そのうち vit をダウンロード済みの環境は、起動時に `onnx_model` を vit として保存し、使い続ける(未取得の swinv2 に切り替わって推定が失敗するのを防ぐ。マイグレーションは使わない)。vit を取得していない環境は新しい既定になる。
-- モデルを読み込む前に空きメモリ(Linux の MemAvailable と cgroup の上限の残り)を目安と比べ、足りなければ読み込まずにその推定を `failed` にする(理由を記録し、自動では再試行しない。4章のとおり)。空きメモリを読めない環境では確かめない。4章の「起動時に `running` の行を `queued` に戻す」は変えない。
+- The onnxruntime session is created with weight prepacking and memory patterns turned off. In measurements (Raspberry Pi 5), maximum RSS went down by 25 to 33%, inference time went up by 5 to 10%, and the tags did not change.
+- Each model has a memory estimate, shown in the model choices on the settings screen. The screen says that `wd-swinv2-tagger-v3` is recommended in environments without a GPU. The default model does not change.
+  - Added 2026-10-24: the recommendation and the default did not match, so the default model is also changed to `wd-swinv2-tagger-v3` (measured on a Raspberry Pi 5 after the measures above, maximum memory and the time for one image are about 0.53GB and 3.5 seconds for vit, and about 0.70GB and 4 seconds for swinv2, a small difference). Only settings that were changed are saved, so environments where a model was never chosen rely on the default. Of those, environments that have already downloaded vit save `onnx_model` as vit at startup and keep using it (to prevent suggestions from failing after a switch to swinv2, which has not been downloaded. No migration is used). Environments that have not downloaded vit get the new default.
+- Before loading a model, the free memory (MemAvailable on Linux and what remains under the cgroup limit) is compared with the estimate. If there is not enough, the model is not loaded and that suggestion becomes `failed` (the reason is recorded, and it is not retried automatically, as in section 4). In environments where free memory cannot be read, this is not checked. "At startup, `running` rows are returned to `queued`" in section 4 does not change.
 
-### 8. 接続先とモデルの組、ComfyUI の画像の上書き(2026-09-30 追記)
+### 8. Pairs of connection and model, and an override for ComfyUI images (added 2026-09-30)
 
-> 2026-11-06 注記(ADR-0063): 「既定」と「ComfyUI の画像」の組は、「外部の画像」と「ローカルの画像」の上書きに改めた。見分け方は、プロバイダーが `comfyui` かどうかではなく、画像を作った Run の区分(ADR-0051 3章)。上書きの無いマスは、「LLM の接続先」で決める既定の送り先を使う。組み込みの既定のモデルは `gpt-6-luna`。以下は当時の記録。
+> Note 2026-11-06 (ADR-0063): the "Default" and "ComfyUI images" pairs were changed to overrides for "External images" and "Local images". Images are told apart not by whether the provider is `comfyui`, but by the type of the Run that made the image (ADR-0051 section 3). Cells without an override use the default targets set in "LLM connections". The built-in default model is `gpt-6-luna`. The text below is the record from that time.
 
-ComfyUI(ADR-0013)の画像は、基本的にローカルの GPU で作る。ところが推定の LLM と VLM の接続先は1組だけで(3章)、既定では OpenAI の設定を使う。そのため、ローカルで作った画像とプロンプトも OpenAI に送られる。推定専用の接続先をローカルのサーバーにすると、今度は OpenAI で作った画像までローカルのサーバーで推定することになる。
+ComfyUI images (ADR-0013) are basically made on a local GPU. However, there is only one connection setting for the suggestion LLM and VLM (section 3), and by default it uses the OpenAI settings. As a result, images made locally and their prompts are also sent to OpenAI. If the connection for suggestions is pointed at a local server instead, even images made with OpenAI are processed by the local server.
 
-2026-09-30 にユーザーが次のように指示した(Issue [#41](https://github.com/zolgear/gakei/issues/41))。
-- ComfyUI の画像では、推定の LLM を上書きし、ローカルの LLM を指定できるようにする。
-- 設定の配置は整理する。
-- LiteLLM のような中継サーバーを使うなら、接続先は1つで、モデル名を変えるだけで足りる。一方、Ollama などでは接続先とモデルが組になる。その両方を想定する。
+On 2026-09-30, the user gave the following instructions (Issue [#41](https://github.com/zolgear/gakei/issues/41)).
+- For ComfyUI images, make it possible to override the suggestion LLM and specify a local LLM.
+- Tidy up the layout of the settings.
+- With a relay server such as LiteLLM, one connection is enough and only the model name changes. With Ollama and the like, on the other hand, the connection and the model form a pair. Support both.
 
-同日、この章の内容がユーザーに承認された。
+On the same day, the user approved the content of this section.
 
-#### 接続先(一覧)
+#### Connections (list)
 
-- 推定の接続先を、名前付きで複数登録できるようにする。項目は次の4つ。
-  - 名前
+- Multiple named connections for suggestions can be registered. Each has the following 4 items.
+  - Name
   - Base URL
-  - キー(任意)
-  - API 形式(Responses / Chat Completions)
-- 組み込みの接続先「OpenAI の設定」を1つ持つ。これは ADR-0017 のキーと Base URL をそのまま使い、削除できない。変えられるのは API 形式だけ(今の設定で「Base URL なし・Chat Completions」を使っている場合に、送り方を変えないため。実装時に決めた)。
-- キーは、今の推定専用キーと同じく DB ではなく `DATA_DIR` のファイルに置き(接続先ごとに1つ)、画面と API の応答には、設定済みかどうかだけを出し、キーの一部(末尾など)も出さない。キーが無ければ、今と同じくダミーのキーを送る。
-- どこかで使っている接続先は削除できない。
+  - Key (optional)
+  - API style (Responses / Chat Completions)
+- There is one built-in connection, "OpenAI settings". It uses the key and base URL of ADR-0017 as they are, and it cannot be deleted. Only its API style can be changed (so that the way requests are sent does not change for people whose current setting is "no base URL, Chat Completions". Decided at implementation time).
+- As with the current key for suggestions, keys are kept in a file in `DATA_DIR`, not in the DB (one per connection). The screen and API responses show only whether a key is set, and never any part of the key (such as its ending). If there is no key, a dummy key is sent, as now.
+- A connection that is in use anywhere cannot be deleted.
 
-2026-10-01 追記(ADR-0032): 接続先の一覧は、自動タイトル・タグから独立した「LLM の接続先」(`/settings/llm-connections`、`/api/settings/llm-connections`)に移した。上の中身は変えず、保存先の名前もそのまま。
+Added 2026-10-01 (ADR-0032): the list of connections was moved to "LLM connections" (`/settings/llm-connections`, `/api/settings/llm-connections`), separate from automatic titles and tags. The content above does not change, and the storage names stay the same.
 
-#### 使い方(用途ごとに「接続先 + モデル名」を選ぶ)
+#### Usage (choose a "connection + model name" for each purpose)
 
-- 用途は、タイトル(LLM)とタグ(VLM)の2つ。それぞれで、接続先とモデル名を組にして選ぶ。
-  - LiteLLM など中継サーバーを使う場合: 接続先は同じものを選び、モデル名だけを変える。
-  - Ollama などを使う場合: 用途ごとに別の接続先を選べる。
-- **既定:** すべての画像に使う組。今の設定(3章)はこれに当たる。
-- **ComfyUI の画像:** ComfyUI の Run(`run.provider = 'comfyui'`)の出力にだけ使う組。
-  - 用途ごとに「既定と同じ」か、別の組を選ぶ。既定は「既定と同じ」。
-  - アップロード、スケッチ、ほかのプロバイダーの画像は、常に「既定」を使う。
-  - ComfyUI を接続していなくても設定できる。切り離した後も、過去の ComfyUI の画像を再推定できるようにするため。
-- タグの訳を LLM で作るとき(6章)は、その画像に使うタイトルの組を使う。
-- LLM と VLM を使うかどうか(有効化)、言語、タグの言語、1時間の上限の値、ONNX タガーは、今までどおり全体で1つ。
+- There are two purposes: titles (LLM) and tags (VLM). For each, a connection and a model name are chosen as a pair.
+  - With a relay server such as LiteLLM: choose the same connection and change only the model name.
+  - With Ollama and the like: a different connection can be chosen for each purpose.
+- **Default:** the pair used for all images. The current settings (section 3) correspond to this.
+- **ComfyUI images:** the pair used only for outputs of ComfyUI Runs (`run.provider = 'comfyui'`).
+  - For each purpose, choose "Same as default" or a different pair. The default is "Same as default".
+  - Uploads, sketches, and images from other providers always use "Default".
+  - It can be set even when ComfyUI is not connected, so that suggestions can be run again on past ComfyUI images after ComfyUI is disconnected.
+- When the LLM translates tags (section 6), it uses the pair for titles that applies to that image.
+- Whether to use the LLM and VLM (enabling), the language, the tag language, the value of the hourly limit, and the ONNX tagger remain single settings for everything.
 
-#### 送り先を混ぜない
+#### Do not mix destinations
 
-- ComfyUI の画像で別の組を選んだら、その画像は既定の組の接続先には送らない。
-- 別の組の接続先で失敗しても、既定の組には切り替えない。その推定は `failed` にする(4章)。
+- When a different pair is chosen for ComfyUI images, those images are not sent to the connection of the default pair.
+- If the connection of the different pair fails, GAKEI does not switch to the default pair. The suggestion becomes `failed` (section 4).
 
-#### 1時間の上限
+#### Hourly limit
 
-- 回数は接続先ごとに数える。ローカルのサーバーへの呼び出しで、OpenAI への呼び出しの枠を使わないようにするため。
-- 上限の値は、共通の `hourly_limit` を使う。
+- Calls are counted per connection, so that calls to a local server do not use up the allowance for calls to OpenAI.
+- The value of the limit is the shared `hourly_limit`.
 
-#### 記録
+#### Records
 
-- 推定の記録には、実際に使ったモデル名を残す。
+- The record of a suggestion keeps the model names that were actually used.
 
-#### 設定画面の配置
+#### Layout of the settings screen
 
-管理者設定の「自動タイトル・タグ」を、次の順に並べ直す。
+Rearrange "Auto titles and tags" in the admin settings in the following order.
 
-1. 有効化と実行
-   - 取り込み時の自動実行
-   - LLM と VLM の有効化
-   - 未実行の件数と一括実行
-2. 接続先: 一覧と、追加・編集・削除
-3. 使い方: 行がタイトル(LLM)とタグ(VLM)、列が「既定」と「ComfyUI の画像」の表。各マスで、接続先とモデル名を選ぶ。狭い幅(768px 未満)では、列ごとに縦に積む。
-4. 言語: タイトルとタグの言語、タグの言語
-5. 1時間の上限
-6. ONNX タガー
+1. Enabling and running
+   - Automatic run on import
+   - Enabling the LLM and VLM
+   - The count of images not yet processed, and the batch run
+2. Connections: the list, and adding, editing, and deleting
+3. Usage: a table with titles (LLM) and tags (VLM) as rows, and "Default" and "ComfyUI images" as columns. Each cell chooses a connection and a model name. On narrow screens (under 768px), the columns are stacked vertically.
+4. Languages: the language of titles and tags, and the tag language
+5. Hourly limit
+6. ONNX tagger
 
-画面には、選んだ接続先に画像とプロンプトが送られることを書く。
+The screen states that images and prompts are sent to the chosen connections.
 
-2026-10-01 追記(ADR-0031): このセクションは設定の1ページ(`/settings/annotation`)になった。上の順序は変えない。スイッチ(取り込み時の自動実行、LLM・VLM・ONNX の有効化)と ONNX のモデル選択は、即時の保存をやめ、ページ上部の「保存」で他の項目とまとめて送る。各小節の保存ボタンは無くした。接続先の追加・編集とキーはダイアログで行い、モデルのダウンロード・削除と一括実行はその場で実行する。一括実行は、保存していない変更がある間は押せない。
+Added 2026-10-01 (ADR-0031): this section became one page of the settings (`/settings/annotation`). The order above does not change. The switches (automatic run on import; enabling the LLM, VLM, and ONNX) and the ONNX model choice are no longer saved immediately, and are sent together with the other items by "Save" at the top of the page. The save buttons in each subsection were removed. Adding and editing connections and keys is done in dialogs, and downloading or deleting models and batch runs take effect on the spot. A batch run cannot be started while there are unsaved changes.
 
-#### 今の設定からの移行
+#### Migration from the current settings
 
-- 起動時に一度だけ、今の設定を新しい形に移す(冪等。変換したら旧い項目を消す。設定は `app_setting` にあり、キーはファイルにあるので、Alembic ではなく起動時の処理にした)。
-  - 推定専用の Base URL が設定されていれば、接続先「推定専用」を1件作る。今のキーと API 形式もこの接続先に移す。
-  - 今の LLM と VLM のモデル名を、「既定」の組のモデル名に入れる。接続先は、「推定専用」を作った場合はそれ、作らなかった場合は「OpenAI の設定」にする。
-  - 推定専用のキーだけがあり、Base URL が無い場合も、接続先「推定専用」を作る。Base URL には移行した時点の OpenAI の Base URL(無ければ `https://api.openai.com/v1`)を入れる。組み込みの接続先は OpenAI のキーしか使わないため。
-- 移行した後も、推定の結果は今と変わらない。
+- Once, at startup, the current settings are moved to the new form (idempotent. The old items are deleted after conversion. The settings are in `app_setting` and the keys are in a file, so this is a step at startup and not Alembic).
+  - If a base URL only for suggestions is set, one connection named "Annotation only" is created. The current key and API style are also moved to this connection.
+  - The current LLM and VLM model names go into the model names of the "Default" pair. The connection is "Annotation only" if it was created, and "OpenAI settings" if not.
+  - If there is only a key for suggestions and no base URL, the connection "Annotation only" is created too. Its base URL is set to the OpenAI base URL at the time of migration (or `https://api.openai.com/v1` if there is none), because the built-in connection can use only the OpenAI key.
+- After the migration, the results of suggestions are the same as now.
 
-#### 2026-10-01 改訂(PR #44 のレビュー)
+#### Amended 2026-10-01 (review of PR #44)
 
-- 1時間の上限: 待ち行列の先頭の行に要る回数(タイトルと VLM で2回など)が枠に収まらないときは、その組を、その回数が収まるまで取り出さない(使用数が上限に達していなくても止める)。先頭の行を取っては戻すのを繰り返して、ほかの組の行まで塞がないようにするため。依頼順は変えない。枠に収まるかは画像を読む前に確かめる。
-- 呼び出しの回数の記録は、worker と設定画面の API(スレッド)の両方が触るので、鍵で守る。
-- 接続先ごとのキーで `secrets.json` の書き手が増えたので、読み取りから書き込みまでをプロセス内の鍵で囲む(1プロセスで動かす前提)。書き込む前に読んだファイルが壊れていたら、上書きせず `secrets.json.broken-{日時}` に退避し、警告をログに出す。
-- 移行: 組が既にあるのに旧いキーが残っていたら、どの接続先のものか分からないので消さずに残し、警告をログに出す。キーは DB の commit の後に書く。commit に失敗しても旧いキーは残るので、次の起動でやり直せる。commit の後、キーを書く前に落ちたときに備え、移す先の接続先を目印として DB に残す。
+- Hourly limit: when the number of calls needed by the row at the head of the queue (for example, 2 for a title plus the VLM) does not fit in the remaining allowance, rows of that pair are not taken until that number fits (they are held even if usage has not reached the limit). This prevents the worker from repeatedly taking and returning the head row and blocking rows of other pairs. The request order does not change. Whether the calls fit is checked before the image is read.
+- The record of the number of calls is touched by both the worker and the settings screen API (threads), so it is protected with a lock.
+- Per-connection keys increased the number of writers to `secrets.json`, so everything from reading to writing is enclosed in an in-process lock (assuming GAKEI runs as one process). If the file read before writing is corrupted, it is not overwritten; it is set aside as `secrets.json.broken-{datetime}` and a warning is logged.
+- Migration: if the pairs already exist but an old key remains, it is not known which connection the key belongs to, so the key is kept rather than deleted and a warning is logged. The key is written after the DB commit. If the commit fails, the old key remains, so the migration can be done again at the next startup. In case the process dies after the commit but before the key is written, the connection that the key is to be moved to is left in the DB as a marker.
 
 ## Options Considered
 
-### タイトル: 画像から VLM で作るか、プロンプトから LLM で作るか
-プロンプトがある画像では、プロンプトが作者の意図そのもので、テキストだけの LLM は安く速い。ユーザーの指示(Open WebUI と同じ感じ)に従い、プロンプトからの推測を主とし、VLM はプロンプトが無い画像の補いに回す。
+### Titles: made from the image by a VLM, or from the prompt by an LLM
+For images with a prompt, the prompt is the author's intent itself, and a text-only LLM is cheap and fast. Following the user's instruction (the same feel as Open WebUI), inferring from the prompt is the main method, and the VLM fills in for images without a prompt.
 
-### Option A: VLM だけ
-**Pros:** 依存が増えない。タイトルも作れ、写真にも使える。
-**Cons:** OpenAI を使うと 1 枚ごとに課金される。ローカルで動かすには別に VLM サーバーを用意する必要がある。
+### Option A: VLM only
+**Pros:** No extra dependencies. It can also make titles and works for photos.
+**Cons:** With OpenAI, every image is charged. Running it locally requires setting up a separate VLM server.
 
-### Option B: ONNX タガーだけ
-**Pros:** 無料で、外部に画像を出さない。
-**Cons:** タイトルを作れない。イラスト向けで、写真には向かない。
+### Option B: ONNX tagger only
+**Pros:** Free, and no images leave the host.
+**Cons:** Cannot make titles. It is made for illustrations and is not suited to photos.
 
-### Option C: VLM と ONNX タガーの両方(採用)
-**Pros:** 費用と品質の兼ね合いを利用者が選べる。イラストは無料のタガーで、写真やタイトルは VLM でと使い分けられる。
-**Cons:** 設定項目と依存(onnxruntime)が増える。
+### Option C: Both the VLM and the ONNX tagger (chosen)
+**Pros:** Users can choose the balance of cost and quality. They can use the free tagger for illustrations, and the VLM for photos and titles.
+**Cons:** More settings and one more dependency (onnxruntime).
 
-### CLIP によるゼロショット分類
-語彙を決めておけば CLIP で画像ごとのタグを選べる。ただし語彙の管理が要り、埋め込みを保存すると類似検索に近づくので採らない。
+### Zero-shot classification with CLIP
+With a fixed vocabulary, CLIP can choose tags for each image. However, the vocabulary has to be managed, and storing embeddings comes close to similarity search, so this is not adopted.
 
-2026-10-03 追記: 採らなかった理由は、初期実装を簡単にするためだけだった。埋め込みは ADR-0033 で入れた。ゼロショットのタグ付けは ADR-0033 でも範囲の外で、必要になったらこの ADR のエンジンとして追加を検討する。
+Added 2026-10-03: the only reason for not adopting it was to keep the initial implementation simple. Embeddings were added in ADR-0033. Zero-shot tagging is outside the scope of ADR-0033 too; if it becomes necessary, we will consider adding it as an engine of this ADR.
 
 ## Trade-off Analysis
 
-決め手はユーザーの判断で、費用をかけずに済む手段(ONNX タガー)と、タイトルを作れる安い手段(プロンプトからの LLM)を用意し、写真などに VLM を使えるようにする。代わりに設定画面は大きくなる。両エンジンとも既定では無効で、取り込み時の自動実行も既定でオフなので、有効にするまで費用も依存の読み込みも発生しない。人の判断を優先する規則により、自動の結果が人の整理を壊すことはない。
+The deciding factor was the user's judgment: provide a way that costs nothing (the ONNX tagger) and a cheap way to make titles (an LLM working from the prompt), and make the VLM available for photos and the like. In exchange, the settings screen becomes larger. Both engines are disabled by default, and the automatic run on import is also off by default, so no cost or dependency loading occurs until they are enabled. The rule that human decisions take priority means automatic results never undo a person's organizing.
 
 ## Consequences
 
-- ストックをタイトルとタグで探せるようになる。
-- 依存に `onnxruntime`(と、それが引き込む `numpy`)が加わる。Docker イメージも同じだけ大きくなる。モデル本体は `DATA_DIR` に置く。
-- DB に `asset_annotation`、`tag`、`asset_tag` が加わる。既存の Asset はタイトルもタグも無い状態から始まる。
-- LLM と VLM を OpenAI で使うと、呼び出しごとに課金される。
-- ADR-0001 の非ゴール表から「自動タグ付け」を外す。
+- Images in the stock can be found by title and tag.
+- `onnxruntime` (and `numpy`, which it pulls in) joins the dependencies. The Docker image grows by the same amount. The models themselves are placed in `DATA_DIR`.
+- `asset_annotation`, `tag`, and `asset_tag` are added to the DB. Existing Assets start with no title and no tags.
+- When the LLM and VLM are used with OpenAI, each call is charged.
+- "Automatic tagging" is removed from the non-goals table in ADR-0001.
 
 ## Action Items
 
-1. [x] ADR-0001 の非ゴール表を改める
-2. [x] `asset_annotation`・`tag`・`asset_tag` とマイグレーション、タイトルとタグの編集 API
-3. [x] 推定の待ち行列と worker、LLM(タイトル)、VLM エンジン、ONNX タガー(モデルのダウンロードを含む)
-4. [x] 管理者設定「自動タイトル・タグ」と一括実行
-5. [x] ビューアの情報欄での編集、カードのタイトル、ストックのタグ絞り込み
-6. [x] キーワード検索と MCP(`search_assets`、`get_asset`)への反映
-7. [x] `docs/auto-tags.md`(外部 API への送信、モデルのライセンス)
+1. [x] Amend the non-goals table in ADR-0001
+2. [x] `asset_annotation`, `tag`, `asset_tag`, the migration, and the API for editing titles and tags
+3. [x] The suggestion queue and worker, the LLM (titles), the VLM engine, and the ONNX tagger (including model downloads)
+4. [x] The admin settings page "Auto titles and tags" and batch runs
+5. [x] Editing in the information panel of the viewer, titles on cards, and tag filtering in the stock
+6. [x] Keyword search and MCP (`search_assets`, `get_asset`)
+7. [x] `docs/auto-tags.md` (sending to external APIs, model licenses)

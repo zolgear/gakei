@@ -92,6 +92,15 @@ export function ExportArchiveIcon(props: IconProps) {
   )
 }
 
+/** 中央の線と左右の枠: 編集前と比べる。 */
+export function CompareIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M8 1.5v13M6 4H2.5v8H6M10 4h3.5v8H10" />
+    </Icon>
+  )
+}
+
 /** ゴミ箱: 削除。 */
 export function TrashIcon(props: IconProps) {
   return (

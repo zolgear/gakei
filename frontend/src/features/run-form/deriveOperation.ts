@@ -2,7 +2,7 @@
  * 生成と編集を UI 上で区別しない(ADR-0009 1章)。入力画像(role=image)が
  * 1枚以上あれば edit、無ければ generate。利用者は操作の種類を選ばない。
  * ただし、選んだモデルが edit を持たない(入力画像を受けない。ComfyUI の t2i など)ときは、
- * 入力画像が残っていても generate として扱う(入力は残し、送信は「入力画像を使わない」理由で止める)。
+ * 入力画像が残っていても generate として扱う(モデルの切り替えでは入力を外す。`modelSwitch.ts`)。
  */
 import type { ModelCapabilities } from '../../api/client'
 import type { Operation, RunInputItem } from './types'

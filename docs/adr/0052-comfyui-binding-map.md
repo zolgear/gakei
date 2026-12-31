@@ -1,194 +1,194 @@
-# ADR-0052: ComfyUI ワークフローの読み取りと差し込み先の図
+# ADR-0052: Reading ComfyUI workflows and a diagram of the bindings
 
 **Status:** Accepted
 **Date:** 2026-10-17
 
-2026-10-17 に、ユーザーが次のように指示した。
+On 2026-10-17, the user gave the following instructions.
 
-- ComfyUI のワークフローの取り込みと差し込み先の設定は、必要最低限の機能はあるが、初見で動く設定を作るのが難しい。解析と差し込み先の自動設定も不安定なので、作り直す。
-- ノード UI が欲しい。ワークフローから拾った変更できる値がどれか、どれを固定してどれを利用者に変えさせるかを、図で答え合わせしながら管理できるのが利点である。
-- ゴールはノード UI を入れる形とし、足元から順に固める。
+- Importing ComfyUI workflows and setting up their bindings has the minimum features, but it is hard for a first-time user to make a configuration that works. The analysis and the automatic setup of bindings are also unreliable, so rebuild them.
+- The user wants a node UI. Its advantage is that a diagram lets you check and manage which values picked up from the workflow can be changed, which of them to fix, and which to let users change.
+- The goal is to have the node UI, building up to it in order from the foundations.
 
-同日、ユーザーがこの ADR を承認し、第1段〜第3段と 7章を dev にマージした(#151〜#155)。
+On the same day, the user approved this ADR, and stages 1 to 3 and section 7 were merged into dev (#151 to #155).
 
-同日、規則による推定の試作、LLM による推定の比較、フォームと図の画面の試作で検証した(私物のワークフローを含むので、検証の資料はリポジトリに入れない)。
+Also on the same day, this was validated with a prototype of rule-based inference, a comparison with LLM-based inference, and prototypes of the form and diagram pages (they include private workflows, so the validation material is not in the repository).
 
 ## Context
 
-ADR-0013 の登録画面は、差し込み先(プロンプト、ネガティブ、seed、幅、高さ、枚数、画像の枠、マスク、出力、最終プロンプト)と公開パラメーターを、ノードと入力名のドロップダウンで1つずつ選ぶ。登録時の推定(ADR-0013 8章の analyze)は、代表的なノードの名前と、文字列を素通しするノードの判定に頼っている。
+The registration page of ADR-0013 has the user choose the bindings (prompt, negative, seed, width, height, count, image slots, mask, outputs, final prompt) and the exposed parameters one by one from dropdowns of nodes and input names. The inference at registration (analyze in ADR-0013 section 8) relies on the names of typical nodes and on recognizing nodes that pass strings through.
 
-実在のワークフロー5本(Qwen Image 2.1 の t2i・Edit と、プロンプトの強化・透過を含む構成)で、次の外れ方を確かめた。
+With five real workflows (Qwen Image 2.1 t2i and Edit, with setups including prompt enhancement and transparency), the following failures were confirmed.
 
-- **プロンプトが決まらない(5本中4本):** 文字列の入出力を持つ加工・分岐のノード(`StringFormat`、`ComfySwitchNode`、`PreviewAny`、テキスト生成)で遡りが止まる。配線の無い文字列の値(根)は1つしかないのに、候補を警告に並べるだけになる。
-- **マスクの誤判定(Edit の3本):** `LoadImage` の MASK 出力がどこかに配線されていれば `image_alpha` と判定する。透過を保つための `JoinImageWithAlpha.alpha` に入っているだけでも当たるので、GAKEI がマスクを合成すると、塗った範囲が透明な画像として扱われる。
-- **使われない枝:** `ComfySwitchNode` の直値を見ないので、今の設定では使われない `EmptyLatentImage` の枚数を提案する。
-- **見落とし:** 同じ配線を横から表示する `PreviewAny` を最終プロンプトとして拾えない。
-- 合成のグラフで、ほかに次を確かめた。1つの Primitive を2つのサンプラーが共有すると seed の参照が重複して保存の検証で落ちる。`image1`・`image2` の形の画像入力では枠の順を外す。配線された入力を差し込み先にしても保存できる(実行時に配線を定数で上書きする)。
-- 公開パラメーターの候補は1本あたり 18〜57 件を順位なしで並べる。
+- **The prompt is not determined (4 of 5):** following the wiring back stops at processing and branching nodes with string inputs and outputs (`StringFormat`, `ComfySwitchNode`, `PreviewAny`, text generation). There is only one unwired string value (root), yet it only lists candidates in a warning.
+- **Wrong mask detection (the 3 Edit workflows):** if the MASK output of `LoadImage` is wired to anything, it is judged to be `image_alpha`. This matches even when it only goes into `JoinImageWithAlpha.alpha` to preserve transparency, so when GAKEI composites the mask, the image is treated as one whose painted area is transparent.
+- **Unused branches:** the literal value of `ComfySwitchNode` is not looked at, so the count of an `EmptyLatentImage` that is not used with the current settings is suggested.
+- **Missed nodes:** a `PreviewAny` that displays the same wire from the side is not picked up as the final prompt.
+- Synthetic graphs confirmed the following as well. When two samplers share one Primitive, the seed reference is duplicated and validation fails on saving. With image inputs of the form `image1`, `image2`, the order of the slots is wrong. A wired input can be saved as a binding (at execution, the wire is overwritten with a constant).
+- Candidates for exposed parameters are listed without ranking, 18 to 57 per workflow.
 
-後半の3つの外れは、誤った提案をそのまま保存できる形の失敗で、画面に何も出ないので利用者は気付けない。
+The latter three failures are of a kind where a wrong suggestion can be saved as is, and nothing appears on the screen, so the user cannot notice.
 
-規則の試作(出力から遡り、生きている枝だけを見る)は5本 × 10 項目で全項目を当て、誤った提案は 0 件だった。合成のグラフでも今より悪くならなかった。LLM(`gpt-6-luna`、reasoning effort low、ノードの要約を送る)は、実物5本と合成 12 本の 90 回すべてで全項目を当てた。1回あたり約6秒、約 $0.0005 だった。ただし、LLM が申告する確信度は外れた項目でも高く、当てにならない。ワークフローの JSON をそのまま送ると、テンプレートに残った文に対して安全方針による拒否が出た。
+The prototype of the rules (follow back from the outputs and look only at live branches) got every item right across 5 workflows × 10 items, with 0 wrong suggestions. It did no worse than the current one on synthetic graphs either. The LLM (`gpt-6-luna`, reasoning effort low, given a summary of the nodes) got every item right in all 90 calls, over the 5 real workflows and 12 synthetic ones. Each call took about 6 seconds and about $0.0005. However, the confidence the LLM reports is high even for items it gets wrong, so it cannot be relied on. Sending the workflow JSON as is led to refusals on safety policy grounds because of text left in the template.
 
-画面の試作では、読み取り結果をカードで示し、決めきれない項目だけを問う形と、生きている経路を縮約した読むだけの図を並べる形を比べた。図は「どの値を固定し、どれを利用者に変えさせるか」を一目で答え合わせできる。
+The UI prototypes compared a form that shows the reading in cards and asks only about undecided items with one that also has a read-only diagram condensing the live paths. The diagram lets users check at a glance "which values are fixed and which the users may change".
 
-ADR-0001 は「ノードエディタ、ワークフロー構築」を非ゴールにしている。差し込み先を選ぶための図がこれに当たるかを、この ADR で線引きする。
+ADR-0001 makes "node editor, workflow building" a non-goal. This ADR draws the line on whether a diagram for choosing bindings falls under that.
 
 ## Decision
 
-### 1. 範囲と境界
+### 1. Scope and boundary
 
-- 登録・編集画面で、ワークフローのグラフを **読むだけの図** として見せ、図の上で差し込み先と公開パラメーターを選べるようにする。
-- **境界は、図の操作がテンプレートを変えるかで引く。** 図の操作で保存するのは、これまでのフォームと同じ差し込み先(`Bindings`)と公開パラメーター(`ExposedParam`)だけで、テンプレートの JSON は1バイトも変えない。次は作らない(ADR-0001 の非ゴールのまま)。
-  - ノードの追加・削除・移動の保存、配線の変更
-  - テンプレートに書かれた入力の値の書き換え(値を変えたいものは公開パラメーターにして、Run ごとに差し込む)
-  - ワークフローの新規作成、UI 形式への書き出し
-- 図の配置は毎回自動で計算し、保存しない。ComfyUI の画面での配置とは一致しなくてよい。
-- 保存の形式(`comfy_workflow` の列、`Bindings`、`ExposedParam`)と、Run の記録(`run.params`)は変えない。
+- In the registration and edit pages, show the workflow graph as a **read-only diagram**, and let the user choose bindings and exposed parameters on it.
+- **The boundary is whether an operation on the diagram changes the template.** Operations on the diagram save only the same bindings (`Bindings`) and exposed parameters (`ExposedParam`) as the existing form. Not one byte of the template JSON changes. The following are not included (they remain non-goals of ADR-0001).
+  - Saving added, deleted, or moved nodes, and changing the wiring
+  - Rewriting input values written in the template (to change a value, make it an exposed parameter and fill it in for each Run)
+  - Creating new workflows, and exporting to the UI format
+- The layout of the diagram is computed automatically each time and is not saved. It does not have to match the layout on ComfyUI's screen.
+- The stored form (columns of `comfy_workflow`, `Bindings`, `ExposedParam`) and the Run record (`run.params`) do not change.
 
-### 2. 読み取り(analyze)の規則
+### 2. Rules for reading (analyze)
 
-ADR-0013 3章・8章の推定を、次の規則に置き換える。名前の表(代表的なノード)は補助にとどめ、グラフの構造を主にする。
+Replace the inference of ADR-0013 sections 3 and 8 with the following rules. The table of names (typical nodes) is only a supplement; the structure of the graph comes first.
 
-- **生きている部分:** 保存ノード(出力)を錨にし、出力に届くノードだけを対象にする。`ComfySwitchNode` などの切り替えは、直値(Primitive から配線された直値を含む)で解いて、選ばれた側だけを辿る。別のノードの出力で切り替わるものは、両方の枝を生きているとみなす。
-- **ノードの状態:** 各ノードを「出力につながる」「表示だけ(出力には届かないが、表示のノードにつながる)」「使われない」の3つに分ける。図(4章)と保存時の検証(3章)は同じ判定を使う。
-- **プロンプト:** サンプラーの条件付け(`positive`)から、エンコーダー、文字列へと遡る。文字列の **根** を「文字列の入力がすべて直値のノードの直値」とし、根が1つなら自動で選ぶ。複数あるときは、タイトルの語、`PrimitiveString*` かどうか、書式の位置(`StringFormat` の先頭か)で順位を付け、差が小さければ利用者に問う。
-- **ネガティブ:** `negative` から同じように遡る。空文字の既定値も差し込み先として扱う。
-- **マスク:** 部分編集に使われる MASK だけを対応付ける。受け側のノードの出力が LATENT か CONDITIONING のとき(`SetLatentNoiseMask`、`InpaintModelConditioning` など)、または入力名が `mask` のときに限る。`JoinImageWithAlpha.alpha` のように、透過を保つためだけに使う MASK は対応付けない。
-- **幅・高さ・枚数:** 切り替えを解きながら latent を遡る。Primitive から配線されていれば、その Primitive の値を差し込み先にする。計算するノード(解像度の選択など)から配線されていれば差し込まず、そのノードの入力を公開パラメーターの推奨にする。
-- **seed:** 生きているサンプラーの seed を集め、同じ参照は1つにまとめる。
-- **画像の枠:** 出力に届く `LoadImage` だけを枠にする。順は、画像を素通しするノードを越えて、受け側の番号付きの入力(`images.image_N`、`imageN`)の番号で決める。番号が無ければノードの id の順にする。
-- **出力:** 生きている保存ノード。表示だけのノード(`PreviewImage`、比較のノード)は出力にしない。
-- **最終プロンプト:** エンコーダーに入る文字列を表示するノード。同じ配線を横から表示するノードも含める(ADR-0030)。
-- **四角(2026-10-21 追記。ADR-0053 6章):** 生きている `CreateBoundingBoxes` の `bboxes` 入力を、差し込み先 `bounding_boxes` にする。1つなら `unique`、複数なら `ask`。配線されていても差し込み先にできる(実行時に定数で上書きする)。アシスタントの提案(6章)の項目には足さない。
-- **タイトルの規約:** `gakei:prompt` などの規約(ADR-0013 3章)は最優先のヒントとして残す。
-- **`/object_info`:** 必須にしない。接続できれば、型、選択肢、範囲、出力ノードの判定を上書きする。
-- **確信度:** 項目ごとに、次の5つのどれかを返す。
-  - `marked`: タイトルの規約で指定
-  - `unique`: 構造で一意
-  - `ranked`: 順位の差がはっきりしている
-  - `ask`: 決めきれない(候補と問いの文を返す)
-  - `absent`: 該当なし(理由を返す)
-- **根拠:** 項目ごとに、理由の一文と、出力までの道筋(ノードと入力名の並び)を返す。
-- **公開パラメーターの推奨:** 候補を、推奨(名前付きの Primitive、真偽値の切り替え、steps・cfg・sampler、計算するノードの入力)、その他、公開しない(固定の長い文、ファイル名など)の3段に分けて返す。
+- **Live part:** anchor on the save nodes (outputs) and consider only nodes that reach an output. Resolve switches such as `ComfySwitchNode` by their literal value (including a literal wired from a Primitive) and follow only the selected side. If a switch depends on the output of another node, treat both branches as live.
+- **Node state:** divide the nodes into three: "reaches an output", "display only (does not reach an output, but reaches a display node)", and "unused". The diagram (section 4) and the validation on saving (section 3) use the same judgment.
+- **Prompt:** follow back from the sampler's conditioning (`positive`) to the encoder and then to the string. The **root** of a string is "a literal of a node whose string inputs are all literals". If there is one root, choose it automatically. If there are several, rank them by words in the title, whether they are `PrimitiveString*`, and their position in the format (whether first in `StringFormat`), and ask the user if the difference is small.
+- **Negative:** follow back from `negative` in the same way. An empty string default is also treated as a binding.
+- **Mask:** bind only a MASK that is used for partial editing. This is limited to when the receiving node outputs LATENT or CONDITIONING (such as `SetLatentNoiseMask` and `InpaintModelConditioning`), or when the input name is `mask`. A MASK used only to preserve transparency, as in `JoinImageWithAlpha.alpha`, is not bound.
+- **Width, height, and count:** follow the latent back while resolving switches. If wired from a Primitive, bind the value of that Primitive. If wired from a computing node (such as a resolution selector), do not bind it; recommend the inputs of that node as exposed parameters.
+- **seed:** collect the seeds of live samplers and merge identical references into one.
+- **Image slots:** only `LoadImage` nodes that reach an output become slots. Their order follows the number of the receiving numbered input (`images.image_N`, `imageN`), looking past nodes that pass the image through. Without a number, use the order of node ids.
+- **Outputs:** live save nodes. Display-only nodes (`PreviewImage`, comparison nodes) do not become outputs.
+- **Final prompt:** a node that displays the string going into the encoder. This includes a node that displays the same wire from the side (ADR-0030).
+- **Boxes (added 2026-10-21; ADR-0053 section 6):** bind the `bboxes` input of a live `CreateBoundingBoxes` as `bounding_boxes`. One is `unique`, several are `ask`. It can be bound even if it is wired (it is overwritten with a constant at execution). It is not added to the items of the assistant's suggestions (section 6).
+- **Title convention:** conventions such as `gakei:prompt` (ADR-0013 section 3) remain as the hint with the highest priority.
+- **`/object_info`:** not required. When it is reachable, it overrides types, choices, ranges, and the judgment of output nodes.
+- **Confidence:** return one of the following five for each item.
+  - `marked`: specified by the title convention
+  - `unique`: the only possibility in the structure
+  - `ranked`: clearly ahead in the ranking
+  - `ask`: undecided (returns candidates and the text of a question)
+  - `absent`: not applicable (returns the reason)
+- **Basis:** for each item, return one sentence of reasoning and the path to the output (a sequence of nodes and input names).
+- **Recommended exposed parameters:** return the candidates in three tiers: recommended (named Primitives, boolean switches, steps, cfg, and sampler, and inputs of computing nodes), other, and do not expose (long fixed text, file names, and so on).
 
-### 3. 保存時の検証
+### 3. Validation on saving
 
-作成・更新のときに、差し込み先と公開パラメーターの役割を検証する。推定、手の選択、アシスタントの提案(6章)のどれにも同じ検証を掛ける。
+On create and update, validate the roles of bindings and exposed parameters. The same validation applies to inference, manual choices, and the assistant's suggestions (section 6).
 
-- **エラー(422。保存しない):**
-  - 型が合わない(プロンプトに真偽値の入力、など)
-  - 配線された入力を差し込み先・公開パラメーターにした
-  - 差し込み先が重複している
-  - 出力に選んだノードに、生成した画像が届かない
-- **警告(保存できる。画面に残す):**
-  - 使われない枝の入力を選んだ
-  - `image_alpha` のマスクの MASK が部分編集に使われていない
-  - 出力に、保存ノードではなく表示だけのノード(`PreviewImage` など)を選んだ
-- 登録済みのワークフローを開いたとき、保存されている差し込み先が今の読み取りと違えば示す。古い推定で保存した誤りに気付く入口にする。自動で書き換えない。
-- 秘密に見える値の警告(ADR-0013 8章)は今のまま、登録を止めない。
+- **Errors (422; not saved):**
+  - The type does not match (such as a boolean input for the prompt)
+  - A wired input was made a binding or an exposed parameter
+  - Bindings are duplicated
+  - The generated image does not reach the node chosen as the output
+- **Warnings (can be saved; stay on the screen):**
+  - An input on an unused branch was chosen
+  - The MASK of an `image_alpha` mask is not used for partial editing
+  - A display-only node (such as `PreviewImage`), not a save node, was chosen as the output
+- When a registered workflow is opened, show where the saved bindings differ from the current reading. This is a way to notice mistakes saved by the old inference. They are not rewritten automatically.
+- The warning about values that look like secrets (ADR-0013 section 8) still does not block registration.
 
-### 4. 画面
+### 4. UI
 
-- **表示は「一覧」と「図」を切り替える(2026-10-17 改訂):** 2つを同時には出さない。ファイル、基本情報、読み取りの要約、検証の一覧、保存は両方に共通に出し、差し込み先・公開パラメーター・検証の状態も共有する。既定は一覧。
-- **一覧:** 項目ごとに1行で、値、理由の一文、確信度を示す。ノードはタイトル・クラス名・短い id(サブグラフの部分は名前に置き換える)で見せ、文字列の入力には既定値の冒頭を添える。`ask` の項目だけ、候補を比べる問いのカードを出す。今のドロップダウンは「詳細設定」に畳んで残す。
-- **図:** 左に読むだけの図、右にパネルを並べる。パネルは「差し込み先」(項目ごとの簡潔なカード)と「ノード」(選んだノードの入力の一覧)のタブを持つ。
-  - 既定は縮約した図(役割を持つノードと錨を残し、それ以外を束ねる)。すべてのノードの表示に切り替えられる。
-  - ノードの状態(2章)を線と色の濃さで描き分ける。パネルで項目を開くと、その項目の道筋を図で強調する。
-  - 図でできること: ノードを選ぶ、選んだノードの入力に役割(差し込み先、公開、固定)を割り当てる・外す、拡大縮小とパン。割り当ては図のポートではなく、パネルの入力の一覧で行う。
-  - 入力ごとに「差し込む(GAKEI が毎回埋める)」「公開(利用者がフォームで変えられる)」「固定(テンプレートの値のまま)」のどれかが分かるようにする。
-  - 図は既存の `@xyflow/react`(系列グラフ。ADR-0009)を使い、配置は層別で自前に計算する。向きは図の枠の形で選ぶ(横長なら左 → 右、縦長なら上 → 下)。
-- **スクロール:** ページのスクロールのほかに、縦にスクロールする入れ物を作らない。図は画面に留め(パンで動かす)、パネルはページのスクロールで流す。図の上のホイールはページのスクロールに渡す。
-- 768px 未満では一覧が主で、図は読むだけにする(図の下にパネルを置き、割り当ては「差し込み先」のカードで行う)。
-- 保存後は、普通の Run で試すよう生成画面へ誘導する。検証だけの実行は作らない(ComfyUI に検証だけの API が無いため)。
+- **Switch the view between "List" and "Diagram" (amended 2026-10-17):** the two are not shown at the same time. The file, the basic information, the summary of the reading, the list of validation results, and saving are common to both, and the state of the bindings, the exposed parameters, and the validation is shared. The default is the list.
+- **List:** one row per item, showing the value, one sentence of reasoning, and the confidence. Nodes are shown by title, class name, and short id (the subgraph part is replaced by its name), and string inputs come with the beginning of their default value. Only for `ask` items, show a question card that compares the candidates. The current dropdowns stay, collapsed under "Advanced".
+- **Diagram:** the read-only diagram on the left and a panel on the right. The panel has two tabs: "Bindings" (a compact card per item) and "Node" (a list of the inputs of the selected node).
+  - The default is a condensed diagram (it keeps the nodes with a role and the anchors, and bundles the rest). It can be switched to show all nodes.
+  - Node states (section 2) are distinguished by lines and color intensity. Opening an item in the panel highlights that item's path in the diagram.
+  - What can be done on the diagram: select a node, assign or remove a role (binding, exposed, fixed) for the inputs of the selected node, zoom, and pan. Roles are assigned in the panel's list of inputs, not on the ports of the diagram.
+  - For each input, make clear which it is: "filled in (GAKEI fills it in every time)", "exposed (users can change it in the form)", or "fixed (keeps the template value)".
+  - The diagram uses the existing `@xyflow/react` (the lineage graph; ADR-0009), with our own layered layout. The direction depends on the shape of the diagram's frame (left → right if wide, top → bottom if tall).
+- **Scrolling:** do not create containers that scroll vertically apart from the page itself. The diagram stays on the screen (moved by panning), and the panel flows with the page scroll. The wheel over the diagram is passed to the page scroll.
+- Below 768px, the list is the main view and the diagram is only for reading (the panel goes below the diagram, and assignment is done in the "Bindings" cards).
+- After saving, guide the user to the studio to try it with a normal Run. There is no validation-only execution (ComfyUI has no validation-only API).
 
-### 5. 導入の順序
+### 5. Order of introduction
 
-1. バックエンド: 2章の読み取りと3章の検証、ADR-0013 8章の外れ(seed の重複、`imageN` の枠の順、配線された入力)の修正。解析の応答に、確信度・理由・道筋・問い・ノードの状態・パラメーターの段を足す。保存形式は変えず、マイグレーションは無い。
-2. フロント: 一覧(カードと問い)、検証の表示、公開パラメーターの3段(4章の図を除く部分)。
-3. フロント: 図の表示(読むだけの図とパネル)と、図からの割り当て。
-4. 任意: アシスタントでの推定(6章)。
+1. Backend: the reading of section 2, the validation of section 3, and fixes for the failures of ADR-0013 section 8 (duplicate seeds, the slot order for `imageN`, wired inputs). Add confidence, reason, path, question, node state, and parameter tier to the analysis response. The stored form does not change and there is no migration.
+2. Frontend: the list (cards and questions), the display of validation, and the three tiers of exposed parameters (section 4 except the diagram).
+3. Frontend: the display of the diagram (the read-only diagram and the panel) and assignment from the diagram.
+4. Optional: inference with the assistant (section 6).
 
-各段は単独で出せるようにする。1 だけで、誤った提案をそのまま保存できる失敗は無くなる。
+Each stage can be shipped on its own. Stage 1 alone removes the failures where a wrong suggestion can be saved as is.
 
-### 6. アシスタントでの推定(第4段)
+### 6. Inference with the assistant (stage 4)
 
-- 管理者設定の「アシスタント」(ADR-0048)が有効なときだけ、登録・編集画面に「アシスタントで推定」のボタンを出す。押したときだけ呼び、自動では呼ばない。1時間あたりの上限に数える。
-- 送るのは、サーバーで作ったノードの要約(id、種類、タイトル、配線、直値。文字列は先頭だけにする)で、テンプレートの JSON そのものは送らない。
-- 応答は Structured Outputs で受ける。提案には必ず3章の検証を掛け、通らない項目は捨てて警告にする。画面では、読み取りと違う項目だけを理由の文と並べ、採るかは人が決める。LLM が申告する確信度は出さない。
-- 外部の AI を呼ぶので、`ai.before_send`(ADR-0051)を通す。ワークフローの構造を送ることを Mod の側で区別できるよう、`purpose` に `workflow_analysis` を足す(ADR-0051 2章の表を、この段の実装と同時に改める)。拒否されたら理由を出し、規則の読み取りのままにする。
-- Structured Outputs に対応しない接続先では、ボタンを出さない。
-- **実装の細部(2026-10-17):**
-  - API は `POST /api/comfyui/workflows/suggest-bindings`(管理者だけ。保存しない)。入力は `template` か `workflow_id` のどちらか(analyze と同じ)と、今の操作(`operation`)とワークフローの名前。
-  - **Structured Outputs に対応する接続先:** GAKEI は接続先に対応を問い合わせない。アシスタントの接続先の Base URL のホストが OpenAI の公式(`api.openai.com`。組み込みの接続先で Base URL を変えていないときを含む)のときだけ対応とみなす。それ以外の接続先では、ボタンを出さず、API は 409 で断る。接続先ごとに対応を選べる設定は作らない(要るなら ADR-0032 を改めてから)。
-    - **2026-10-21 追記:** ADR-0032 を改め、接続先ごとに構造化出力への対応を指定できるようにした(自動 / 対応する / 対応しない)。OpenAI 互換のプロキシ経由で OpenAI のモデルにつなぐ構成のため。上の判定は「自動」(既定)のときの判定として残る。「対応する」ならホストによらず対応とみなし、「対応しない」なら公式でも対応とみなさない。判定は領域の検出(ADR-0053 7章)と共通。接続先が対応しないためにボタンが出ないときは、アシスタントの管理者設定にその旨と「LLM の接続先」へのリンクを出す。
-  - モデルはアシスタントの設定のまま。reasoning effort は low。Responses API なら `text.format`、Chat Completions なら `response_format` の `json_schema`(strict)で受ける。1時間の上限は、アシスタントの会話と同じ記録で、押した人ごとに数える。
-  - **送る要約:** 1行が1ノードの JSON(id、`class_type`、独自のタイトル、入力、出力の行き先)。配線は `@ノード[出力]`、文字列の直値は先頭 60 文字と全体の文字数だけ、秘密に見える値(ADR-0013 8章の判定)は `***` にする。入れ子の入力は `a.b` の名前で平らにする。
-  - **提案させる項目:** 差し込み先の 10 項目と操作(`generate` / `edit`)。項目ごとに理由の文を書かせる。公開パラメーターは提案させない(規則の3段で足り、検証では繰り返すたびに候補が揺れたため)。確信度も求めない。
-  - **検証:** 提案を3章の検証(`check_workflow`)に掛け、エラーになった項目を捨てる(seed と出力は1つずつ、画像の枠は順が変わらないよう丸ごと)。`image_alpha` のマスクは、2章の規則で部分編集に使われていなければ捨てる。ほかの警告は項目に添えて返す。
-  - **応答:** 提案の差し込み先、項目ごとの理由と規則の読み取りと同じかどうか、捨てた項目と理由、使ったモデル、usage(トークン数)。画面では「今 / 提案 / 理由 / 提案を使う」で、今の値と違う項目だけを並べ、同じ項目は数で示す。採った項目は「手で選択」として扱い、同じ検証に掛かる。
-  - `FAKE_PROVIDER=1` では LLM を呼ばず、規則の読み取りを基にした決まった提案を返す(`ask` の項目は第1候補を選ぶ)。
+- Only when "Assistant" in the admin settings (ADR-0048) is enabled, show a "Suggest with assistant" button in the registration and edit pages. It is called only when pressed, never automatically. It counts toward the hourly limit.
+- What is sent is a summary of the nodes made on the server (id, type, title, wiring, literals; only the beginning of strings), not the template JSON itself.
+- The response is received with Structured Outputs. Suggestions always go through the validation of section 3, and items that do not pass are dropped and turned into warnings. The UI lists only the items that differ from the reading, with the reasons, and a person decides whether to adopt them. The confidence the LLM reports is not shown.
+- Because this calls an external AI, it goes through `ai.before_send` (ADR-0051). Add `workflow_analysis` to `purpose`, so that Mods can tell that the structure of a workflow is being sent (the table in ADR-0051 section 2 is changed together with the implementation of this stage). If it is denied, show the reason and keep the rule-based reading.
+- For connections that do not support Structured Outputs, the button is not shown.
+- **Implementation details (2026-10-17):**
+  - The API is `POST /api/comfyui/workflows/suggest-bindings` (admins only; it saves nothing). The input is either `template` or `workflow_id` (as with analyze), plus the current operation (`operation`) and the name of the workflow.
+  - **Connections that support Structured Outputs:** GAKEI does not ask the connection whether it supports them. It treats them as supported only when the host of the Base URL of the assistant's connection is the official OpenAI one (`api.openai.com`, including the built-in connection with an unchanged Base URL). For other connections, the button is not shown and the API refuses with 409. There is no setting to choose support per connection (if one is needed, amend ADR-0032 first).
+    - **Added 2026-10-21:** ADR-0032 was amended so that support for structured outputs can be set per connection (Auto / Supported / Not supported). This is for setups that reach OpenAI models through an OpenAI-compatible proxy. The judgment above remains as the one for "Auto" (the default). "Supported" treats them as supported whatever the host, and "Not supported" treats them as unsupported even for the official endpoint. The judgment is shared with region detection (ADR-0053 section 7). When the button is hidden because the connection does not support them, the assistant page of the admin settings says so and links to "LLM connections".
+  - The model is the one in the assistant settings. The reasoning effort is low. The response is received with `text.format` for the Responses API, or `json_schema` (strict) of `response_format` for Chat Completions. The hourly limit uses the same record as assistant conversations and counts per person who pressed the button.
+  - **The summary that is sent:** JSON with one node per line (id, `class_type`, custom title, inputs, destinations of outputs). Wires are written as `@node[output]`, string literals as only the first 60 characters and the total length, and values that look like secrets (the judgment of ADR-0013 section 8) as `***`. Nested inputs are flattened to names like `a.b`.
+  - **Items it suggests:** the 10 binding items and the operation (`generate` / `edit`). It has to write a reason for each item. It does not suggest exposed parameters (the three tiers of the rules are enough, and in the validation the candidates varied from one call to the next). It is not asked for confidence either.
+  - **Validation:** put the suggestions through the validation of section 3 (`check_workflow`) and drop the items with errors (seeds and outputs one by one; image slots all together, so that their order does not change). Drop an `image_alpha` mask if the rules of section 2 say it is not used for partial editing. Other warnings are returned with the items.
+  - **Response:** the suggested bindings, for each item the reason and whether it matches the rule-based reading, the dropped items and why, the model used, and usage (token counts). The UI lists only the items that differ from the current values, as "Current / Suggested / Reason / Use suggestion", and shows how many are the same. Adopted items are treated as "Chosen by hand" and go through the same validation.
+  - With `FAKE_PROVIDER=1`, no LLM is called, and fixed suggestions based on the rule-based reading are returned (for `ask` items, the first candidate is chosen).
 
-### 7. 生成画面からの閲覧(2026-10-17 追記)
+### 7. Viewing from the studio (added 2026-10-17)
 
-2026-10-17、ユーザーが次のように指示した: 生成画面で ComfyUI のワークフローを選んだとき、ワークフローを表示して確認できるリンクを出す。メインエリアにワークフローを表示して、パラメーターなどを確認できるようにする。
+On 2026-10-17, the user gave the following instruction: when a ComfyUI workflow is selected in the studio, show a link for displaying and checking the workflow. Display the workflow in the main area, so that its parameters and so on can be checked.
 
-- 生成画面で ComfyUI のワークフローを選んだとき、モデルの欄の下に「ワークフローを見る」を出す。押すと、メインエリアのタブ(プレビュー・詳細・系列)に「ワークフロー」を足して開く。
-- 中身は4章の図の表示と同じ読むだけの図(縮約・すべてのノード、ノードの状態の描き分け)と、選んだノードの入力ごとの扱い(差し込む / 公開 / 固定)と値。差し込む入力と公開パラメーターには、今のフォームの値を添える(未入力ならテンプレートの値)。
-- 閲覧だけにする。割り当ての変更や保存はできない。管理者には登録画面(編集)へのリンクを出す。
-- 管理者以外にも見せる。そのために、図に要る構造と値だけを返す閲覧用の API を、`require_user` で設ける(登録・編集の API は今までどおり管理者だけ)。テンプレートの値のうち秘密に見えるもの(ADR-0013 8章の判定)は伏せて返す。
-- 無効にしたワークフロー・接続は、今までどおり生成画面に出ないので、閲覧もできない。
+- When a ComfyUI workflow is selected in the studio, show "View workflow" below the model field. Pressing it adds and opens a "Workflow" tab next to the tabs of the main area (Preview, Details, Lineage).
+- The content is the same read-only diagram as in the diagram view of section 4 (condensed or all nodes, with node states distinguished), plus how each input of the selected node is used (filled in / exposed / fixed) and its value. Inputs that are filled in and exposed parameters come with the current values of the form (the template values if nothing is entered).
+- It is only for viewing. Assignments cannot be changed or saved. Admins see a link to the registration page (edit).
+- It is also available to non-admins. For this, provide a viewing API with `require_user` that returns only the structure and values the diagram needs (the registration and edit APIs remain admin only). Template values that look like secrets (the judgment of ADR-0013 section 8) are masked in the response.
+- Disabled workflows and connections still do not appear in the studio, so they cannot be viewed either.
 
-### 作らないもの
+### Not included
 
-- グラフの構造の編集、テンプレートの値の書き換え、ワークフローの作成支援、配置の保存(1章)
-- UI 形式の JSON の取り込み(ADR-0013 のまま。断るときの案内を具体的にする)
-- 差し込み先の確認のためだけの実行
-- ワークフローのプリセットの同梱・共有
+- Editing the graph structure, rewriting template values, helping to build workflows, and saving the layout (section 1)
+- Importing JSON in the UI format (as in ADR-0013; the guidance when refusing it is made more specific)
+- Executions only for checking bindings
+- Bundling or sharing workflow presets
 
 ## Options Considered
 
-### 推定の方法
+### How to infer
 
-| 案 | 長所 | 短所 |
+| Option | Pros | Cons |
 |---|---|---|
-| 今の名前の表に規則を足し続ける | 小さい | 独自の構成のたびに外れる。外れても気付けない |
-| **出力から遡る構造の推定 + 確信度(採用)** | 決めきれないものを埋めずに問える。図と検証が同じ判定を使える | 規則の実装が中くらい |
-| LLM だけで推定する | 規則の手入れが要らない | LLM が無い環境で使えない。確信度が当てにならない。送る内容の管理が要る |
-| `/object_info` を必須にする | 型が確実 | 接続していないと登録できない。プロンプトの根の判定には効かない |
+| Keep adding rules to the current table of names | Small | Fails with every custom setup. The failure goes unnoticed |
+| **Structural inference that follows back from the outputs + confidence (chosen)** | Can ask about undecided items instead of filling them in. The diagram and the validation can use the same judgment | The rules take a moderate amount of work to implement |
+| Infer only with an LLM | No rules to maintain | Cannot be used without an LLM. Its confidence is unreliable. What is sent has to be managed |
+| Require `/object_info` | Types are certain | Cannot register without a connection. Does not help determine the root of the prompt |
 
-### 画面
+### UI
 
-| 案 | 長所 | 短所 |
+| Option | Pros | Cons |
 |---|---|---|
-| 今のドロップダウン | 実装済み | 初見で何を選べばよいか分からない |
-| カードと問いだけ | 狭い幅でも使える。ADR の変更が要らない | 固定・公開・差し込みの全体を一目で見られない |
-| 全ノードの図で直接割り当てる | ComfyUI と同じ見え方 | 30 ノードで横 2000px ほどになる。ノードエディタに近い |
-| **一覧 + 縮約した読むだけの図とパネル(切り替え。採用)** | 全体の答え合わせと、狭い幅の操作の両方ができる | 束ね方の規則が要る |
+| The current dropdowns | Already implemented | A first-time user does not know what to choose |
+| Cards and questions only | Works on narrow screens. Needs no change to an ADR | Fixed, exposed, and filled-in inputs cannot be seen at a glance as a whole |
+| Assign directly on a diagram of all nodes | Looks the same as ComfyUI | About 2000px wide with 30 nodes. Close to a node editor |
+| **List + condensed read-only diagram with a panel (switchable; chosen)** | Allows both checking the whole and working on narrow screens | Needs rules for bundling |
 
 ## Trade-off Analysis
 
-図を足すと、ADR-0001 の非ゴール「ノードエディタ」に近づく。境界を「テンプレートを変えるか」で引けば、図の操作の結果はこれまでのフォームと同じ差し込み先だけになり、ComfyUI の領域(グラフを組む・直す)には入らない。値を変えたい利用者には、テンプレートを書き換えるのではなく、公開パラメーターとして Run ごとに差し込む道を示す。こうすれば、送った値は `run.params` に残り、証跡の原則(ADR-0003)にも合う。
+Adding a diagram moves closer to "node editor", a non-goal of ADR-0001. If the boundary is "does it change the template", the result of working on the diagram is only the same bindings as in the existing form, and it does not enter ComfyUI's territory (building and fixing graphs). Users who want to change a value are shown the way of filling it in per Run as an exposed parameter, instead of rewriting the template. That way, the sent value stays in `run.params`, in line with the principle of provenance (ADR-0003).
 
-規則による推定は、検証に使った5本を見ながら作ったので、ほかの構成での精度はまだ分からない。そのため、決めきれないものは推測で埋めずに問い、保存時の検証で誤りを止める。どちらも推定の精度に頼らずに効く。束ね方の規則も同じく、公式のテンプレートと大きなワークフローで確かめてから決める。
+The rule-based inference was built while looking at the five workflows used for validation, so its accuracy with other setups is not yet known. For this reason, undecided items are asked about instead of being filled in by guessing, and the validation on saving stops mistakes. Both work without relying on the accuracy of the inference. The rules for bundling will likewise be decided after checking them with official templates and large workflows.
 
-LLM による推定は精度が高かったが、規則の推定と検証が先にあれば、LLM は決めきれない項目の手助けにとどまる。そこで任意の最後の段にした。
+Inference with an LLM was highly accurate, but once the rule-based inference and the validation are in place, the LLM only helps with undecided items. So it was made the last, optional stage.
 
 ## Consequences
 
-- 初見の利用者は、読み取り結果を確認し、問われた項目だけに答えれば登録できる。
-- 誤った差し込み先は、保存時の検証で止まるか、警告として残る。
-- 登録済みのワークフローの保存形式は変わらず、移行も要らない。過去の Run の記録にも影響しない。
-- 解析の応答の形が変わる。フロントの型は OpenAPI から作り直す。
-- ADR-0001 の非ゴール「ノードエディタ、ワークフロー構築」に、読むだけの図はこれに当たらないことを追記する。
-- ADR-0013 の 3章・8章の推定と「作らないもの」を、この ADR で置き換える。
+- A first-time user can register a workflow by checking the reading and answering only the items that are asked about.
+- Wrong bindings are stopped by the validation on saving or remain as warnings.
+- The stored form of registered workflows does not change, and no migration is needed. The records of past Runs are not affected either.
+- The shape of the analysis response changes. The frontend types are regenerated from OpenAPI.
+- Add a note to the non-goal "node editor, workflow building" of ADR-0001 that a read-only diagram does not fall under it.
+- This ADR replaces the inference in sections 3 and 8 of ADR-0013 and its "Not included".
 
 ## Action Items
 
-1. [x] ADR-0001 の非ゴールに追記する
-2. [x] ADR-0013 の 3章・8章と「作らないもの」に、この ADR で置き換えたことを追記する
-3. [x] 第1段: 読み取りの規則、確信度と根拠、保存時の検証、seed・枠の順・配線された入力の修正(バックエンド)
-4. [x] 第2段: カードと問いの画面、検証の表示、公開パラメーターの3段
-5. [x] 第3段: 読むだけの図と、図からの割り当て。束ね方の規則を、公式のテンプレートと大きなワークフローで確かめる
-6. [x] 生成画面からの閲覧(7章)
-7. [x] 第4段(任意): アシスタントでの推定。ADR-0051 の `purpose` に `workflow_analysis` を足す
+1. [x] Add a note to the non-goals of ADR-0001
+2. [x] Add notes to sections 3 and 8 and "Not included" of ADR-0013 that this ADR replaces them
+3. [x] Stage 1: rules for reading, confidence and basis, validation on saving, and fixes for seeds, slot order, and wired inputs (backend)
+4. [x] Stage 2: the page with cards and questions, the display of validation, and the three tiers of exposed parameters
+5. [x] Stage 3: the read-only diagram and assignment from the diagram. Check the rules for bundling with official templates and large workflows
+6. [x] Viewing from the studio (section 7)
+7. [x] Stage 4 (optional): inference with the assistant. Add `workflow_analysis` to `purpose` in ADR-0051

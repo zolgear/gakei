@@ -1,245 +1,245 @@
-# ADR-0059: IP 素材(預かった版権の素材の管理・利用の申告・記録・レポート)
+# ADR-0059: IP materials (managing entrusted copyrighted materials, declaring their use, records, and reports)
 
 **Status:** Proposed
 **Date:** 2026-11-01
 
-2026-11-01 にユーザーが次のように決めた。
+On 2026-11-01 the user decided the following.
 
-- 管理者とチーム(ADR-0058)の代表者が、自社や他社の IP(版権のある作品)を、画像の編集の素材として提供できるようにする。手軽なストックのアップロードとは分け、厳密なアクセス管理、記録、状況のレポートを備える。
-- 利用者の単位はフラットなチームにする(ADR-0058)。
-- 素材から作った画像(派生物)は、同じ許可を持つチームの中で共有する。
-- 他社の権利者には、レポートを書き出して渡す。権利者に GAKEI を公開することは通常しない。
-- 案件や作業の単位は、利用者の組織に合わせて自由に書けるようにする。一覧や形式で縛らない。
-- 「納品済み」の状態は持たない。代わりに、納品・共有・提出したものに付けて削除を防ぐロックを足す(ADR-0060)。
-- 複数の IP を混ぜた派生物は、混ぜたどの IP の担当者も見られる。意図しない IP の混入や掛け合わせを見つけられるようにするため。
-- 原本の持ち出し(ダウンロード、系列の書き出し)は制限しない。手元に表示できるものの持ち出しを厳密に止めることはできないため。持ち出したことは記録する。
+- Let administrators and team leads (ADR-0058) provide IP (copyrighted works) of their own company or of others as materials for editing images. Keep this separate from the casual uploads to the stock, with strict access control, records, and status reports.
+- The unit of users is a flat team (ADR-0058).
+- Images made from materials (derivatives) are shared within the teams that have the same permission.
+- Rights holders at other companies are given an exported report. GAKEI is not normally opened to rights holders.
+- Projects and units of work can be written freely, to suit the user's organization. They are not constrained by a list or a format.
+- There is no "delivered" state. Instead, a lock is added that can be placed on things that were delivered, shared, or submitted, to prevent deletion (ADR-0060).
+- A derivative that mixes several IPs can be seen by the managers of any of the IPs mixed into it. This is so that unintended mixing or combining of IPs can be found.
+- Taking originals out (downloads, lineage export) is not restricted, because it is not possible to strictly stop people from taking out what they can display on their own screen. The fact that something was taken out is recorded.
 
 ## Context
 
-GAKEI は、預かった素材を正当に使ったことを記録できるように作ってきた。来歴の記録は追記のみで(ADR-0003)、Run には入力、出力、実行者、時刻が残る(ADR-0006、ADR-0019)。系列を「この画像と子孫」の範囲で書き出せば、素材を何に使ったかを示せる(ADR-0037)。
+GAKEI has been built so that it can record that entrusted materials were used properly. Provenance records are append-only (ADR-0003), and a Run keeps its inputs, outputs, the person who ran it, and the time (ADR-0006, ADR-0019). Exporting the lineage with the scope "this image and descendants" shows what a material was used for (ADR-0037).
 
-他社の版権の素材を預かる業務では、さらに次が求められる。
+Work that involves copyrighted materials entrusted by other companies has further requirements.
 
-- 預かった素材を、許可された人だけが、許可された用途にだけ使うこと。用途の外で使っていないことを、権利者に示せること。
-- どの素材を、何の用途に、どれだけ使い、何を作ったかを、期間を区切って報告できること。
-- 契約の条件(誰が使えるか、何の用途か、外部の AI に送ってよいか)を、利用者の注意に頼らず、システムが守らせること。
-- 契約が終わったら使えなくし、必要なら素材を破棄し、破棄したことを示せること。
+- Entrusted materials are used only by permitted people and only for permitted purposes, and the rights holder can be shown that they were not used outside those purposes.
+- It is possible to report, for a given period, which materials were used, for what purposes, how much, and what was made.
+- The contract terms (who may use them, for what purposes, whether they may be sent to an external AI) are enforced by the system, without relying on users being careful.
+- When the contract ends, the materials can no longer be used, can be destroyed if necessary, and it can be shown that they were destroyed.
 
-今のストックは、利用者が自分の画像を気軽に入れる場所で、本人にだけ見える(ADR-0025)。誰でも入れられ、消せ、外部の AI(自動タイトル・タグ、埋め込み)にも送られる。預かった素材をここに混ぜると、上の要件を満たせない。
+Today's stock is a place where users casually put their own images, visible only to the owner (ADR-0025). Anyone can add images, delete them, and have them sent to external AIs (automatic titles and tags, embeddings). Mixing entrusted materials into it cannot meet the requirements above.
 
 ## Decision
 
-### 1. 範囲と有効化
+### 1. Scope and enabling
 
-- **IP 素材は、普段のストックとは別の棚に置く。** 取り込み、見える範囲、使い方の検査、記録の規則を、普段の画像とは分ける。
-- **認証モード(`AUTH_MODE=oidc`)のときだけ使える。** 個人モードでは、誰が使ったかを示せないため。
-- **管理者設定で有効にする(既定は無効)。** 無効のときは、IP の画面と API を出さない(ADR-0009「無効な機能は利用者の画面から隠す」)。一度でも IP 素材を取り込んだ後に無効にしても、記録と制限(6章)は効き続ける。
+- **IP materials are kept on a separate shelf from the normal stock.** The rules for importing, visibility, checks on use, and records are separate from those for normal images.
+- **They can be used only in authentication mode (`AUTH_MODE=oidc`),** because personal mode cannot show who used them.
+- **They are enabled in the admin settings (disabled by default).** While disabled, the IP screens and API are not available (ADR-0009, "hide disabled features from the user's screens"). If the feature is disabled after IP materials have been imported even once, the records and restrictions (section 6) stay in effect.
 
-### 2. IP と契約の条件
+### 2. IPs and contract terms
 
-- **IP** は、作品や版権の単位。名前、区分(自社 / 他社)、権利者の名前、説明、担当者、状態(有効 / 停止 / 終了)を持つ。
-  - 担当者は、その IP の素材を取り込み、許可を出し、記録とレポートを見る人。管理者が決める。ふつうはチームの代表者。
-- **契約の条件** は、IP ごとに版を重ねる。条件を変えるときは新しい版を作り、古い版は書き換えない。Run の申告(5章)は、そのとき有効だった版を指す。条件の項目:
+- An **IP** is a unit of a work or a copyright. It has a name, a category (own / third party), the name of the rights holder, a description, managers, and a state (active / suspended / terminated).
+  - A manager is a person who imports the materials of that IP, grants permission, and views the records and reports. An administrator decides who this is. Usually it is a team lead.
+- **Contract terms** are kept in versions, per IP. Changing the terms creates a new version, and old versions are not rewritten. The declaration of a Run (section 5) points to the version that was in effect at the time. The items of the terms:
 
-| 項目 | 内容 |
+| Item | Content |
 |---|---|
-| 契約番号、有効期間 | 期間の外では使えない(状態が「有効」でも) |
-| 許諾された用途 | 用途の名前の一覧。担当者が自由に決める(例: 製品のデザインモック、発注用のコンテ、発注指示書、最終成果物) |
-| 外部の AI への送信 | `allow`(許可)/ `local_only`(手元の接続先だけ)/ `deny`(どの AI にも送らない)。接続先の区分は ADR-0051 の `locality` |
-| 注記 | クレジットの表記、禁止事項など、システムが守らせられない取り決め(文章)。使う画面に出す |
+| Contract number, period of validity | Cannot be used outside the period (even if the state is "active") |
+| Permitted purposes | A list of purpose names. The manager decides them freely (for example: product design mockups, storyboards for ordering, order instructions, final deliverables) |
+| Sending to external AI | `allow` (allowed) / `local_only` (local connections only) / `deny` (not sent to any AI). The type of a connection is `locality` from ADR-0051 |
+| Notes | Agreements the system cannot enforce, such as credit lines and prohibited uses (free text). Shown on the screens where the material is used |
 
-- **停止** は一時的に止める(許可も効かない)。**終了** は契約が終わったことを表し、戻せない(9章)。
+- **Suspended** stops use temporarily (grants stop working too). **Terminated** means the contract has ended, and it cannot be undone (section 9).
 
-### 3. 素材の取り込み
+### 3. Importing materials
 
-- **取り込めるのは、その IP の担当者と管理者だけ。** 普段のアップロード(`POST /api/assets`)とは別の入口(`POST /api/ip/{ip_id}/materials`)にする。
-- 取り込んだ画像は、普段と同じく原本を sha256 で保存する(ADR-0004)。同じ内容の画像が誰かのストックにあっても、IP 素材は別の Asset として作る(重複判定で既存の Asset を返さない)。
-- IP 素材は `ip_material`(asset_id、ip_id、取り込んだ人、時刻、取り下げた時刻)で表す。所有者は人ではなく IP で、見える範囲は4章と6章で決まる。
-- **素材は普段の削除では消せない。** 担当者が取り下げる(`withdrawn_at`)と、新しく使えなくなる。記録とこれまでの派生物は残る。原本の破棄は9章。
-- **取り込みの後の自動処理は、契約の条件に従う。** 外部の AI への送信が `allow` でなければ、外部の接続先の自動タイトル・タグ(ADR-0024)、埋め込み(ADR-0033)は動かさない(`local_only` なら手元の接続先だけ)。Mod の `asset.ingested`(ADR-0051)は送るが、外部の接続先の Mod には画像を付けない。
+- **Only the managers of that IP and administrators can import.** The entry point (`POST /api/ip/{ip_id}/materials`) is separate from normal uploads (`POST /api/assets`).
+- As usual, the original of an imported image is stored by sha256 (ADR-0004). Even if someone's stock has an image with the same content, the IP material is created as a separate Asset (duplicate detection does not return the existing Asset).
+- An IP material is represented by `ip_material` (asset_id, ip_id, who imported it, when, when it was withdrawn). Its owner is not a person but the IP, and its visibility is decided by sections 4 and 6.
+- **Materials cannot be deleted with the normal delete.** When a manager withdraws one (`withdrawn_at`), it can no longer be newly used. The records and the derivatives made so far remain. Destroying originals is covered in section 9.
+- **Automatic processing after import follows the contract terms.** Unless sending to external AI is `allow`, automatic titles and tags (ADR-0024) and embeddings (ADR-0033) do not run on external connections (with `local_only`, only local connections are used). The `asset.ingested` event for Mods (ADR-0051) is sent, but no image is attached for Mods with an external connection.
 
-### 4. 利用の許可
+### 4. Permission to use (grants)
 
-- **許可は、IP をチーム(ADR-0058)か個人に出す。** 出せるのは担当者と管理者。
-- 許可の項目: 期間(開始・終了)、許す用途(契約の用途の一部)、権限。権限は次の2つ。
+- **A grant gives an IP to a team (ADR-0058) or a person.** Managers and administrators can grant.
+- Items of a grant: the period (start and end), the permitted purposes (a subset of the purposes in the contract), and the permission level. There are two levels.
 
-| 権限 | できること |
+| Level | What it allows |
 |---|---|
-| 見る | 素材と派生物を一覧と詳細で見る。原本のダウンロードと系列の書き出しもできる(証跡に残す) |
-| 入力に使う | 素材と派生物を Run の入力にする(5章の申告が要る)。「見る」を含む |
+| View | See materials and derivatives in lists and details. Downloading originals and exporting lineage are also possible (kept in the audit log) |
+| Use as input | Use materials and derivatives as input to a Run (the declaration in section 5 is required). Includes "View" |
 
-- **原本の持ち出しは制限しない。** 見えるものは画面の写しなどで持ち出せるので、ダウンロードだけを止めても守れない。止める代わりに、原本のダウンロードと系列の書き出しを証跡(7章)に残し、レポート(8章)に載せる。
+- **Taking originals out is not restricted.** Anything visible can be taken out with a screenshot or similar, so stopping only downloads would not protect it. Instead of stopping them, downloads of originals and lineage exports are kept in the audit log (section 7) and included in the report (section 8).
 
-- 許可を変えるときは、古い許可を取り消して新しい許可を作る(いつ誰がどの範囲で使えたかを残すため)。取り消しと期限切れは、次の操作から効く。
-- 利用の申請と承認(人が待つワークフロー)は作らない(ADR-0001 の非ゴール)。許可は前もって出しておく。
+- To change a grant, revoke the old one and create a new one (to keep a record of who could use what, and when). Revocation and expiry take effect from the next operation.
+- Requesting and approving use (a workflow in which people wait) is not built (a non-goal in ADR-0001). Grants are given in advance.
 
-### 5. 使うときの申告と検査
+### 5. Declaration and checks at the time of use
 
-- **IP 素材か、その派生物(6章)を入力にした Run は、送るときに申告が要る。**
-  - **用途:** 許可の用途から選ぶ(必須)。
-  - **作業のメモ:** 案件、発注、作業の単位などを自由に書く(任意)。形式も一覧も決めない。前に書いたものを候補に出す(本人の分だけ)。
-- 申告は `run_ip_use`(run_id、ip_id、条件の版、許可、用途、作業のメモ)に残し、追記のみにする(ADR-0003)。入力が複数の IP にまたがるときは、IP ごとに1行。
-- **サーバーが検査する。** Run を作るときと、worker が実行する直前(ADR-0051 の `ai.before_send` と同じ時点)の2回。間に許可が切れることがあるため。次のどれかに当たれば拒否する。
-  - IP の状態が「有効」でない、契約の期間の外、素材が取り下げ済み
-  - 実行者に、その IP の「入力に使う」の有効な許可が無い
-  - 選んだ用途が、許可の用途に無い
-  - プロバイダーの接続先が、外部の AI への送信の条件に合わない(`deny` ならどこにも送らない)
-- 拒否は、Run を作る前なら 422、実行の直前なら Run を failed(`error.code = ip_denied`)にする。どちらも証跡(7章)に残す。
-- **Run 以外で画像を AI に送る経路も、同じ条件で止める。** アシスタントへの添付、領域の検出の VLM、似た画像の検索のリモートの埋め込みなど。外部の AI を呼ぶ処理は `ai.before_send` の入口を通るので(ADR-0051)、そこで IP の条件を見る。
-- MCP(ADR-0023)から作る Run も同じ。申告はツールの引数で渡し、無ければ拒否する。
+- **A Run that uses an IP material, or a derivative of one (section 6), as input requires a declaration when it is submitted.**
+  - **Purpose:** chosen from the purposes in the grant (required).
+  - **Work note:** free text such as the project, the order, or the unit of work (optional). Neither a format nor a list is set. Notes written before are offered as candidates (only the user's own).
+- The declaration is kept in `run_ip_use` (run_id, ip_id, version of the terms, grant, purpose, work note) and is append-only (ADR-0003). If the inputs span several IPs, there is one row per IP.
+- **The server checks it** twice: when the Run is created, and just before the worker executes it (the same point as `ai.before_send` in ADR-0051), because a grant can expire in between. It is refused if any of the following applies.
+  - The state of the IP is not "active", it is outside the contract period, or the material has been withdrawn
+  - The person running it has no valid "Use as input" grant for that IP
+  - The chosen purpose is not among the purposes in the grant
+  - The provider's connection does not meet the terms for sending to external AI (with `deny`, nothing is sent anywhere)
+- A refusal is a 422 before the Run is created, and sets the Run to failed (`error.code = ip_denied`) just before execution. Both are kept in the audit log (section 7).
+- **Other paths that send images to an AI are stopped under the same terms.** Examples are attachments to the assistant, the VLM for region detection, and remote embeddings for searching similar images. Processing that calls an external AI goes through the entry points of `ai.before_send` (ADR-0051), so the IP terms are checked there.
+- The same applies to Runs created through MCP (ADR-0023). The declaration is passed as tool arguments, and the Run is refused without it.
 
-### 6. 派生物への引き継ぎ
+### 6. Inheritance by derivatives
 
-- **IP 素材から作った画像は、その IP の派生物になる。** 孫の世代にも系列をたどって引き継ぐ。Run の出力のほか、IP の画像を下地にしたスケッチ、マスク、配置、領域の画像(ADR-0010、0050、0053)も派生物にする。
-- どの IP の派生物かは、Asset を作るときに `asset_ip_lineage`(asset_id、ip_id)に書き、後から変えない。読み出しのたびに系列をたどらない。
-- **見える範囲:** 派生物は次の人に見える。ADR-0025 の「本人だけ」の例外はここだけにする。
-  - 作った本人。
-  - その Asset が引き継ぐ **すべての IP** について「見る」の有効な許可を持つ人(チームのメンバーを含む)。1つでも許可の無い IP が混ざっていれば見えない。
-  - その Asset が引き継ぐ **いずれかの IP** の担当者。許可の有無や、ほかの IP が混ざっているかに関わらず見える。意図しない IP の混入や、IP どうしの掛け合わせを見つけられるようにするため。IP のページで、その IP の派生物を一覧でき、ほかの IP が混ざったものに印を付ける。
-- **使える範囲:** 派生物を入力にするのは、素材と同じく申告と検査(5章)が要る。作った本人でも、許可が切れていれば入力に使えない。
-- **持ち出し:** 派生物の原本のダウンロードと系列の書き出し(ADR-0037)は、見える人ならできる(証跡に残す)。共有リンク(ADR-0029)は作れない。共有リンクは GAKEI が自分でログイン不要の公開の URL を出すもので、見える範囲(許可)の外に素材を見せることになるため。
-- **整理:** 派生物の削除、グループ(ADR-0022)、お気に入りは、これまでどおり本人の操作。消せないようにするのはロック(ADR-0060)。
+- **An image made from an IP material is a derivative of that IP.** This is inherited by later generations too, following the lineage. Besides the outputs of Runs, sketches based on an IP image, masks, arrangements, and region images (ADR-0010, 0050, 0053) are derivatives as well.
+- Which IPs an Asset is derived from is written to `asset_ip_lineage` (asset_id, ip_id) when the Asset is created, and is not changed afterwards. The lineage is not followed on every read.
+- **Visibility:** the following people can see a derivative. This is the only exception to "the owner only" in ADR-0025.
+  - The person who made it.
+  - People with a valid "View" grant for **every IP** the Asset inherits (including members of a team with the grant). If even one IP without a grant is mixed in, they cannot see it.
+  - Managers of **any IP** the Asset inherits. They can see it regardless of whether they have a grant and whether other IPs are mixed in. This is so that unintended mixing of an IP, or IPs being combined with each other, can be found. The IP's page lists the derivatives of that IP and marks those that have other IPs mixed in.
+- **Use:** using a derivative as input requires the declaration and checks (section 5), the same as a material. Even the person who made it cannot use it as input once their grant has expired.
+- **Taking out:** anyone who can see a derivative can download its original and export its lineage (ADR-0037) (kept in the audit log). Share links (ADR-0029) cannot be created. With a share link, GAKEI itself issues a public URL that needs no sign-in, which would show the material outside its visibility (the grants).
+- **Organizing:** deleting derivatives, groups (ADR-0022), and favorites are done by the owner, as before. Preventing deletion is the job of locks (ADR-0060).
 
-### 7. 証跡(`audit_event`)
+### 7. Audit log (`audit_event`)
 
-ADR-0006 で設計した `audit_event` を、この ADR で実装する。追記のみ(UPDATE と DELETE をしない)。
+This ADR implements `audit_event`, which was designed in ADR-0006. It is append-only (no UPDATE or DELETE).
 
-| 列 | 内容 |
+| Column | Content |
 |---|---|
-| id、occurred_at | |
-| user_id | 操作した人 |
-| action | 下の表 |
-| ip_id | 関わる IP(無ければ null)。レポートの絞り込みに使う |
-| target_type、target_id | 対象 |
-| detail | 補足(JSON) |
-| ip、user_agent | リクエストの送り元 |
+| id, occurred_at | |
+| user_id | The person who did it |
+| action | See the table below |
+| ip_id | The IP involved (null if none). Used to filter reports |
+| target_type, target_id | The target |
+| detail | Additional information (JSON) |
+| ip, user_agent | Where the request came from |
 
-| 記録する操作 | action |
+| Recorded operation | action |
 |---|---|
-| IP、条件の版、担当者の変更 | `ip.create`、`ip.terms_add`、`ip.state_change`、`ip.manager_change` |
-| 素材の取り込み・取り下げ | `ip.material_add`、`ip.material_withdraw` |
-| 許可を出す・取り消す | `ip.grant_add`、`ip.grant_revoke` |
-| 素材の詳細を開く、原本のダウンロード(素材と派生物) | `asset.view_detail`、`asset.download_original` |
-| 系列の書き出し、レポートの書き出し | `export.lineage`、`export.ip_report` |
-| 拒否された操作 | `ip.denied`(何を、なぜ) |
-| チームの変更(ADR-0058) | `team.create`、`team.member_add`、`team.member_remove`、`team.delete` |
+| Changes to an IP, versions of its terms, and its managers | `ip.create`, `ip.terms_add`, `ip.state_change`, `ip.manager_change` |
+| Importing and withdrawing materials | `ip.material_add`, `ip.material_withdraw` |
+| Adding and revoking grants | `ip.grant_add`, `ip.grant_revoke` |
+| Opening the details of a material, downloading originals (materials and derivatives) | `asset.view_detail`, `asset.download_original` |
+| Exporting lineage, exporting reports | `export.lineage`, `export.ip_report` |
+| Refused operations | `ip.denied` (what and why) |
+| Changes to teams (ADR-0058) | `team.create`, `team.member_add`, `team.member_remove`, `team.delete` |
 
-- Run の入力に使ったことは、Run と `run_ip_use` が正本なので、`audit_event` には重ねて書かない。
-- サムネイルや一覧の表示は、件数が多すぎるので記録しない。
-- 証跡を見られるのは、管理者と、その IP の担当者(その IP の分だけ)。
+- Use as input to a Run is not written to `audit_event` again, because the Run and `run_ip_use` are the source of truth for it.
+- Displaying thumbnails and lists is not recorded, because there would be too many entries.
+- The audit log can be viewed by administrators and by the managers of an IP (only the part for that IP).
 
-### 8. 状況のレポート(第2段)
+### 8. Status report (stage 2)
 
-- IP ごとに期間を区切って、次を出す。素材ごとの利用回数、用途別・作業のメモ別・チーム別・人別の内訳、作った派生物の数、外部の AI に送った回数(接続先別)、原本のダウンロード、拒否された試み、許可の経過。
-- 出し方は、画面、CSV、権利者に渡す報告書(1つの HTML。ADR-0037 の納品モードを下地にする)。報告書に実行者の名前を入れるかは、書き出すときに選ぶ(既定は入れない。ADR-0037 と同じ)。
-- 「用途の外で使っていない」ことは、すべての利用が申告した用途とともに並び、範囲の外の試みは拒否として残っていることで示す。
+- For each IP and a given period, the report shows: the number of uses of each material; breakdowns by purpose, work note, team, and person; the number of derivatives made; the number of times images were sent to external AIs (by connection); downloads of originals; refused attempts; and the history of grants.
+- It is available on screen, as CSV, and as a report for the rights holder (a single HTML file, based on the delivery mode of ADR-0037). Whether the report includes the names of the people who ran the generations is chosen when exporting (not included by default, as in ADR-0037).
+- That materials were "not used outside the permitted purposes" is shown by every use being listed with its declared purpose, and by attempts outside the scope being on record as refusals.
 
-### 9. 契約の終了と破棄(第2段)
+### 9. End of the contract and destruction (stage 2)
 
-- 状態を「終了」にすると、許可は全部効かなくなり、素材と派生物は新しく使えない。派生物は作った本人と、その IP の担当者・管理者だけに見える(報告のため)。
-- **素材の原本の破棄:** 担当者か管理者が行う。ADR-0051 4章の「画像を残さない」と同じ仕組みで原本と派生画像を消し、Asset の行、来歴、記録は残す。破棄したことを証跡に残し、報告書に載せる。派生物の原本は消さない(ロック(ADR-0060)した納品物を守るため)。消す必要があるときは、権利者との取り決めに従って利用者が消す。
+- When the state is set to "terminated", all grants stop working, and materials and derivatives cannot be newly used. Derivatives are visible only to the person who made them, the managers of that IP, and administrators (for reporting).
+- **Destroying the originals of materials:** done by a manager or an administrator. The original and derived images are deleted by the same mechanism as "Not keeping the image" in ADR-0051, section 4, and the Asset row, the provenance, and the records remain. The destruction is kept in the audit log and included in the report. The originals of derivatives are not deleted (to protect deliverables that are locked (ADR-0060)). If they have to be deleted, the user deletes them in accordance with the agreement with the rights holder.
 
-### 10. ほかの機能での扱い
+### 10. Handling in other features
 
-- **ADR-0025:** 派生物の見える範囲(6章)だけを例外にする。可視性の関数(`domain/visibility.py`)に条件を足し、判定は今と同じ1か所に置く。
-- **ADR-0029(共有リンク):** IP 素材と派生物は、共有の範囲に入れない。
-- **ADR-0037(系列の書き出し):** 見える人なら書き出せる(証跡に残す)。manifest に IP、条件の版、申告を含める。
-- **ADR-0051(Mod):** イベントの `subject` に IP と申告を含める。外部の接続先の Mod に画像を付けるのは、外部の AI への送信が `allow` のときだけ。
-- **ADR-0033、ADR-0056(検索・マップ・グループの提案):** 見える範囲の画像だけを使う(今と同じ)。
-- **ADR-0060(ロック):** 派生物はロックできる。素材はロックの対象にしない(取り下げと破棄は9章の規則で行う)。
+- **ADR-0025:** only the visibility of derivatives (section 6) is an exception. The condition is added to the visibility functions (`domain/visibility.py`), and the decision stays in one place, as now.
+- **ADR-0029 (share links):** IP materials and derivatives are not included in the scope of a share.
+- **ADR-0037 (lineage export):** anyone who can see them can export them (kept in the audit log). The manifest includes the IP, the version of the terms, and the declaration.
+- **ADR-0051 (Mods):** the `subject` of events includes the IP and the declaration. Images are attached for Mods with an external connection only when sending to external AI is `allow`.
+- **ADR-0033, ADR-0056 (search, map, group suggestions):** only images within the user's visibility are used (as now).
+- **ADR-0060 (locks):** derivatives can be locked. Materials cannot (withdrawal and destruction follow the rules in section 9).
 
-### 11. 画面
+### 11. Screens
 
-- **IP 素材のパネル**(アイコンレールの盾のアイコン。使えるときだけ出す): 見られる IP の一覧。開くと素材のサムネイルを並べ、ドラッグで入力に使える。
-- **IP のページ**(`/ip` は一覧、`/ip/:id` は IP ごと): 名前・区分・権利者・状態と、タブ(素材、条件、担当者。担当者と管理者には許可と証跡も)。状態の変更は管理者だけで、終了は確かめてから。
-- **管理者設定の「IP 素材」**(`/settings/ip`): 機能の有効・無効と、IP の作成(最初の条件を含む)。
-- **ストック:** IP 素材と派生物の画像に、IP の印を付ける。ビューアの詳細に、IP の名前、条件の版、注記を出す。
-- **生成のフォーム:** 入力に IP の画像が入ったら、送るボタンの近くに「用途」と「作業のメモ」を出し、用途を選ぶまで送れないようにする。条件の注記もそこに出す。
-- 狭い幅でも、一覧、申告、許可の操作ができること(ADR-0009)。
+- **IP materials panel** (the shield icon in the icon rail; shown only when it can be used): the list of IPs the user can see. Opening one lays out thumbnails of its materials, which can be dragged to use as input.
+- **IP pages** (`/ip` is the list, `/ip/:id` is each IP): the name, category, rights holder, and state, plus tabs (materials, terms, managers; for managers and administrators, also grants and the audit log). Only administrators can change the state, and terminating asks for confirmation.
+- **"IP materials" in the admin settings** (`/settings/ip`): enabling and disabling the feature, and creating IPs (including the first terms).
+- **Stock:** images that are IP materials or derivatives get an IP mark. The details in the viewer show the name of the IP, the version of the terms, and the notes.
+- **Generation form:** when an IP image is among the inputs, "Purpose" and "Work note" appear near the submit button, and the form cannot be submitted until a purpose is chosen. The notes from the terms are shown there too.
+- Lists, declarations, and grant operations must also work at narrow widths (ADR-0009).
 
-### 12. 段階
+### 12. Stages
 
-| 段 | 中身 |
+| Stage | Contents |
 |---|---|
-| 1 | チーム(ADR-0058)、1〜7章、10章、11章 |
-| 2 | 8章(レポート)、9章(終了と破棄) |
+| 1 | Teams (ADR-0058), sections 1 to 7, section 10, section 11 |
+| 2 | Section 8 (reports), section 9 (termination and destruction) |
 
-ロック(ADR-0060)は IP と独立に使えるので、別に進める。
+Locks (ADR-0060) can be used independently of IP, so they proceed separately.
 
-### 13. 実装で決めた細部(2026-11-01 追記)
+### 13. Details decided during implementation (added 2026-11-01)
 
-- **見える範囲を2つに分ける:** 普段の可視性(`asset_visible` と `get_visible_asset`。変更の操作もこれを通る)には、IP 素材は管理者と担当者だけを入れる。許可を受けた人は、詳細と画像の配信だけを `get_readable_asset` で読む。許可を受けた人が素材のタイトル・タグ・グループを変えたり消したりできないようにするため。
-- **素材は普段の削除とロックの対象にしない:** `DELETE /api/assets/{id}` とロックの付け外しは 409。取り下げは IP のページで行う。普段のストックの一覧(`GET /api/assets`)には出さない。
-- **取り込みの後の処理:** 外部の AI への送信が `allow` でなければ、自動タイトル・タグ、埋め込み、Mod(判定を待つ購読を含む)に渡さない。焦点(手元)だけを求める。手元の接続先だけに送る `local_only` の細かい扱いは、外部の AI へ送る入口で IP の条件を見る段(5章)で行う。Mod の経路の名前は契約の値 `upload` を使う。
-- **許可の対象のチーム:** 担当者は管理者でなくても許可を出すので、`GET /api/ip/{id}/grant-targets` でチームの名前の一覧を返す(チームの API は管理者と入っている人だけのまま)。
-- **証跡に足した操作:** `ip.settings`(有効・無効)、`ip.update`(名前・権利者・説明)、`team.member_role`、`asset.lock` / `asset.unlock`(ADR-0060)。
-- **`reconcile_storage`(ADR-0046):** IP 素材とその派生物は、原本が無くても消さない(ロックと同じく件数だけを示す)。IP の利用の申告がある Run も消さない。
-- **申告は Run ごとに1つの用途:** 入力が複数の IP を引き継ぐときも、用途は1つ選び、すべての IP の許可にその用途があることを求める。`run_ip_use` には IP ごとに1行(条件の版と、使った許可)を書く。作業のメモは自由記述で任意。
-- **引き継ぎを書く場所:** `assets.ingest`(Run の出力は入力から、スケッチと領域の画像は下地から)、`compositions.save_composition`(配置の素材から)、素材の取り込み(素材そのもの)。
-- **派生物を読む人(6章):** 許可を受けた人と担当者は、詳細と画像の配信を `get_readable_asset` で読み、入力にも使える(使うときは申告と検査を通る)。タイトル・タグ・削除などの変更は、作った本人だけ。IP のページの「派生物」のタブに並べ、ほかの IP も引き継ぐものに印を付ける。素材そのものは素材の規則で見る(取り下げたものは許可を受けた人に見せない)。
-- **外部の AI へ送るほかの経路(5章):** 自動タイトル・タグ、埋め込み、領域の検出、アシスタントへの画像の添付は、送り先の区分を見分けずに、まずは外部として扱う。`local_only` の IP の画像は、手元の接続先でもこれらに送らない(安全な側に倒す)。区分を見分けて手元の接続先に送れるようにするのは、必要になったら足す。
-- **生成のフォーム:** 入力に IP の画像があると、送るボタンの近くに申告の欄(IP の名前、契約の注記、用途、作業のメモ)を出す。選べる用途と使えない理由は `POST /api/ip/usage-check` で尋ねる(読めない画像は数えず、見えない IP の名前を明かさない)。
-- **MCP(10章):** 生成のツールに `ip_purpose` と `ip_work_note` を足す。
-- **書き出し(10章):** 系列の ZIP は、含まれる IP ごとに `export.lineage` を証跡に残す。manifest に IP と申告を入れることと、Mod のイベントの `subject` に IP を入れることは、契約(Mod の版)の変更になるので、この段では行わない。必要になったら足す。
-- **一覧の印:** ストックのタイル、履歴のカード、ビューアの詳細に、IP 素材か派生物の印(盾)を出す。ビューアの詳細には、見える IP の名前と契約の注記を出す。
-- **レポート(8章):** `GET /api/ip/{id}/report`(画面の集計。期間の既定は IP を作った日から今日まで。日付は UTC で両端を含む)と、`GET /api/ip/{id}/report/download?format=html|csv`(報告書と、利用の1件ずつの CSV。CSV は Excel で開けるよう BOM を付ける)。どちらも担当者と管理者だけで、書き出しは `export.ip_report` を証跡に残す。報告書は1つの HTML で画像を入れない(素材は ID と sha256 の先頭で示す)。実行者の名前を入れないときは「利用者 1」などの仮の名前にし、個人への許可も「個人」とだけ書く。画面の集計は組織の中で見るものなので名前を出す。
-- **破棄(9章):** `POST /api/ip/{id}/materials/destroy`。IP が終了した後だけ(それ以外は 409)。素材の Asset に `content_withheld_at` を入れて原本と派生画像を消し、画像から作ったもの(埋め込みなど)も消す。同じ内容の原本を IP 素材でない Asset が共有していれば、そのファイルは消さず、証跡(`ip.material_destroy`)に残す。破棄は契約による処理で内容の判定ではないので、同じ内容を後から取り込んだ Asset には及ぼさない(ADR-0051 4章の同じ内容への波及から外す)。
+- **Visibility is split in two:** under normal visibility (`asset_visible` and `get_visible_asset`, which operations that change things also go through), IP materials are visible only to administrators and managers. People with a grant read only the details and the served images, through `get_readable_asset`. This is so that people with a grant cannot change the titles, tags, or groups of a material, or delete it.
+- **Materials are not subject to normal deletion or locks:** `DELETE /api/assets/{id}` and locking or unlocking return 409. Withdrawal is done on the IP's page. Materials do not appear in the normal stock list (`GET /api/assets`).
+- **Processing after import:** unless sending to external AI is `allow`, the image is not passed to automatic titles and tags, embeddings, or Mods (including subscriptions that wait for a verdict). Only the focal point (computed locally) is calculated. The finer handling of `local_only`, sending only to local connections, belongs to the stage that checks the IP terms at the entry points for sending to external AIs (section 5). The route name passed to Mods is `upload`, a value from the Mod contract.
+- **Teams that can be granted to:** managers grant permission even though they are not administrators, so `GET /api/ip/{id}/grant-targets` returns the list of team names (the teams API stays limited to administrators and members).
+- **Operations added to the audit log:** `ip.settings` (enabled or disabled), `ip.update` (name, rights holder, description), `team.member_role`, `asset.lock` / `asset.unlock` (ADR-0060).
+- **`reconcile_storage` (ADR-0046):** IP materials and their derivatives are not deleted even if the original is missing (only their number is shown, as with locks). Runs with a declaration of IP use are not deleted either.
+- **One purpose per declaration, per Run:** even when the inputs inherit several IPs, one purpose is chosen, and the grants for all of the IPs must include that purpose. `run_ip_use` gets one row per IP (the version of the terms and the grant used). The work note is free text and optional.
+- **Where inheritance is written:** `assets.ingest` (Run outputs inherit from the inputs; sketches and region images from their base), `compositions.save_composition` (from the materials of the arrangement), and the import of materials (the material itself).
+- **Who can read derivatives (section 6):** people with a grant and managers read the details and the served images through `get_readable_asset`, and can also use them as input (subject to the declaration and checks). Only the person who made a derivative can change it: titles, tags, deletion, and so on. The "Derivatives" tab on the IP's page lists them and marks those that also inherit other IPs. Materials themselves are seen under the rules for materials (withdrawn ones are not shown to people with a grant).
+- **Other paths that send to external AIs (section 5):** automatic titles and tags, embeddings, region detection, and image attachments to the assistant do not distinguish the type of the destination and, for now, treat it as external. Images of a `local_only` IP are not sent through these even to local connections (erring on the safe side). Telling the types apart so that images can be sent to local connections will be added if it becomes necessary.
+- **Generation form:** when an IP image is among the inputs, a declaration area (the name of the IP, the notes from the contract, the purpose, the work note) appears near the submit button. The purposes that can be chosen, and the reasons an IP cannot be used, are requested from `POST /api/ip/usage-check` (images the user cannot read are not counted, and the names of IPs the user cannot see are not revealed).
+- **MCP (section 10):** `ip_purpose` and `ip_work_note` are added to the generation tool.
+- **Export (section 10):** a lineage ZIP leaves `export.lineage` in the audit log for each IP it contains. Putting the IP and the declaration in the manifest, and putting the IP in the `subject` of Mod events, would change the contract (the version for Mods), so this is not done at this stage. It will be added if it becomes necessary.
+- **Marks in lists:** stock tiles, history cards, and the viewer details show a mark (a shield) for IP materials and derivatives. The viewer details show the names of the IPs the user can see and the notes from the contract.
+- **Report (section 8):** `GET /api/ip/{id}/report` (the totals on screen. The default period is from the day the IP was created to today. Dates are in UTC and both ends are included) and `GET /api/ip/{id}/report/download?format=html|csv` (the report, and a CSV with one row per use. The CSV has a BOM so that it opens in Excel). Both are for managers and administrators only, and exporting leaves `export.ip_report` in the audit log. The report is a single HTML file and contains no images (materials are shown by their ID and the beginning of the sha256). When names of the people who ran the generations are not included, placeholder names such as "User 1" are used, and a grant to a person is written only as "Individual". The totals on screen are for viewing inside the organization, so they show names.
+- **Destruction (section 9):** `POST /api/ip/{id}/materials/destroy`. Only after the IP has been terminated (409 otherwise). It sets `content_withheld_at` on the material Assets, deletes the original and derived images, and also deletes things made from the images (embeddings and so on). If an Asset that is not an IP material shares an original with the same content, that file is not deleted, and this is kept in the audit log (`ip.material_destroy`). Destruction is processing under a contract, not a verdict on the content, so it does not extend to Assets that later import the same content (it is excluded from the propagation to identical content in ADR-0051, section 4).
 
 ## Options Considered
 
-### Option A: 普段のストックに印を付けるだけ
-**Pros:** 作るものが少ない。
-**Cons:** 誰でも入れられ、消せ、外部の AI に送られる。許可と用途を守らせられず、記録も利用者の注意に頼る。
+### Option A: Only mark images in the normal stock
+**Pros:** Little to build.
+**Cons:** Anyone can add images, delete them, and have them sent to external AIs. Permission and purposes cannot be enforced, and the records depend on users being careful too.
 
-### Option B: 別の棚と、許可・申告・引き継ぎ・証跡(採用)
-**Pros:** 契約の条件をシステムが守らせ、使ったことを申告とともに残せる。権利者への報告を記録から作れる。
-**Cons:** 表と画面が増える。可視性の規則に例外が入る。
+### Option B: A separate shelf, with grants, declarations, inheritance, and an audit log (adopted)
+**Pros:** The system enforces the contract terms, and use is recorded together with a declaration. Reports to the rights holder can be made from the records.
+**Cons:** More tables and screens. The visibility rules gain an exception.
 
-### Option C: 利用の申請と承認のワークフロー
-**Pros:** 使う前に担当者が1件ずつ確かめられる。
-**Cons:** 生成のたびに待ちが入る。ADR-0001 の非ゴール(承認ワークフロー)に当たる。前もって出す許可と、使ったときの申告で足りるので見送る。
+### Option C: A workflow for requesting and approving use
+**Pros:** A manager can check each case before use.
+**Cons:** Every generation involves waiting. This is a non-goal in ADR-0001 (approval workflows). Grants given in advance and a declaration at the time of use are enough, so this is not adopted.
 
-### 派生物の見える範囲
+### Visibility of derivatives
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| 作った本人だけ(ADR-0025 のまま) | 規則は単純だが、チームで素材を使う作業の実態に合わない |
-| 同じ許可を持つ人と、IP の担当者(採用) | チームで成果を見せ合える。許可が切れれば見えなくなるので、契約の範囲と見える範囲が揃う。担当者は混入や掛け合わせを見つけられる |
-| IP の担当者だけに追加で見せる | 担当者の確認には足りるが、チームの作業には足りない |
+| Only the person who made it (ADR-0025 unchanged) | The rule is simple, but it does not fit how teams actually work with materials |
+| People with the same grants, and the managers of the IP (adopted) | Teams can show each other their results. When a grant expires the image is no longer visible, so the scope of the contract and the visibility match. Managers can find mixing and combinations |
+| The person who made it, plus only the managers of the IP | Enough for managers to check, but not enough for teamwork |
 
-### 原本の持ち出し
+### Taking originals out
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| 許可で止める | ダウンロードは止められるが、画面の写しは止められない。守れているように見えて、実際には守れない |
-| 止めずに記録する(採用) | 持ち出したことを、誰が、いつ、何を、で示せる |
+| Stop it through grants | Downloads can be stopped, but screenshots cannot. It looks protected but actually is not |
+| Record it without stopping it (adopted) | It is possible to show who took out what, and when |
 
 ## Trade-off Analysis
 
-決め手は、契約の条件を利用者の注意ではなくシステムで守らせることと、使ったことの記録を後から報告に使えること。来歴の記録はもともと追記のみなので、IP の申告を Run に結び付ければ、利用の正本はそのまま来歴になる。足すのは、許可、申告、引き継ぎ、Run に現れない操作の証跡だけで済む。
+The deciding factors are that the contract terms are enforced by the system rather than by users being careful, and that the records of use can later serve for reports. Provenance records are already append-only, so once the IP declaration is tied to a Run, the provenance itself becomes the source of truth for use. All that has to be added is grants, declarations, inheritance, and an audit log of operations that do not appear in Runs.
 
-可視性の例外は漏れの原因になりやすい。判定を `visibility.py` の1か所に置き、ADR-0025 のテスト(REST の全ルートと MCP の全ツール)に、許可のある人・無い人・切れた人の場合を足して守る。
+An exception to visibility easily becomes a cause of leaks. Keep the decision in one place, `visibility.py`, and protect it by adding cases for people with a grant, without one, and with an expired one to the ADR-0025 tests (all REST routes and all MCP tools).
 
 ## Consequences
 
-- IP、契約の条件、素材、許可、申告、引き継ぎ、証跡の表が加わる(マイグレーション)。
-- 認証モードで、IP の派生物だけは、作った本人以外にも見えるようになる(ADR-0025 の改訂)。
-- 外部の AI へ送る入口(ADR-0051)で、IP の条件も見るようになる。
-- ADR-0001 のゴールに「預かった素材の管理と利用の記録」を足す。非ゴールの「マルチテナント」と「承認ワークフロー」は変えない(権利者は GAKEI の利用者ではなく、許可は前もって出す)。
-- ADR-0006 の `audit_event` が実装される。
-- ADR-0029、0037、0051 に、IP の扱いの注記を足す。
+- Tables are added for IPs, contract terms, materials, grants, declarations, inheritance, and the audit log (migration).
+- In authentication mode, IP derivatives alone become visible to people other than the person who made them (an amendment to ADR-0025).
+- The entry points that send to external AIs (ADR-0051) also check the IP terms.
+- "Managing entrusted materials and recording their use" is added to the goals of ADR-0001. The non-goals "multi-tenancy" and "approval workflows" do not change (rights holders are not users of GAKEI, and grants are given in advance).
+- The `audit_event` of ADR-0006 is implemented.
+- Notes on the handling of IP are added to ADR-0029, 0037, and 0051.
 
 ## Action Items
 
-1. [x] 管理者設定の有効化と、無効のときに画面と API を隠す
-2. [x] IP、契約の条件の版、担当者の表と API
-3. [x] 素材の取り込みの入口、取り下げ、取り込み後の自動処理の制限
-4. [x] 許可の表と API(チームと個人)
-5. [x] Run の申告と2回の検査、`ai.before_send` での IP の条件、MCP の引数
-6. [x] `asset_ip_lineage` と、派生物の見える範囲(`visibility.py`)
-7. [x] 共有リンク・系列の書き出し・Mod での扱い
-8. [x] `audit_event` と記録する操作
-9. [x] IP のページ、ストックの印とビューアの詳細、生成のフォームの申告
-10. [x] 可視性のテストに、許可のある人・無い人・切れた人の場合を足す
-11. [x] ADR-0001、0006、0025、0029、0037、0051 の改訂と注記、`docs/ip-materials.md`
-12. [x] 第2段: レポート(画面・CSV・報告書)、終了と破棄
+1. [x] Enabling in the admin settings, and hiding the screens and API when disabled
+2. [x] Tables and API for IPs, versions of the contract terms, and managers
+3. [x] The entry point for importing materials, withdrawal, and limits on automatic processing after import
+4. [x] The table and API for grants (teams and people)
+5. [x] Declarations on Runs and the two checks, the IP terms in `ai.before_send`, and the MCP arguments
+6. [x] `asset_ip_lineage` and the visibility of derivatives (`visibility.py`)
+7. [x] Handling in share links, lineage export, and Mods
+8. [x] `audit_event` and the operations to record
+9. [x] The IP pages, the marks in the stock and the viewer details, and the declaration in the generation form
+10. [x] Add cases for people with a grant, without one, and with an expired one to the visibility tests
+11. [x] Amendments and notes in ADR-0001, 0006, 0025, 0029, 0037, and 0051, and `docs/ip-materials.md`
+12. [x] Stage 2: reports (screen, CSV, report file), termination and destruction

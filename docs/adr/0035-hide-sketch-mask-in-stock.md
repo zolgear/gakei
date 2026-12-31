@@ -1,104 +1,104 @@
-# ADR-0035: スケッチとマスクをストックに出すかを選べるようにする(既定は出さない)
+# ADR-0035: Let users choose whether sketches and masks appear in the stock (hidden by default)
 
 **Status:** Proposed
 **Date:** 2026-10-04
 
-Issue #11。スケッチとマスク(`kind = sketch` / `mask`)を、ストックに出すかどうかを利用者が選べるようにする。既定は「出さない」。
+Issue #11. Let users choose whether sketches and masks (`kind = sketch` / `mask`) appear in the stock. The default is "hidden".
 
 ## Context
 
-- スケッチとマスクは、エディタで保存した時点で Asset になる(ADR-0010。`POST /api/assets`)。
-  - どちらも生成の途中で使う補助の画像である。
-  - 使用済みのものは証跡として残るので、作業を続けるほどストックに溜まる。
-  - 作品や素材(`generated` / `upload`)と同じ一覧に並ぶと、一覧が散らかる。
-- 現状は次のとおり。
-  - ストックのパネルは既定(種類「すべて」)で 4 種類をすべて出す。種類のチップには「スケッチ」「マスク」がある(ADR-0010、ADR-0022 4章)。
-  - ストックピッカー(入力画像の追加とアバターの選択)は、マスクをクライアント側で除いている。スケッチは常に出る。
-  - グループの `member_count` と `cover_asset_id` は、種類を問わずに数える(ADR-0022)。
-- ADR-0003 により、画像と `run_input` の記録は変えない。変えるのは見せ方だけである。
-  - スケッチとマスクは Run の入力として記録されている。
-  - そのため、ストックに出さなくても、系列グラフと Run 詳細の入力から辿って開ける。
-- サーバーには、ユーザーごとの設定を持つ仕組みが無い。
-  - `app_user` に設定の列が無い。個人モードでは `app_user` の行も作られない。
-  - 表示の好みは、どれもブラウザ(localStorage)に持っている。ADR-0031 は「表示」ページの項目をすべて「即時」(ブラウザに保存してその場で反映)とする。
+- Sketches and masks become Assets when they are saved in the editor (ADR-0010; `POST /api/assets`).
+  - Both are auxiliary images used in the course of generating.
+  - Used ones stay as a record, so they pile up in the stock as work continues.
+  - The list becomes cluttered when they appear alongside works and materials (`generated` / `upload`).
+- The current state is as follows.
+  - The stock panel shows all 4 kinds by default (type "All"). The type chips include "Sketch" and "Mask" (ADR-0010, ADR-0022 section 4).
+  - The stock picker (adding input images and choosing an avatar) excludes masks on the client side. Sketches always appear.
+  - The `member_count` and `cover_asset_id` of groups count all kinds (ADR-0022).
+- Because of ADR-0003, the images and the `run_input` records do not change. Only the presentation changes.
+  - Sketches and masks are recorded as inputs of Runs.
+  - So even if they do not appear in the stock, they can be reached and opened from the lineage graph and the inputs in the Run details.
+- The server has no mechanism for per-user settings.
+  - `app_user` has no column for settings. In personal mode, not even an `app_user` row is created.
+  - All display preferences are kept in the browser (localStorage). ADR-0031 makes every item on the "Display" page "immediate" (saved in the browser and applied on the spot).
 
 ## Decision
 
-### 1. 設定
+### 1. Setting
 
-- ユーザー設定の「表示」ページに、スイッチ「スケッチとマスクをストックに出す」を足す。
-  - 既定はオフ。
-  - ADR-0031 の「即時」の項目にする。保存ボタンは出さず、切り替えるとストックがその場で変わる。
-- 値はブラウザの localStorage(`gakei:stock-show-sketch-mask`、真偽)に持つ。
-  - 既存の表示の好み(`faviconPrefs.ts` など)と同じ作りにする。
-  - 「ブラウザに保存した設定」を消す操作(ADR-0031)の対象にも入る。
-  - 端末ごとの設定になる。ログインしていても、別のブラウザでは既定(オフ)に戻る。
+- Add a switch, "Show sketches and masks in Stock", to the "Display" page of the user settings.
+  - The default is off.
+  - It is an "immediate" item of ADR-0031. There is no save button, and switching it changes the stock on the spot.
+- The value is kept in the browser's localStorage (`gakei:stock-show-sketch-mask`, boolean).
+  - It is built the same way as the existing display preferences (`faviconPrefs.ts` and others).
+  - It is also covered by the action that clears "Settings stored in this browser" (ADR-0031).
+  - It is a per-device setting. Even when signed in, another browser goes back to the default (off).
 
 ### 2. API
 
-- `GET /api/assets` の `kind` を、繰り返して指定できるようにする(`?kind=generated&kind=upload`)。
-  - 指定した種類のどれかに当たる Asset を返す。
-  - 1 つだけの指定は従来どおり動く。
-  - 省いたときは従来どおり全種類を返す。API の既定は変えない。MCP や既存の呼び出し元の挙動は変わらない。
-- `GET /api/asset-groups` に、同じ形の `kind`(繰り返し可、任意)を足す。
-  - 指定したときは、`member_count` と `cover_asset_id` をその種類だけで数える。
-  - 省いたときは従来どおり、種類を問わない。
-- 除くのはサーバーの問い合わせで行う。
-  - 一覧はカーソル方式のページングである。クライアント側で除くと、1 ページの件数が減ってしまう。
-  - そのため、フロントは見せる種類を `kind` で明示して取る。
+- Allow `kind` of `GET /api/assets` to be repeated (`?kind=generated&kind=upload`).
+  - It returns Assets that match any of the specified kinds.
+  - Specifying only one works as before.
+  - Omitting it returns all kinds as before. The API default does not change, so the behavior of MCP and existing callers does not change.
+- Add `kind` in the same form (repeatable, optional) to `GET /api/asset-groups`.
+  - When specified, `member_count` and `cover_asset_id` consider only those kinds.
+  - When omitted, all kinds are counted as before.
+- The exclusion is done in the server's query.
+  - The list uses cursor paging. Excluding on the client side would reduce the number of items on a page.
+  - So the frontend fetches with the kinds to show given explicitly in `kind`.
 
-### 3. 画面
+### 3. Screen
 
-- **ストックのパネル**: 設定がオフのときは次のとおりにする。
-  - 種類のチップから「スケッチ」「マスク」を外す。
-  - 「すべて」は `kind=generated&kind=upload` で取る。
-  - グループの節も同じ種類で取る。見出しの件数と表紙は `GET /api/asset-groups?kind=generated&kind=upload` の値を使い、出しているタイルの数と合わせる。
-  - 設定がオンのときは従来どおりにする(チップは 5 つ、`kind` を省く)。
-  - 「スケッチ」「マスク」のチップを選んだ状態で設定をオフにしたときは、「すべて」に戻す。
-  - 件数を種類のチップに合わせることはしない。件数は「その設定で出す種類の合計」で、チップの選択では変わらない(従来どおり)。
-- **ストックピッカー**: マスクは従来どおり常に出さない。
-  - スケッチは設定に従う。
-  - 一覧も、設定に応じた種類を `kind` で明示して取る。クライアント側でのマスクの除外は、サーバーでの除外に置き換える。
-  - 検索欄に入力したときの結果(`GET /api/search`)は、クライアント側で同じ種類に絞る(従来の kind での絞り込みと同じ)。
-- 系列グラフ、Run 詳細の入力、ビューアは変えない。設定がオフでも、そこからスケッチとマスクを開ける。
+- **Stock panel**: when the setting is off, it works as follows.
+  - "Sketch" and "Mask" are removed from the type chips.
+  - "All" is fetched with `kind=generated&kind=upload`.
+  - Group sections are fetched with the same kinds. The counts in the headings and the covers use the values of `GET /api/asset-groups?kind=generated&kind=upload`, so that they match the number of tiles shown.
+  - When the setting is on, it works as before (5 chips, `kind` omitted).
+  - If the setting is turned off while the "Sketch" or "Mask" chip is selected, the selection goes back to "All".
+  - The counts are not matched to the type chips. A count is "the total of the kinds shown under that setting" and does not change with the chip selection (as before).
+- **Stock picker**: masks never appear, as before.
+  - Sketches follow the setting.
+  - The list is also fetched with the kinds for the setting given explicitly in `kind`. The client-side exclusion of masks is replaced with exclusion on the server.
+  - The results when typing in the search field (`GET /api/search`) are narrowed to the same kinds on the client side (the same as the existing narrowing by kind).
+- The lineage graph, the inputs in the Run details, and the viewer do not change. Even when the setting is off, sketches and masks can be opened from there.
 
-### 4. 対象にしないもの
+### 4. Out of scope
 
-- 検索(キーワード、文章、画像、似た画像)、マップ、重複、履歴、MCP は変えない。
-  - 検索は利用者が明示して探す操作なので、当たったものを出す。
-  - マップ、重複、文章での検索、似た画像は、すでにマスクを除いている。スケッチは埋め込みの対象で、従来どおり出る。
-  - 履歴は Run の一覧で、スケッチとマスクを一覧の行としては出さない。
-  - MCP の `search_assets` は、`kind` を省けば従来どおり全種類を返す。
-- 既存のスケッチとマスクは、消しも移しもしない。設定をオンにすれば再び見える。
-- サーバー側のユーザーごとの設定(テーブルと API)は作らない。表示の好みは、他と同じくブラウザに持つ。
+- Search (keyword, text, image, similar images), the map, duplicates, the history, and MCP do not change.
+  - Search is an operation where the user explicitly looks for something, so whatever matches is shown.
+  - The map, duplicates, search by text, and similar images already exclude masks. Sketches are covered by embeddings and appear as before.
+  - The history is a list of Runs and does not show sketches and masks as rows of the list.
+  - `search_assets` of MCP returns all kinds as before if `kind` is omitted.
+- Existing sketches and masks are neither deleted nor moved. Turning the setting on makes them visible again.
+- No per-user settings on the server (table and API) are built. Display preferences are kept in the browser, like the others.
 
 ## Options Considered
 
-| 案 | 評価 |
+| Option | Evaluation |
 |---|---|
-| **A. localStorage の即時の項目、API は `kind` の複数指定(採用)** | ADR-0031 の「表示」ページの規則に揃う。API の既定を変えないので、MCP と既存の呼び出し元に影響しない。サーバーで除くので、ページングが崩れない |
-| B. サーバーにユーザーごとの設定を持つ | 端末をまたいで同じ設定になる。しかし、新しいテーブルと API が要り、個人モード(`app_user` の行が無い)の扱いも決めなければならない。表示の好み 1 つのためには重い |
-| C. `GET /api/assets` の既定を `upload,generated` にする | フロントの変更は少ない。しかし、API の意味が変わり、MCP や外部の呼び出し元からスケッチとマスクが黙って消える。設定(ブラウザ側)とも結び付かない |
-| D. フロントで取得後に除く | API を変えずに済む。しかし、カーソル方式のページングで 1 ページが薄くなる。スケッチだけが続くと、空のページが続く |
-| E. `exclude_kind` を足す | 実現できる。しかし、`kind` の複数指定のほうが、見せる種類をそのまま書けて分かりやすい。グループの件数の問い合わせにも同じ形で使える |
+| **A. An immediate item in localStorage; the API accepts several `kind` values (adopted)** | Consistent with the rules for the "Display" page in ADR-0031. The API default does not change, so MCP and existing callers are not affected. The exclusion is on the server, so paging does not break |
+| B. Per-user settings on the server | The same setting across devices. But it needs a new table and API, and the handling of personal mode (no `app_user` row) would also have to be decided. Too heavy for one display preference |
+| C. Make `upload,generated` the default of `GET /api/assets` | Few frontend changes. But the meaning of the API changes, and sketches and masks silently disappear for MCP and external callers. It is also not connected to the setting (on the browser side) |
+| D. Exclude in the frontend after fetching | No API change needed. But with cursor paging, a page becomes thin. If only sketches follow one another, empty pages follow one another |
+| E. Add `exclude_kind` | Feasible. But several `kind` values are easier to understand, because the kinds to show are written directly. The same form also works for the query for group counts |
 
 ## Trade-off Analysis
 
-- 設定は端末ごとである。別の端末では、既定のオフで始まる。既定が「出さない」なので、困るのはスケッチとマスクを見たい少数の利用者だけで、その人は端末ごとに 1 回オンにすればよい。
-- `kind` を複数指定にすると、OpenAPI の型が配列に変わる。フロントは `npm run gen:api` で追随する。単数で書いた外部の呼び出しは、クエリ文字列としてはそのまま動く。
-- グループの件数を種類で数え直すと、問い合わせに条件が 1 つ増える。グループの数は多くないので、負担は小さい。
+- The setting is per device. Another device starts with the default, off. Because the default is "hidden", the only people inconvenienced are the few who want to see sketches and masks, and they only need to turn it on once per device.
+- Allowing several `kind` values changes the type in OpenAPI to an array. The frontend follows with `npm run gen:api`. External calls written with a single value still work as a query string.
+- Counting group members by kind adds one condition to the query. There are not many groups, so the load is small.
 
 ## Consequences
 
-- ストックに出るのは、既定では生成画像とアップロードだけになる。
-- スケッチとマスクは、系列グラフと Run 詳細から辿って見る。設定をオンにすれば、従来どおりストックにも出る。
-- ADR-0010(「ストックのフィルタに『スケッチ』を足す」)と ADR-0022 4章(kind のチップ)に、この ADR への参照を書き足す。
+- By default, only generated images and uploads appear in the stock.
+- Sketches and masks are reached from the lineage graph and the Run details. Turning the setting on also shows them in the stock as before.
+- References to this ADR are added to ADR-0010 ("add 'Sketch' to the stock filter") and ADR-0022 section 4 (kind chips).
 
 ## Action Items
 
-1. [x] `GET /api/assets` の `kind` を複数指定にする。`GET /api/asset-groups` に `kind` を足す。テストを足す
+1. [x] Allow several `kind` values in `GET /api/assets`. Add `kind` to `GET /api/asset-groups`. Add tests
 2. [x] `npm run gen:api`
-3. [x] `stockPrefs`(localStorage `gakei:stock-show-sketch-mask`)と、「表示」ページのスイッチを足す。`GAKEI_STORAGE_KEYS` に登録する
-4. [x] ストックのパネル(チップ、各節の取得、グループの件数)とストックピッカーを設定に従わせる
-5. [x] 文言(ja / en)
-6. [x] ADR-0010 と ADR-0022 に参照を書き足し、`docs/adr/README.md` に行を足す
+3. [x] Add `stockPrefs` (localStorage `gakei:stock-show-sketch-mask`) and the switch on the "Display" page. Register it in `GAKEI_STORAGE_KEYS`
+4. [x] Make the stock panel (chips, fetching each section, group counts) and the stock picker follow the setting
+5. [x] Strings (ja / en)
+6. [x] Add references to ADR-0010 and ADR-0022, and add a row to `docs/adr/README.md`

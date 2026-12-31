@@ -1,59 +1,59 @@
-# ADR-0016: Docker イメージと Compose ファイルを用意する
+# ADR-0016: Provide a Docker image and a Compose file
 
 **Status:** Proposed
 **Date:** 2026-09-26
 
 ## Context
 
-ADR-0012 では、個人向けの配布方法として `git clone` と起動スクリプトを採用し、Docker は「Docker Desktop が必要で、個人の PC では敷居が高い」として採用しなかった。この判断は個人の PC については変わらない。
+ADR-0012 adopted `git clone` and a start script as the distribution method for individuals. It did not adopt Docker, because it "requires Docker Desktop, which is a high barrier on a personal PC". For personal PCs, this judgment does not change.
 
-一方で、常時動いている自宅サーバーや NAS、社内の Linux サーバーに置いて使いたい場合は、Docker のほうが手軽である。Node や uv を入れる必要がなく、更新はイメージの作り直しで済み、データの置き場所もボリュームとして明示できる。
+On the other hand, Docker is easier for people who want to put GAKEI on an always-on home server, a NAS, or a Linux server at work. There is no need to install Node or uv, updating is just rebuilding the image, and the data location can be stated explicitly as a volume.
 
-本線(ADR-0002)も「コンテナイメージは1種類」を前提にしているので、ローカルMVPの段階でイメージを作れるようにしておくことは、本線の方針とも矛盾しない。
+The main track (ADR-0002) also assumes "one container image", so being able to build an image at the local MVP stage does not conflict with the main track either.
 
 ## Decision
 
-1. **リポジトリ直下に `Dockerfile`、`compose.yaml`、`.dockerignore` を置く。** 起動スクリプト(ADR-0012)は引き続き主な導入方法で、Docker はサーバーに置きたい人向けの追加の選択肢とする。
-2. **イメージは多段ビルドで作る。**
-   - 1段目は Node 24 で `npm ci` と `npm run build` を実行し、`frontend/dist` を作る。
-   - 2段目は Python 3.12 の slim イメージに uv で依存関係(開発用を除く、`uv.lock` どおり)を入れ、バックエンドと1段目の `dist` をコピーする。リポジトリと同じ配置(`backend/` と `frontend/dist`)にし、アプリのパス解決を変えない。Node はイメージに含めない。
-   - root 以外のユーザーで動かす。
-   - `HOST=0.0.0.0`、`PORT=8000`、`DATA_DIR=/data` を既定にする。起動コマンドは `python -m app`(ランチャーではない。ビルドとブラウザは不要)。
-   - `amd64` と `arm64` の両方でビルドできること(基底イメージが両方に対応していればよく、~~公開用のマルチアーキテクチャのビルドは行わない~~)。(2026-09-27 改訂: ADR-0021 でリリース時にマルチアーキテクチャビルドを GHCR に push することにした。CI(`ci.yml`)の確認ビルドは引き続き単一アーキテクチャのまま)。
-3. **Compose は1サービスだけにする。** 部品(DB、リバースプロキシ、ComfyUI)は同梱しない。(2026-09-29 注記: ADR-0027 で PostgreSQL を同梱する構成に変わった。コメントアウトで元の SQLite のみの構成に戻せる。)
-   - データは名前付きボリュームを `/data` にマウントする。SQLite、画像、画面で保存した API キーがここに入る。
-   - ホスト側の公開先の既定は `127.0.0.1:8000` にする。コンテナ内は `0.0.0.0` で待ち受けるが、ホストの外には出さない。変数(`GAKEI_BIND`、`GAKEI_PORT`)で変えられる。
-   - リポジトリ直下の `.env` があれば読む(なくても起動する)。ただし `HOST`、`PORT`、`DATA_DIR` はコンテナ用の値で上書きする(ローカルで起動する用の `.env` がそのまま使えるように)。
-   - ホストで動く ComfyUI に届くよう、`host.docker.internal` をホストに向ける。接続先は設定画面で `http://host.docker.internal:8188` を指定する。
-4. **レプリカは1つだけ。** ローカルMVPはジョブの実行を api プロセス内で行い、DB は SQLite なので、複数のコンテナで同じボリュームを共有してはいけない。(2026-09-29 注記: ADR-0027 で PostgreSQL も選べるようになったが、ジョブの実行が api プロセス内である点は変わらないため、この制約は PostgreSQL でも同じ。)
-5. **認証がないことは変わらない。** LAN やインターネットに公開する場合は、利用者が認証付きのリバースプロキシなどを前段に置く。README に明記し、Compose の既定では公開しない。
-6. ~~**イメージをレジストリに公開しない。** 利用者は clone して `docker compose up -d --build` でビルドする。公開は OSS 公開(ADR-0011)の後に改めて検討する。~~(2026-09-27 改訂: ADR-0021 でイメージを GHCR(`ghcr.io/zolgear/gakei`)に公開することにした。この項は ADR-0021 で置き換える。`compose.yaml` は clone してビルドする人向けのまま変えない)
-7. **CI でイメージのビルドと起動を確認する。** Linux で `docker build` し、`FAKE_PROVIDER=1`(ADR-0017)で起動して `/api/capabilities` が応答することを確かめる。(2026-09-30 追記、Issue #43: 起動待ちはログイン不要の `GET /api/health` で行い、その後に `/api/capabilities` も確かめる。イメージの `HEALTHCHECK` も `/api/health` を使う)
+1. **Put `Dockerfile`, `compose.yaml`, and `.dockerignore` at the repository root.** The start script (ADR-0012) remains the main way to set up, and Docker is an additional choice for people who want to run it on a server.
+2. **The image is made with a multi-stage build.**
+   - Stage 1 runs `npm ci` and `npm run build` on Node 24 and produces `frontend/dist`.
+   - Stage 2 installs the dependencies with uv into a Python 3.12 slim image (excluding development ones, exactly as in `uv.lock`), and copies the backend and the `dist` from stage 1. The layout is the same as in the repository (`backend/` and `frontend/dist`), so the app's path resolution does not change. Node is not included in the image.
+   - It runs as a non-root user.
+   - The defaults are `HOST=0.0.0.0`, `PORT=8000`, and `DATA_DIR=/data`. The start command is `python -m app` (not the launcher, since neither a build nor a browser is needed).
+   - It must build on both `amd64` and `arm64` (it is enough that the base images support both; ~~no multi-architecture build for publication~~). (Amended 2026-09-27: ADR-0021 decided to do a multi-architecture build and push it to GHCR at release time. The check build in CI (`ci.yml`) remains single-architecture.)
+3. **Compose has only one service.** No other parts (DB, reverse proxy, ComfyUI) are bundled. (Note 2026-09-29: ADR-0027 changed this to a setup that bundles PostgreSQL. Commenting it out restores the original SQLite-only setup.)
+   - For data, a named volume is mounted at `/data`. SQLite, the images, and the API key saved on the screen go here.
+   - The default published address on the host is `127.0.0.1:8000`. Inside the container it listens on `0.0.0.0`, but it is not exposed outside the host. Variables (`GAKEI_BIND`, `GAKEI_PORT`) can change this.
+   - It reads `.env` at the repository root if there is one (it starts without it too). However, `HOST`, `PORT`, and `DATA_DIR` are overridden with values for the container, so that a `.env` made for running locally can be used as is.
+   - `host.docker.internal` points to the host, so that ComfyUI running on the host can be reached. Set the connection to `http://host.docker.internal:8188` in the settings screen.
+4. **Only one replica.** The local MVP executes jobs inside the api process, and the DB is SQLite, so several containers must not share the same volume. (Note 2026-09-29: ADR-0027 made PostgreSQL selectable, but jobs are still executed inside the api process, so this constraint is the same with PostgreSQL.)
+5. **There is still no authentication.** To expose it to a LAN or the internet, the user puts something in front, such as a reverse proxy with authentication. State this clearly in the README, and do not expose it by default in Compose.
+6. ~~**The image is not published to a registry.** Users clone and build with `docker compose up -d --build`. Publishing will be considered again after the OSS release (ADR-0011).~~ (Amended 2026-09-27: ADR-0021 decided to publish the image to GHCR (`ghcr.io/zolgear/gakei`). ADR-0021 replaces this item. `compose.yaml` stays as it is, for people who clone and build.)
+7. **CI checks that the image builds and starts.** On Linux, run `docker build`, start it with `FAKE_PROVIDER=1` (ADR-0017), and check that `/api/capabilities` responds. (Added 2026-09-30, Issue #43: waiting for startup uses `GET /api/health`, which needs no sign-in, and `/api/capabilities` is checked after that. The image's `HEALTHCHECK` also uses `/api/health`.)
 
 ## Options Considered
 
-| 選択肢 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: 起動スクリプトのみ(現状) | サーバーでも動くが、Node と uv を入れる必要があり、常駐させる仕組み(systemd など)は利用者が用意する |
-| B: Dockerfile と Compose を同梱し、利用者がビルドする(採用) | Docker があれば他に何も要らない。`restart: unless-stopped` で常駐できる |
-| C: B に加えて GHCR にイメージを公開する | clone も不要になるが、リリースの運用と、同梱する依存のライセンス表記(ADR-0011)が必要 |
+| A: Start script only (current state) | Works on a server too, but Node and uv must be installed, and users have to provide their own way to keep it running (such as systemd) |
+| B: Bundle a Dockerfile and Compose file, and let users build (adopted) | With Docker, nothing else is needed. `restart: unless-stopped` keeps it running |
+| C: B plus publishing the image to GHCR | Even cloning becomes unnecessary, but it needs a release process and license notices for the bundled dependencies (ADR-0011) |
 
-| データの置き場所 | 評価 |
+| Data location | Assessment |
 |---|---|
-| A: 名前付きボリューム(採用) | 権限の問題が起きない。バックアップは `docker run` 経由でやや手間 |
-| B: バインドマウント(`./data`) | ホストから直接見えるが、コンテナ内のユーザーとホストのファイル所有者の不一致で書き込めないことがある。README で切り替え方を示す |
+| A: Named volume (adopted) | No permission problems. Backups go through `docker run`, which is a little more work |
+| B: Bind mount (`./data`) | Directly visible from the host, but writes can fail when the user in the container does not match the file owner on the host. The README shows how to switch |
 
 ## Consequences
 
-- サーバーに置く人は Docker だけで動かせる。
-- `.env` を読むので、リポジトリ直下の `.env` にある API キーはコンテナにも渡る。
-- コンテナから見て ComfyUI の接続先はループバックではないので、起動時の警告(ADR-0013)が出る。
-- CI に Docker のビルドが加わり、所要時間が少し延びる。
-- ADR-0012 の Options Considered の C(Docker)は、個人の PC 向けとしては引き続き不採用で、この ADR はサーバー向けの追加の手段として位置づける。
+- People who run it on a server need only Docker.
+- Because `.env` is read, an API key in `.env` at the repository root is also passed to the container.
+- Seen from the container, the ComfyUI connection is not a loopback address, so the startup warning (ADR-0013) appears.
+- CI gains a Docker build and takes a little longer.
+- Option C (Docker) in the Options Considered of ADR-0012 remains not adopted for personal PCs. This ADR is an additional means for servers.
 
 ## Action Items
 
-1. [x] `Dockerfile`、`.dockerignore`、`compose.yaml`
-2. [x] CI にイメージのビルドと起動確認のジョブを追加
-3. [x] README(日本語と英語)に Docker での起動と注意事項を追加、`docs/configuration.md` に補足
-4. [x] CLAUDE.md のコマンドに Docker を追加
+1. [x] `Dockerfile`, `.dockerignore`, `compose.yaml`
+2. [x] Add a CI job that builds the image and checks that it starts
+3. [x] Add starting with Docker and its cautions to the README (Japanese and English), with supplementary notes in `docs/configuration.md`
+4. [x] Add Docker to the commands in CLAUDE.md

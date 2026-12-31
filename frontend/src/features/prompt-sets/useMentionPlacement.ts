@@ -10,14 +10,14 @@ import { computeMentionPlacement, MENTION_POPOVER_MAX_WIDTH, type MentionPlaceme
 const APP_BAR_HEIGHT_FALLBACK = 48
 
 /** App バーの高さ。CSS 変数(`index.css` の `--shell-appbar-h`)から読む。取れなければ既定値。 */
-function getAppBarHeight(): number {
+export function getAppBarHeight(): number {
   const raw = getComputedStyle(document.documentElement).getPropertyValue('--shell-appbar-h')
   const parsed = Number.parseFloat(raw)
   return Number.isFinite(parsed) && parsed > 0 ? parsed : APP_BAR_HEIGHT_FALLBACK
 }
 
 /** 可視領域。`visualViewport` があればそれを使う(スマホのソフトキーボード対策)。 */
-function getViewportBounds(): { top: number; left: number; width: number; height: number } {
+export function getViewportBounds(): { top: number; left: number; width: number; height: number } {
   const vv = window.visualViewport
   if (vv) return { top: vv.offsetTop, left: vv.offsetLeft, width: vv.width, height: vv.height }
   return { top: 0, left: 0, width: window.innerWidth, height: window.innerHeight }

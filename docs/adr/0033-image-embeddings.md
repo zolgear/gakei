@@ -1,123 +1,123 @@
-# ADR-0033: 画像の埋め込み(CLIP 系)で、文章での検索、似た画像、重複の検出、マップを作る
+# ADR-0033: Search by description, similar images, duplicate detection, and a map, built on image embeddings (CLIP family)
 
 **Status:** Proposed
 **Date:** 2026-10-03
 
-2026-10-03 に、ユーザーが次のように指示した。
+On 2026-10-03, the user gave these instructions.
 
-- GAKEI は、手法を限定せずにさまざまなモデルを用意し、利用者に選んでもらう基盤を目指す。
-- CLIP を採らないと決めたのは(ADR-0001、ADR-0024)、初期実装を簡単にするためだけだった。
+- GAKEI aims to be a platform that is not tied to one method: it offers a variety of models and lets users choose.
+- The decision not to adopt CLIP (ADR-0001, ADR-0024) was made only to keep the first implementation simple.
 
-同日、ユーザーが次の事項を決めた。
+On the same day, the user decided the following.
 
-| 項目 | 決定 |
+| Item | Decision |
 |---|---|
-| 作るもの | 文章での画像の検索、似た画像、重複・ほぼ同一の検出、グラフ表示(2D の地図と類似度のネットワークの両方) |
-| エンジン | ローカルの ONNX と、リモートの推論サーバーの両方 |
-| リモート | ローカルの推論サーバー(Infinity 形式)から始める |
-| 同梱するモデル | OpenAI CLIP ViT-B/32 と LY clip-japanese-base |
-| 複数のモデル | (Asset、モデル)ごとにベクトルを保存する。使うのは管理者が選んだ1つ |
-| 保存と検索 | PostgreSQL は pgvector、SQLite は BLOB に保存して numpy で全件と比べる |
+| What to build | Searching images by description, similar images, detection of duplicates and near-duplicates, and a graph view (both a 2D map and a similarity network) |
+| Engine | Both local ONNX and a remote inference server |
+| Remote | Start with a local inference server (Infinity format) |
+| Bundled models | OpenAI CLIP ViT-B/32 and LY clip-japanese-base |
+| Multiple models | Store a vector per (Asset, model). Only the one the administrator chose is used |
+| Storage and search | PostgreSQL uses pgvector. SQLite stores vectors in a BLOB and compares against all of them with numpy |
 
-Issue [#63](https://github.com/zolgear/gakei/issues/63)。
+Issue [#63](https://github.com/zolgear/gakei/issues/63).
 
 ## Context
 
-画像を探す手がかりは、今はキーワードだけである(Run のプロンプト、埋め込みメタ情報、タイトル、タグ。ADR-0024 5章)。
+Today, keywords are the only way to find an image (the run's prompt, embedded metadata, titles, and tags. ADR-0024 section 5).
 
-- プロンプトもタグも無い画像は、キーワードでは見つからない。
-- タグの言葉と検索の言葉が違うと、見つからない(「海辺」と beach など)。
-- 同じような画像を何枚も作っても、見分ける手段が無い。原本が同じ内容なら `ingest` が sha256 で1つにまとめるが(ADR-0004)、1画素でも違えば別の画像になる。
+- An image with no prompt and no tags cannot be found by keyword.
+- If the words in the tags differ from the words in the search, nothing is found (for example, "海辺" (seaside) versus "beach").
+- When many similar images are made, there is no way to tell them apart. If the originals have identical content, `ingest` merges them into one by sha256 (ADR-0004), but a difference of a single pixel makes them separate images.
 
-CLIP 系のモデルは、画像と文章を同じ空間のベクトルにする。ベクトルどうしの近さ(コサイン類似度)で、文章から画像を探したり、似た画像を並べたりできる。モデルは推論だけで使え、CPU でも動く。GAKEI は WD Tagger のために onnxruntime をすでに依存に持っている(ADR-0024 3章)。
+CLIP-family models turn images and text into vectors in the same space. The closeness of two vectors (cosine similarity) makes it possible to find images from text and to list similar images. The models are used for inference only and also run on a CPU. GAKEI already depends on onnxruntime for WD Tagger (ADR-0024 section 3).
 
 ## Decision
 
-### 1. 範囲
+### 1. Scope
 
-- 次の4つを作る。
-  - **文章での検索:** 自然文で画像を探す。結果は類似度の高い順。
-  - **似た画像:** 1枚の画像に近い画像を並べる。
-  - **重複の候補:** 類似度がしきい値以上の画像をグループにまとめて出す。
-  - **マップ:** 2D の地図(似た画像が近くに集まる散布図)と、類似度のネットワーク。
-- 対象は生成画像、アップロード画像、スケッチ。マスクは対象外(ADR-0024 と同じ)。
-- 埋め込みは証跡ではない。来歴の列(`asset`、`run`、`run_input`)には書き込まない。Run でもない(画像 API の実行ではなく、来歴にも加わらない)。
-- 次は今回作らない。
-  - ゼロショットのタグ付け(語彙を用意し、CLIP でタグを選ぶ)。必要になったら ADR-0024 のエンジンとして追加を検討する。
-  - 自動品質採点(ADR-0001 の非ゴールのまま)。
-  - 重複の自動削除。消すのは人で、既存の論理削除を使う。
-  - 埋め込みをもとにしたグループ(ADR-0022)への自動振り分け。集まりを見つけてグループにする案を出し、人が受け入れる「グループの提案」は、自動で振り分けないのでこれに当たらない(2026-10-24 追記、ADR-0056)。
+- Build these four features.
+  - **Search by description:** Find images with natural language. Results are in descending order of similarity.
+  - **Similar images:** List the images close to a given image.
+  - **Duplicate candidates:** Show images whose similarity is at or above a threshold, collected into groups.
+  - **Map:** A 2D map (a scatter plot in which similar images gather near each other) and a similarity network.
+- Generated images, uploaded images, and sketches are covered. Masks are excluded (same as ADR-0024).
+- Embeddings are not provenance. Nothing is written to the provenance columns (`asset`, `run`, `run_input`). They are not runs either (they do not call an image API and do not become part of provenance).
+- The following are not built this time.
+  - Zero-shot tagging (preparing a vocabulary and choosing tags with CLIP). If it becomes necessary, consider adding it as an engine of ADR-0024.
+  - Automatic quality scoring (still a non-goal in ADR-0001).
+  - Automatic deletion of duplicates. A person deletes them, using the existing soft delete.
+  - Automatic sorting into groups (ADR-0022) based on embeddings. "Group suggestions", which finds clusters and proposes them as groups for a person to accept, does not sort automatically and so does not fall under this (added 2026-10-24, ADR-0056).
 
-### 2. エンジン
+### 2. Engines
 
-共通の口(`EmbeddingEngine`)は次の4つだけにする。
+The common interface (`EmbeddingEngine`) has only these four members.
 
-- `model_key`: どのベクトル空間かを表す識別子
-- `dim`: 次元
-- `embed_images(画像の一覧)`
-- `embed_texts(文章の一覧)`
+- `model_key`: an identifier for the vector space
+- `dim`: the number of dimensions
+- `embed_images(list of images)`
+- `embed_texts(list of texts)`
 
-返すベクトルは L2 正規化した float32 にする。ADR-0005 と同じく、モデルごとの違い(前処理、トークナイザー、API の形)はエンジンの中に閉じ込める。
+The returned vectors are L2-normalized float32. As in ADR-0005, differences between models (preprocessing, tokenizer, shape of the API) stay inside the engine.
 
-| エンジン | 実行場所 | 費用 | 初期に用意するもの |
+| Engine | Where it runs | Cost | Provided at first |
 |---|---|---|---|
-| **ローカルの ONNX** | GAKEI のプロセス内(onnxruntime、CPU) | 無料。モデルのダウンロードが要る | OpenAI CLIP ViT-B/32、LY clip-japanese-base |
-| **リモート** | 別のマシンで動く推論サーバー(GPU など) | サーバー次第 | Infinity 形式の `/embeddings` |
-| Fake | `FAKE_PROVIDER=1` とテスト | 無料 | 利用者向けの一覧には出さない |
+| **Local ONNX** | Inside the GAKEI process (onnxruntime, CPU) | Free. The model must be downloaded | OpenAI CLIP ViT-B/32, LY clip-japanese-base |
+| **Remote** | An inference server on another machine (with a GPU, for example) | Depends on the server | `/embeddings` in the Infinity format |
+| Fake | `FAKE_PROVIDER=1` and tests | Free | Not shown in the list for users |
 
-**ローカルの ONNX:**
+**Local ONNX:**
 
-| モデル | 取得元 | サイズ | 言語 | ライセンス |
+| Model | Source | Size | Language | License |
 |---|---|---|---|---|
-| `clip-vit-b32-u8`(既定) | `Xenova/clip-vit-base-patch32` の画像側 `onnx/vision_model_uint8.onnx` と、文章側 fp32 の `onnx/text_model.onnx`。トークナイザー用の `vocab.json` と `merges.txt` | 約 345MB | 英語 | MIT(元の OpenAI CLIP) |
-| `clip-vit-b32` | 同じリポジトリの fp32(`vision_model.onnx`、`text_model.onnx`) | 約 607MB | 英語 | 同上 |
-| `clip-japanese-base` | `line-corporation/clip-japanese-base` の `onnx/clyp_visual.onnx`、`onnx/clyp_textual.onnx`、`onnx/spiece.model` | 約 790MB | 日本語 | Apache-2.0 |
+| `clip-vit-b32-u8` (default) | The image side `onnx/vision_model_uint8.onnx` and the fp32 text side `onnx/text_model.onnx` from `Xenova/clip-vit-base-patch32`. `vocab.json` and `merges.txt` for the tokenizer | About 345MB | English | MIT (the original OpenAI CLIP) |
+| `clip-vit-b32` | fp32 from the same repository (`vision_model.onnx`, `text_model.onnx`) | About 607MB | English | Same as above |
+| `clip-japanese-base` | `onnx/clyp_visual.onnx`, `onnx/clyp_textual.onnx`, and `onnx/spiece.model` from `line-corporation/clip-japanese-base` | About 790MB | Japanese | Apache-2.0 |
 
-- 次元はどれも 512。
-- 2026-10-11 追記: 多言語の `embeddinggemma-2-q8`(768 次元)を候補に加えた。画像の計算に文章側も要るなど、作りの違いは ADR-0044 に書く。
-- 画像とテキストのエンコーダーは、別々のセッションで持つ。
-- ONNX のセッションの作り方は WD Tagger と揃える(ADR-0024 6章、7章)。
-  - 推論のスレッド数は CPU コア数の半分。
-  - 重みの prepacking とメモリパターンを切る。
-  - 読み込む前に、空きメモリとメモリの目安を比べる。
-  - 初回の推論で読み込み、しばらく使わなければ解放する。
-- WD Tagger と同時に読み込まない。1つのモデルが読み込まれている間は、もう一方を待たせる(メモリの小さいマシンで両方を抱えないため)。
-- トークナイザーは、OpenAI CLIP は純 Python の BPE(依存にある `regex` と、`vocab.json`・`merges.txt`)、LY は `sentencepiece`(`spiece.model`)で動かす。transformers、torch、`tokenizers` は入れない(`tokenizers` は huggingface-hub を必須の依存に持ち、入れるとパッケージが 16 個増えるため。2026-10-03 にユーザーが決めた)。
-- 検索の文章に特殊トークンの文字列(`<|endoftext|>`、`[CLS]` など)があっても、特殊トークンとしては扱わず、普通の文字として分割する。
-- 前処理はモデルごとに持つ。
-  - OpenAI CLIP: 短辺 224 に bicubic でリサイズし、中央を切り出す。正規化は CLIP の mean/std。
-  - LY: 長辺 224 に bicubic で縮め、黒の余白を足して 224×224 にする。正規化は ImageNet の mean/std。
-  - 透明な部分は、どのモデルでも白で合成してから RGB にする(WD Tagger と、推定に送る画像に揃える)。
-- 量子化したモデル(`clip-vit-b32-u8` の画像側)は、活性値のスケールをバッチ全体で計算する動的量子化のため、まとめて計算する枚数で値が変わる。同じ画像が、取り込み時と一括実行時で違うベクトルにならないよう、量子化したモデルは常に1枚ずつ計算する。
-- LY の画像側は、まとめて計算しても1枚あたりが速くならない(実測)。これも1枚ずつ計算する。
-- 文章での検索だけのときは、文章側のエンコーダーだけを読み込む(LY では最大 RSS が約 0.92GiB から約 0.58GiB に下がる)。
-- モデルは配布物に含めない。管理者が設定画面のボタンで Hugging Face からダウンロードし、`DATA_DIR/models/clip/<モデル>/` に置く。WD Tagger と同じく、リビジョンを固定し、ファイルごとのハッシュを確かめる。そのために、ダウンローダーとカタログを WD Tagger と共通の部品にする。WD Tagger の置き場所(`DATA_DIR/models/wd/`)は変えない。
-- 英語専用のモデルを選んでいると、日本語で検索してもほとんど当たらない。設定画面と検索画面にそのことを出す(モデルごとに対応言語を持つ)。
+- All of them have 512 dimensions.
+- Added 2026-10-11: The multilingual `embeddinggemma-2-q8` (768 dimensions) was added as an option. How it differs in design, such as needing the text side to compute images, is described in ADR-0044.
+- The image encoder and the text encoder are held in separate sessions.
+- ONNX sessions are created the same way as for WD Tagger (ADR-0024 sections 6 and 7).
+  - The number of inference threads is half the number of CPU cores.
+  - Weight prepacking and the memory pattern are turned off.
+  - Before loading, free memory is compared with the memory estimate.
+  - The model is loaded on the first inference and released after it has not been used for a while.
+- The model is never loaded at the same time as WD Tagger. While one model is loaded, the other waits (so that a machine with little memory does not hold both).
+- Tokenizers: OpenAI CLIP uses a pure Python BPE (`regex`, already a dependency, plus `vocab.json` and `merges.txt`), and LY uses `sentencepiece` (`spiece.model`). transformers, torch, and `tokenizers` are not added (`tokenizers` has huggingface-hub as a required dependency, and adding it would bring in 16 more packages. Decided by the user on 2026-10-03).
+- If the search text contains the string of a special token (`<|endoftext|>`, `[CLS]`, and so on), it is not treated as a special token. It is split as ordinary characters.
+- Each model has its own preprocessing.
+  - OpenAI CLIP: resize the short side to 224 with bicubic and crop the center. Normalize with CLIP's mean/std.
+  - LY: shrink the long side to 224 with bicubic and add black padding to make 224×224. Normalize with ImageNet's mean/std.
+  - For every model, transparent areas are composited on white before converting to RGB (the same as for WD Tagger and for images sent for inference).
+- The quantized model (the image side of `clip-vit-b32-u8`) uses dynamic quantization, which computes the activation scale over the whole batch, so the values change with the number of images computed together. To keep the same image from getting different vectors on import and in a batch run, quantized models always compute one image at a time.
+- The image side of LY gets no faster per image when computing in batches (measured). It also computes one image at a time.
+- When only search by description is in use, only the text encoder is loaded (for LY, the maximum RSS drops from about 0.92GiB to about 0.58GiB).
+- Models are not included in the distribution. The administrator downloads them from Hugging Face with a button on the settings page, and they are placed in `DATA_DIR/models/clip/<model>/`. As with WD Tagger, the revision is pinned and the hash of each file is checked. For this, the downloader and the catalog become components shared with WD Tagger. The WD Tagger location (`DATA_DIR/models/wd/`) does not change.
+- When an English-only model is selected, searching in Japanese finds almost nothing. The settings page and the search page say so (each model records the languages it supports).
 
-**リモート(Infinity 形式):**
+**Remote (Infinity format):**
 
-- 画像は `POST {Base URL}/embeddings` に、`{"model": ..., "modality": "image", "input": [data URI]}` で送る。テキストは `modality` を付けずに送る(OpenAI の embeddings と同じ形)。
-- 送る画像は thumb(512px)を JPEG にしたもの。原本は送らない(ADR-0024 3章と同じ考え)。
-- 1回のリクエストに、画像を最大 32 枚まとめて送る(Issue #71。2026-10-04 追記)。
-  - RTX 3060 の Infinity 単体で、32 枚まとめると1枚あたり約 17ms、1枚ずつでは約 37ms だった。8 枚ずつ送っていたときの GAKEI の一括実行は、1枚あたり約 74ms だった。
-  - 量子化したモデルを1枚ずつ計算する規則(上記)は、ローカルの ONNX のためのもので、リモートには当てはめない。Infinity は届いたリクエストをサーバー側でバッチにまとめ直すので、こちらが1枚ずつ送ってもバッチの大きさは揃わない。値が揺れるかどうかは、推論サーバーとモデルの性質になる。
-  - 遅さの主な原因は、計算のたびに HTTP クライアントを作り直し、そのたびに SSL の証明書を読み込んでいたことだった(Windows で1回約 170ms。8 枚ずつなら1枚あたり約 21ms)。SSL のコンテキストはプロセスで1つを使い回す。
-  - thumb の読み込みとデコードは複数のスレッドで並列に行う。推論サーバーの応答を待つ間に、worker は次の分の thumb を読み、知覚ハッシュ(12章)も作っておく(5章)。JPEG への変換は1枚あたり 1ms 未満なので直列のままにする。
-  - 同じ RTX 3060 で、合成した 600 枚の一括実行は1枚あたり約 42ms から約 8ms になった。同じ画像を JPEG にしておいて Infinity に送るだけの時間は約 7ms。
-- 接続先(Base URL とキー)は、「LLM の接続先」(ADR-0032)から選ぶ。形式(今は `infinity` だけ)とモデル名は、埋め込みの設定に持つ。
-  - 埋め込みの設定は、`register_usage("embedding", ...)` で使っている接続先を答える。使用中の接続先は削除できない。
-- 画面には、選んだ接続先に画像と検索の文章が送られることを書く。
-- vLLM などの他の形式は、要望があれば形式を足す。
+- Images are sent to `POST {Base URL}/embeddings` as `{"model": ..., "modality": "image", "input": [data URI]}`. Text is sent without `modality` (the same shape as OpenAI's embeddings).
+- The image sent is the thumb (512px) converted to JPEG. The original is not sent (the same idea as ADR-0024 section 3).
+- One request carries up to 32 images (Issue #71. Added 2026-10-04).
+  - With Infinity alone on an RTX 3060, batches of 32 took about 17ms per image, and one at a time took about 37ms. A GAKEI batch run that sent 8 at a time took about 74ms per image.
+  - The rule that quantized models compute one image at a time (above) is for local ONNX and does not apply to remote. Infinity regroups incoming requests into batches on the server side, so sending one at a time from here would not make the batch size constant. Whether the values vary is a property of the inference server and the model.
+  - The main cause of the slowness was that the HTTP client was recreated for every computation, and the SSL certificates were loaded each time (about 170ms each time on Windows. With 8 at a time, about 21ms per image). One SSL context is now reused throughout the process.
+  - Thumbs are read and decoded in parallel on several threads. While waiting for the inference server to respond, the worker reads the thumbs for the next batch and also prepares their perceptual hashes (section 12), as described in section 5. Conversion to JPEG takes less than 1ms per image, so it stays serial.
+  - On the same RTX 3060, a batch run over 600 synthetic images went from about 42ms to about 8ms per image. Just sending the same images, already converted to JPEG, to Infinity takes about 7ms.
+- The connection (Base URL and key) is chosen from "LLM connections" (ADR-0032). The format (only `infinity` for now) and the model name are part of the embedding settings.
+  - The embedding settings report the connection they use through `register_usage("embedding", ...)`. A connection in use cannot be deleted.
+- The page states that images and search text are sent to the selected connection.
+- Other formats, such as vLLM, are added if requested.
 
-### 3. モデルの選択と、ベクトル空間の識別
+### 3. Choosing a model, and identifying the vector space
 
-- 使うモデル(エンジン + モデル)は、管理者がインスタンス全体で1つ選ぶ。検索、似た画像、重複、マップは、すべてこのモデルのベクトルを使う。
-- ベクトルは `model_key` ごとに保存し、同じ `model_key` のベクトルどうしだけを比べる。
-  - ローカル: `onnx:<モデル>@<リビジョン>`。リビジョンを変えたら別の空間とみなす。
-  - リモート: `remote:<接続先の id>:<モデル名>`。接続先の Base URL を変えても、同じ id なら同じ空間とみなす。変えた先のモデルが違うなら、管理者がベクトルを消して計算し直す(画面に書く)。
-- モデルを切り替えても、前のモデルのベクトルは消さない。戻したときは計算し直さずに使える。管理者は、モデルごとにベクトルを削除できる。
+- The administrator chooses one model (engine + model) for the whole instance. Search, similar images, duplicates, and the map all use the vectors of this model.
+- Vectors are stored per `model_key`, and only vectors with the same `model_key` are compared.
+  - Local: `onnx:<model>@<revision>`. A different revision counts as a different space.
+  - Remote: `remote:<connection id>:<model name>`. Even if the connection's Base URL changes, the same id counts as the same space. If the new endpoint has a different model, the administrator deletes the vectors and computes them again (the page says so).
+- Switching models does not delete the previous model's vectors. After switching back, they can be used without recomputing. The administrator can delete vectors per model.
 
-### 4. 保存
+### 4. Storage
 
 ```
 asset_embedding(
@@ -125,7 +125,7 @@ asset_embedding(
   model_key VARCHAR(200) NOT NULL,
   status VARCHAR(16) NOT NULL,       -- queued | running | succeeded | failed
   dim INTEGER NULL,
-  vector BLOB NULL,                  -- float32 リトルエンディアン、L2 正規化済み
+  vector BLOB NULL,                  -- float32 little-endian, L2-normalized
   error TEXT NULL,
   requested_at TIMESTAMPTZ NULL,
   finished_at TIMESTAMPTZ NULL,
@@ -135,267 +135,267 @@ asset_embedding(
 INDEX (model_key, status)
 ```
 
-- `vector`(BLOB)が正本で、SQLite と PostgreSQL のどちらでも持つ(ADR-0027 の「両方で同じ動作」)。
-- **pgvector:** PostgreSQL で拡張 `vector` を使えるときは、次元を決めない `embedding vector` 列も持つ。書き込むときは BLOB と同じ値を入れる。
-  - 拡張はマイグレーションで `CREATE EXTENSION IF NOT EXISTS vector` を SAVEPOINT の中で試す。権限が無い、拡張が入っていないなどで失敗したら、列は足さずに続ける。起動時に列の有無を見て、検索の方式(pgvector か numpy)を決める(画面には出さない。8章)。
-  - 後から拡張を入れた場合のために、起動時に列が無く拡張を作れるなら列を足し、BLOB から埋める。
-  - インデックスは、使うモデルごとの部分 HNSW インデックスにする: `USING hnsw ((embedding::vector(<次元>)) vector_cosine_ops) WHERE model_key = '<model_key>'`。モデルを選んだとき(起動時と設定の保存時)に `IF NOT EXISTS` で作る。
-  - ORM のモデルには `embedding` 列を載せず、SQL で読み書きする(SQLite と同じモデルを保つため)。
-- Asset の論理削除ではベクトルを消さない。検索のときに `deleted_at IS NULL` で除く。元に戻したときに計算し直さずに済む。
-- 元に戻したとき(`POST /api/assets/{id}/restore`)は、取り込み時の自動実行と同じ条件で、使うモデルのベクトルが無い(行が無い、または失敗)ときだけ計算する。計算済み・待ち行列にあるなら何もしない(ADR-0046 4章)。
-- `migrate_to_postgres`(ADR-0027)は `asset_embedding` も移す。`embedding` 列は移行先で BLOB から作る。
+- `vector` (BLOB) is the authoritative copy, kept on both SQLite and PostgreSQL ("the same behavior on both" in ADR-0027).
+- **pgvector:** When the `vector` extension is available on PostgreSQL, the table also has an `embedding vector` column with no fixed dimension. Writes put the same values in it as in the BLOB.
+  - The migration tries `CREATE EXTENSION IF NOT EXISTS vector` inside a SAVEPOINT. If that fails, for example because of missing privileges or because the extension is not installed, the migration continues without adding the column. At startup, GAKEI checks whether the column exists and decides the search method (pgvector or numpy) (not shown on screen. Section 8).
+  - To handle an extension installed later, at startup GAKEI adds the column and fills it from the BLOB if the column is missing and the extension can be created.
+  - The index is a partial HNSW index per model in use: `USING hnsw ((embedding::vector(<dim>)) vector_cosine_ops) WHERE model_key = '<model_key>'`. It is created with `IF NOT EXISTS` when the model is selected (at startup and when settings are saved).
+  - The ORM model does not include the `embedding` column. It is read and written with SQL (to keep the same model as SQLite).
+- Soft-deleting an Asset does not delete its vector. Searches exclude it with `deleted_at IS NULL`. If the Asset is restored, nothing has to be recomputed.
+- When an Asset is restored (`POST /api/assets/{id}/restore`), a vector is computed under the same conditions as the automatic run on import, and only if the model in use has no vector for it (no row, or failed). If it is already computed or queued, nothing happens (ADR-0046 section 4).
+- `migrate_to_postgres` (ADR-0027) also moves `asset_embedding`. The `embedding` column is built from the BLOB at the destination.
 
-### 5. 計算のタイミング
+### 5. When vectors are computed
 
-ADR-0024 4章と同じ形にする。
+This has the same shape as ADR-0024 section 4.
 
-- **待ち行列:** `asset_embedding.status = 'queued'` の行そのもの。
-  - プロセス内の worker(`worker/embedder.py`。Annotator とは別)が、使うモデルの行をまとめて取り、thumb を読んでバッチで推論する。
-    - 取る件数は 8 件と、エンジンが1回にまとめる枚数(リモートは 32 枚)の大きいほう。
-    - 推論している間に、次の分を取って thumb を読み、デコードと知覚ハッシュの計算を済ませておく。止めるときに先に取った分は `queued` に戻す。
-  - 起動時に `running` の行を `queued` に戻す。
-  - 失敗したら `failed` と理由を記録し、自動では再試行しない。
-  - 使うモデル以外の `queued` の行は、そのモデルが選ばれるまで取り出さない。
-- **取り込み時の自動実行:** 管理者設定でオンにすると(埋め込みを有効にしたときの既定はオン)、生成の出力、アップロード、スケッチの取り込みのたびに、使うモデルの行を待ち行列に入れる。入れる場所は、自動タイトル・タグと同じ所を1つの関数にまとめる。
-- **一括実行:** 使うモデルのベクトルが無い画像(削除済みとマスクを除く)をまとめて待ち行列に入れる。実行前に件数を示す。モデルを切り替えた直後は、これを促す。
-- **1枚ずつの再計算:** Asset の詳細から行う。
-- ローカルのエンジンは回数の上限を持たない。リモートのエンジンは、1回に送る件数の上限と時間切れだけを持つ(費用がかからない手元のサーバーを想定するため。従量課金の API を足すときに、ADR-0024 と同じ1時間の上限を検討する)。
+- **Queue:** The rows with `asset_embedding.status = 'queued'` are the queue.
+  - A worker inside the process (`worker/embedder.py`, separate from the Annotator) takes several rows of the model in use at once, reads the thumbs, and runs inference in a batch.
+    - It takes 8 rows or the number the engine handles in one batch (32 images for remote), whichever is larger.
+    - While inference is running, it takes the next rows, reads their thumbs, and finishes decoding and computing perceptual hashes. On shutdown, rows taken in advance go back to `queued`.
+  - At startup, rows in `running` go back to `queued`.
+  - On failure, `failed` and the reason are recorded, and there is no automatic retry.
+  - `queued` rows of a model that is not in use are not taken until that model is selected.
+- **Automatic run on import:** When turned on in the admin settings (on by default once embeddings are enabled), every ingestion of a generation output, upload, or sketch queues a row for the model in use. The place that queues it is one function shared with automatic titles and tags.
+- **Batch run:** Queues all images that have no vector for the model in use (excluding deleted images and masks). The count is shown before running. Right after switching models, the page prompts for this.
+- **Recomputing one image:** Done from the Asset details.
+- The local engine has no limit on the number of calls. The remote engine has only a limit on items per request and a timeout (because it assumes the user's own server, which costs nothing per call. When a pay-per-use API is added, consider the same hourly limit as ADR-0024).
 
-### 6. 検索
+### 6. Search
 
-- 見える範囲(ADR-0025。認証モードでは本人のものだけ)と削除済みの除外で絞ってから、上位 k 件を取る。他人の画像は、似た画像にも重複にもマップにも出さない。
-- **SQLite(と pgvector の無い PostgreSQL):** 使うモデルのベクトルを行列としてメモリに持ち、numpy で全件と内積を取る。書き込むたびにモデルごとの版を上げ、行列を読み直す。個人の規模(数万枚)では十分速い。
-- **pgvector:** `ORDER BY embedding::vector(<次元>) <=> :q LIMIT k` に見える範囲の条件を付ける。絞り込みで件数が足りなくならないよう、`hnsw.iterative_scan` を有効にする。
-- 両方の方式で同じテストを通す。
-- **重複の候補:** 類似度がしきい値(既定 0.95。実機で確かめて決め直す)以上の組を、union-find でグループにまとめる。しきい値は画面で変えられる。量子化したモデルは fp32 と比べて値が揺れる(11章)ので、しきい値はモデルごとに既定を持てるようにする。
-  - 2026-10-03 改訂: 判定には知覚ハッシュも使い、グループは代表との類似度で作る(12章)。union-find はやめる。
-- **キーワード検索との関係:** 今のキーワード検索(`GET /api/search`)はそのまま残す。文章での検索は別の API にし、画面では切り替えて使う。2つの結果を混ぜる順位づけは、今回は作らない。
-- **画像で探す(2026-10-04 追記、ユーザーの指示):** 手元の画像を、Asset に取り込まずに検索の起点にできる。
-  - 画像も、そのベクトルも保存しない(Asset の行、埋め込みの行、原本と派生のファイルを作らない)。メモリの中だけで扱い、応答を返したら捨てる。検索の文章と違い、ベクトルも覚えない(画像は毎回違うため)。
-  - 確かめ方は取り込み(`POST /api/assets` の `kind=upload`)と同じ: 50MB 未満、PNG / JPEG / WebP、実際に展開して読めること。加えて、展開する前の寸法で画素数を Pillow の既定の上限(`Image.MAX_IMAGE_PIXELS`、約 8950 万画素)までに絞り、超えたら 413(展開の爆弾を避ける)。大きな画像の展開はメモリを使うので、同時に扱うのは1枚だけにする。
-  - 取り込み済みの同じ画像と同じベクトルになるよう、thumb と同じ作り方(長辺 512px の WebP にして読み直す)で縮め、透明な部分を白で合成してから、使うモデルの画像側で1枚だけ計算する。利用者が待っているので、文章での検索と同じ優先の区間(2章の `ModelResidency`)で推論する。画像側をまだ読み込んでいなければ読み込む(メモリが足りなければ 503)。
-  - リモートのエンジンでは、縮めた画像が推論サーバーに送られる。画面にそう書く(capabilities の `engine` で出し分ける)。
-  - 見える範囲(ADR-0025)で絞るのは、文章での検索と同じ。
+- Results are narrowed to what the user can see (ADR-0025. In authentication mode, only the user's own images) and deleted images are excluded, and then the top k are taken. Other people's images appear in neither similar images, duplicates, nor the map.
+- **SQLite (and PostgreSQL without pgvector):** The vectors of the model in use are held in memory as a matrix, and numpy takes the inner product with all of them. Every write raises a per-model version, and the matrix is reloaded. This is fast enough at a personal scale (tens of thousands of images).
+- **pgvector:** `ORDER BY embedding::vector(<dim>) <=> :q LIMIT k` with the visibility conditions added. `hnsw.iterative_scan` is enabled so that filtering does not leave too few results.
+- Both methods must pass the same tests.
+- **Duplicate candidates:** Pairs whose similarity is at or above a threshold (default 0.95, to be decided again after checking on real hardware) are merged into groups with union-find. The threshold can be changed on screen. The values of a quantized model vary compared with fp32 (section 11), so each model can have its own default threshold.
+  - Amended 2026-10-03: The decision also uses perceptual hashes, and groups are formed by similarity to a representative (section 12). union-find is dropped.
+- **Relation to keyword search:** The existing keyword search (`GET /api/search`) stays as it is. Search by description is a separate API, and the user switches between the two on screen. Ranking that mixes the two results is not built this time.
+- **Search by image (added 2026-10-04, at the user's instruction):** An image at hand can be the starting point of a search without being ingested as an Asset.
+  - Neither the image nor its vector is stored (no Asset row, no embedding row, no original or derived files). It is handled only in memory and discarded once the response is returned. Unlike search text, the vector is not cached either (because the image is different every time).
+  - Validation is the same as for ingestion (`kind=upload` on `POST /api/assets`): under 50MB, PNG / JPEG / WebP, and actually decodable. In addition, the pixel count, taken from the dimensions before decoding, is limited to Pillow's default (`Image.MAX_IMAGE_PIXELS`, about 89.5 million pixels), and anything over it gets a 413 (to avoid decompression bombs). Decoding a large image uses memory, so only one image is handled at a time.
+  - So that it gets the same vector as the same image already in GAKEI, the image is shrunk the same way as a thumb (converted to a WebP of 512px on the long side and read back), transparent areas are composited on white, and the image side of the model in use computes just that one image. Because the user is waiting, inference runs in the same priority section as search by description (`ModelResidency` in section 2). If the image side is not loaded yet, it is loaded (503 if there is not enough memory).
+  - With the remote engine, the shrunk image is sent to the inference server. The page says so (depending on `engine` in capabilities).
+  - Narrowing to what the user can see (ADR-0025) is the same as for search by description.
 
 ### 7. API
 
-| メソッドとパス | 内容 | 権限 |
+| Method and path | Content | Permission |
 |---|---|---|
-| `GET /api/search/semantic?q=&limit=` | 文章での検索。Asset の要約と類似度 | 利用者 |
-| `GET /api/assets/{id}/similar?limit=` | 似た画像 | 利用者(その Asset が見えること) |
-| `POST /api/search/similar-image?limit=&group_id=&tag=&kind=` | 画像で探す(multipart の `file`)。画像は保存しない。応答は Asset の要約と類似度。大きすぎれば 413、読めなければ 422、推論できなければ 503。`tag` は繰り返せて AND(2026-10-04) | 利用者 |
-| `GET /api/embeddings/duplicates?threshold=` | 重複の候補のグループ | 利用者 |
-| `GET /api/embeddings/graph?k=&limit=&group_id=&tag=` | マップの元データ。ノードと、k 近傍の辺と類似度。`tag` は繰り返せて、すべてのタグが付いた画像だけ(AND。2026-10-04)。上限を超えたときの抽出方法 `sampling` は ADR-0057(2026-11-01) | 利用者 |
-| `POST /api/assets/{id}/embedding` | 1枚の再計算 | 利用者(その Asset が見えること) |
-| `GET /api/settings/embeddings` | 設定、モデルの状態、件数 | 利用者 |
-| `PATCH /api/settings/embeddings` | 設定の変更 | 管理者 |
-| `POST /api/settings/embeddings/onnx/download`、`DELETE /api/settings/embeddings/onnx/{model}` | モデルのダウンロードと削除 | 管理者 |
-| `POST /api/settings/embeddings/backfill` | 一括実行 | 管理者 |
-| `DELETE /api/settings/embeddings/vectors/{model_key}` | モデルごとのベクトルの削除 | 管理者 |
+| `GET /api/search/semantic?q=&limit=` | Search by description. Asset summaries and similarity | User |
+| `GET /api/assets/{id}/similar?limit=` | Similar images | User (who can see that Asset) |
+| `POST /api/search/similar-image?limit=&group_id=&tag=&kind=` | Search by image (multipart `file`). The image is not stored. The response has Asset summaries and similarity. 413 if too large, 422 if unreadable, 503 if inference is not possible. `tag` can be repeated and means AND (2026-10-04) | User |
+| `GET /api/embeddings/duplicates?threshold=` | Groups of duplicate candidates | User |
+| `GET /api/embeddings/graph?k=&limit=&group_id=&tag=` | Source data for the map: nodes, plus k-nearest-neighbor edges and their similarity. `tag` can be repeated, and only images with all of the tags are included (AND. 2026-10-04). For `sampling`, the method used when the limit is exceeded, see ADR-0057 (2026-11-01) | User |
+| `POST /api/assets/{id}/embedding` | Recompute one image | User (who can see that Asset) |
+| `GET /api/settings/embeddings` | Settings, model status, counts | User |
+| `PATCH /api/settings/embeddings` | Change the settings | Administrator |
+| `POST /api/settings/embeddings/onnx/download`, `DELETE /api/settings/embeddings/onnx/{model}` | Download and delete a model | Administrator |
+| `POST /api/settings/embeddings/backfill` | Batch run | Administrator |
+| `DELETE /api/settings/embeddings/vectors/{model_key}` | Delete vectors per model | Administrator |
 
-- capabilities に、埋め込みが使えるか、使うモデル、日本語に対応するかを足し、画面の出し分けに使う。
-  - 2026-10-04 追記: 使うエンジン(`engine`: `onnx` / `remote`。使えないときは null)も返す。画像で探すときに「推論サーバーに送られる」と書くかどうかに使う(管理者でなくても分かるように)。
-- MCP には、画像で探すツールを今は足さない。
-- 埋め込みを無効にしている間は、検索系の API は 409 を返し、画面からは入口を隠す(無効な機能は利用者の画面から隠す)。
-- **MCP(ADR-0023):** `search_assets` に `mode`(`keyword` / `semantic`)を足す。読み取り専用のツール `find_similar_assets` を足す。`get_capabilities` で使えるかを返す。
+- capabilities gains whether embeddings are usable, the model in use, and whether it supports Japanese. The UI uses these to decide what to show.
+  - Added 2026-10-04: It also returns the engine in use (`engine`: `onnx` / `remote`, or null when not usable). Search by image uses it to decide whether to say "sent to the inference server" (so that non-administrators can also tell).
+- No tool for searching by image is added to MCP for now.
+- While embeddings are disabled, the search APIs return 409 and the UI hides the entry points (disabled features are hidden from users' screens).
+- **MCP (ADR-0023):** `search_assets` gains `mode` (`keyword` / `semantic`). A read-only tool, `find_similar_assets`, is added. `get_capabilities` returns whether the feature is usable.
 
-### 8. 画面
+### 8. UI
 
-- **管理者設定「埋め込み」**(`/settings/embeddings`。ADR-0031 の「接続」型のページで、上部の「保存」でまとめて送る)
-  - 有効化、エンジン(ローカル / リモート)
-  - ローカル: モデルの選択、ダウンロードと削除、サイズとメモリの目安、対応言語
-  - リモート: 接続先(「LLM の接続先」へのリンクつき)、モデル名、形式
-  - 取り込み時の自動実行、未計算の件数と一括実行(その場で実行。保存していない変更がある間は押せない)
-  - モデルごとの保存済みの件数と、ベクトルの削除
-  - 検索の方式(pgvector / numpy)は画面に出さない(利用者が画面から変えられない情報のため。2026-10-03 改訂)。`GET /api/settings/embeddings` と capabilities の `index_backend` で確かめられ、`docs/embeddings.md` に書く。
-- **検索:** 検索ページに「キーワード / 意味」の切り替えを置く。URL に残す(`mode=semantic`)。
-  - 2026-10-04 追記(ユーザーの指示): サイドバーの検索パネル(App バーの虫眼鏡と `/` キーで開く)にも同じ切り替えを置く。意味では文章での検索をデバウンスで行い、画像を近い順に並べ、「すべての結果を見る」で `/search?q=…&mode=semantic` を開く。英語向けのモデルで日本語を入れたときの注記も同じに出す。パネルの方式は URL に置かず、ブラウザ(localStorage の `gakei:search-panel-mode`)に覚える(検索ページは URL の `mode` が正)。
-  - 2026-10-04 追記(ユーザーの指示): 検索ページの意味のときに「画像で探す」を置く(6章)。ファイルを選ぶ、画面に落とす、貼り付ける(Ctrl/Cmd+V)のどれでも探せる。選んだ画像の縮小と「×」(外す)を出し、結果は類似度つきで並べる。手元のファイルなので URL にも履歴にも残さず、再読み込みで消えることと、画像を保存しないこと(リモートなら推論サーバーに送られること)を、操作のすぐ下に書く。文章で検索し直す、方式を切り替えると、画像での検索はやめる。サイドバーのパネルの意味のときにも「画像で探す」を置き(選ぶ・落とす)、選んだ画像を検索ページへ渡してそこで探す(パネルは狭いので結果は出さない。`File` はメモリの中で受け渡し、URL や履歴の state には載せない)。
-- **ビューア:** 情報欄に「似た画像」(上位 12 件)を置き、続きは検索ページ(`?similar=<id>`)で見る。
-- **重複の候補:** ストックからたどれるページ。グループごとに並べ、比べて、要らないものを論理削除できる。
-- **マップ**(`/map`)。2026-10-11 に、マップの見せ方(立体と平面、タブとの関係、カメラと操作、距離の取り方、マップの中の意味検索)は ADR-0047 に移した。以下はそれ以前の決定で、入口・絞り込み・覚える値・選択カードとプレビューパネルの扱いは今も生きている。入口は App バーの上部のメニューで、「生成」「履歴」「マップ」の順に並べる(埋め込みが使えないときは「マップ」を出さない)。タブを2つ持ち、「ネットワーク」を先頭にして既定にする(URL は既定を省き、地図は `view=map`)。
-  - **ネットワーク:** 画像をノード、類似度がしきい値以上の組を辺にし、力学モデル(d3-force)で配置して canvas に描く。系列(ADR-0003)の辺も重ねて出せる。
-  - **地図:** 2D の配置をブラウザで計算し(umap-js)、サムネイルを canvas に並べる。サーバーは k 近傍(各行に自分自身を距離 0 で含める)を返し、ブラウザは `setPrecomputedKNN` で渡す。サーバーに UMAP の重い依存(numba など)を入れないため。
-    - 近傍を渡せば、umap-js は元のベクトルを使わない(点の数だけを使う)。そのため、API は PCA の座標を返さない。
-    - 毎回同じ配置にするため、乱数に種を与える。2000 点で約 7 秒かかる(Pi 5 の node の実測)ので、`initializeFit` と `step` で少しずつ描くか、エポック数を減らす。
-  - グループとタグで絞り込める。タグは複数を選べて、すべてのタグが付いた画像だけを並べる(AND。URL は繰り返しの `tag=`)。ノードの数には上限を設け、超えたら絞り込みを促す。
-  - 2026-10-04 改訂(ユーザーの指示): 入口をアイコンレールから App バーの上部のメニュー(生成・履歴・マップ)へ移した。既定のタブを地図からネットワークに改めた。タグの絞り込みを1つから複数(AND)に広げた。
-  - 2026-10-04 追記(ユーザーの指示): 利用者が選んだ値のうち、タブ・近傍の数・上限・類似度のしきい値・系列の辺の表示をブラウザ(localStorage の `gakei:map-prefs`、版つきの JSON)に覚える。グループ・タグ・選んだ画像はデータに依存するので覚えず、URL だけに置く。優先は URL > 覚えた値 > 既定。開いた時点では覚えた値を URL に書き足さない(URL は明示した値だけを持ち、履歴も増やさない)。値を変えたときは、変えた項目だけを覚えた値に重ねる(リンクで開いた URL の値までは覚えない)。設定「表示」の「ブラウザに保存した設定」(ADR-0031 2章)で消せる。
-  - 2026-10-04 追記(ユーザーの指示): マップを開いている間は、サイドバーのパネル(系列グラフなど。マップの選択とは連動しない)を自動で畳む。利用者が覚えさせたパネルの選択(`gakei:selected-panel`)は書き換えず、マップを離れたら元のパネルに戻す。マップの上でアイコンレールから明示的に開いたときは、その訪問の間だけそれに従う(保存しない。`shell/panelVisibility.ts`)。「系列の辺を重ねる」の凡例は、canvas と同じ見た目(破線 + 子の側の塗った矢じり、`--color-edit`)にする。選択カードに「系列グラフ」(`/lineage/:assetId`)へのリンクと、右上に「↗」(大きく表示)を置く。「↗」はマップの上に詳細のパネルを重ねる(デスクトップは右側、768px 未満は下からのシート)。パネルには大きな画像(`variant=preview`)と、ビューアの情報欄を縮めたもの(タイトル・種類・寸法・形式・サイズ・作成日時・タグ・生成元の Run のプロンプト、無ければ画像に埋め込まれたプロンプト)と、「系列グラフ」「似た画像を検索で見る」を出す。カードの小さな画像とパネルの大きな画像は、押すとビューア(`/assets/:id`)を開く(「ビューアで開く」の文字のリンクは置かない。名前は aria-label と title に持たせ、キーボードで焦点を当てられる)。読むだけで、編集はビューアで行う。「↙」か Esc で小さなカードに戻る(Esc は、まずパネルを畳み、次に選択を外す)。パネルの上の操作はマップを動かさない。開閉はブラウザに覚える(`gakei:map-prefs` の `previewOpen`。項目を足しただけなので版は 1 のまま): 一度「↗」で広げると、別の画像を選んでもパネルで出し、次に開いたときも選べばパネルで出す。「↙」と Esc はどちらも畳んだことを覚える(Esc だけ「この選択の間だけ畳む」にすると、同じ見た目の操作で次の選択の結果が変わり分かりにくいため)。選択を外す(「×」や何も無い所を押す)のは開閉を変えない。覚えた開閉で開いたときは canvas の焦点を奪わず、「↗」で広げたときだけパネルの閉じるボタンへ焦点を移す。
-- 狭い幅(768px 未満)でも一通り操作できること(ADR-0009)。マップは、パンとズームとタップでの選択ができればよい。
+- **"Embeddings" in the admin settings** (`/settings/embeddings`. A page of the "connection" type in ADR-0031, submitted as a whole with "Save" at the top)
+  - Enable switch, engine (local / remote)
+  - Local: model selection, download and delete, size and memory estimate, supported languages
+  - Remote: connection (with a link to "LLM connections"), model name, format
+  - Automatic run on import, the count of images not yet computed, and the batch run (runs immediately. It cannot be pressed while there are unsaved changes)
+  - Stored count per model, and deleting vectors
+  - The search method (pgvector / numpy) is not shown on screen (because users cannot change it from the UI. Amended 2026-10-03). It can be checked with `index_backend` in `GET /api/settings/embeddings` and capabilities, and is described in `docs/embeddings.md`.
+- **Search:** The search page gets a "Keyword / Semantic" switch. It is kept in the URL (`mode=semantic`).
+  - Added 2026-10-04 (at the user's instruction): The search panel in the sidebar (opened with the magnifying glass in the app bar or the `/` key) gets the same switch. "Semantic" runs a debounced search by description, lists images closest first, and "View all results" opens `/search?q=…&mode=semantic`. The note about entering Japanese with an English model is shown the same way. The panel's mode is not put in the URL. It is remembered in the browser (`gakei:search-panel-mode` in localStorage) (on the search page, `mode` in the URL is authoritative).
+  - Added 2026-10-04 (at the user's instruction): "Search by image" is available under "Semantic" on the search page (section 6). The user can choose a file, drop it on the page, or paste it (Ctrl/Cmd+V). The page shows a small version of the chosen image with a "×" (remove), and lists the results with their similarity. Because it is a local file, it is kept in neither the URL nor the history. Right below the control, the page says that the image disappears on reload and that it is not stored (and, for remote, that it is sent to the inference server). Searching again by text or switching the mode ends the search by image. "Semantic" in the sidebar panel also has "Search by image" (choose or drop). It passes the chosen image to the search page and searches there (the panel is narrow, so it shows no results. The `File` is passed in memory and is not put in the URL or the history state).
+- **Viewer:** The information pane shows "Similar images" (top 12). The rest is on the search page (`?similar=<id>`).
+- **Duplicate candidates:** A page reached from the stock. It lists the groups, and the user can compare images and soft-delete the ones not needed.
+- **Map** (`/map`). On 2026-10-11, how the map is shown (3D and flat, how that relates to the tabs, camera and controls, how distance is computed, and semantic search inside the map) moved to ADR-0047. What follows is the earlier decision. The parts about the entry point, filters, remembered values, the selection card, and the preview panel are still in effect. The entry point is the menu at the top of the app bar, in the order "Studio", "History", "Map" (when embeddings are not usable, "Map" is not shown). There are two tabs. "Network" comes first and is the default (the URL omits the default, and the map tab is `view=map`).
+  - **Network:** Images are nodes, and pairs whose similarity is at or above a threshold are edges. The layout uses a force model (d3-force) and is drawn on a canvas. Lineage (ADR-0003) edges can be overlaid.
+  - **Map:** The 2D layout is computed in the browser (umap-js), and thumbnails are placed on a canvas. The server returns the k nearest neighbors (each row includes the image itself at distance 0), and the browser passes them with `setPrecomputedKNN`. This avoids putting UMAP's heavy dependencies (numba and others) on the server.
+    - Given the neighbors, umap-js does not use the original vectors (only the number of points). The API therefore does not return PCA coordinates.
+    - The random number generator is seeded so that the layout is the same every time. 2000 points take about 7 seconds (measured with node on a Pi 5), so either draw gradually with `initializeFit` and `step`, or reduce the number of epochs.
+  - The map can be filtered by group and tag. Several tags can be selected, and only images with all of them are shown (AND. In the URL, a repeated `tag=`). The number of nodes has a limit, and when it is exceeded the page asks the user to filter.
+  - Amended 2026-10-04 (at the user's instruction): The entry point moved from the icon rail to the menu at the top of the app bar (Studio, History, Map). The default tab changed from the map to the network. Tag filtering was widened from one tag to several (AND).
+  - Added 2026-10-04 (at the user's instruction): Of the values the user chooses, the tab, number of neighbors, limit, similarity threshold, and display of lineage edges are remembered in the browser (`gakei:map-prefs` in localStorage, versioned JSON). The group, tags, and selected image depend on the data, so they are not remembered and are kept only in the URL. The order of precedence is URL > remembered value > default. Opening the map does not add remembered values to the URL (the URL holds only explicit values, and no history entries are added). When a value is changed, only the changed item is merged into the remembered values (values from a URL opened through a link are not remembered). They can be cleared with "Settings stored in this browser" under "Display" in the settings (ADR-0031 section 2).
+  - Added 2026-10-04 (at the user's instruction): While the map is open, the sidebar panel (the lineage graph and so on, which is not linked to the selection in the map) is collapsed automatically. The user's remembered panel choice (`gakei:selected-panel`) is not overwritten, and leaving the map brings the panel back. If the user explicitly opens a panel from the icon rail while on the map, that choice is followed only for that visit (not saved. `shell/panelVisibility.ts`). The legend for "Overlay lineage edges" looks the same as on the canvas (a dashed line plus a filled arrowhead on the child side, `--color-edit`). The selection card has a link to "Lineage graph" (`/lineage/:assetId`) and "↗" (Show larger) at the top right. "↗" overlays a detail panel on the map (on the right on desktop, a sheet from the bottom under 768px). The panel shows a large image (`variant=preview`), a reduced version of the viewer's information pane (title, kind, dimensions, format, size, creation time, tags, and the prompt of the run that generated it or, if there is none, the prompt embedded in the image), and "Lineage graph" and "See similar images in search". Pressing the small image on the card or the large image on the panel opens the viewer (`/assets/:id`) (there is no text link "Open in viewer". The name is in aria-label and title, and the image can take keyboard focus). The panel is read-only, and editing is done in the viewer. "↙" or Esc returns to the small card (Esc first collapses the panel, then clears the selection). Actions on the panel do not move the map. Whether the panel is open is remembered in the browser (`previewOpen` in `gakei:map-prefs`. This only adds an item, so the version stays 1): once expanded with "↗", selecting another image also shows the panel, and so does selecting an image the next time the map is opened. Both "↙" and Esc remember that the panel was collapsed (if only Esc meant "collapse just for this selection", actions that look the same would give different results on the next selection, which is confusing). Clearing the selection ("×" or pressing an empty area) does not change whether the panel is open. When the panel opens because of the remembered state, it does not take focus from the canvas. Focus moves to the panel's close button only when the panel is expanded with "↗".
+- Everything must be operable on narrow screens (under 768px) (ADR-0009). For the map, pan, zoom, and selection by tap are enough.
 
-### 9. 依存
+### 9. Dependencies
 
-- バックエンド: `sentencepiece`(Apache-2.0)、`pgvector`(MIT)。どちらも追加の依存が無く、cp312 の wheel が linux aarch64、linux x86_64、win_amd64、macOS arm64 にある(2026-10-03 に確認)。
-- フロント: `umap-js`(MIT)、`d3-force`(ISC)。
-- 第三者ライセンス表記(ADR-0021)は、既存の仕組みで自動的に入る。
-- Compose(ADR-0016、ADR-0027)と CI の PostgreSQL を `postgres:17` から `pgvector/pgvector:pg17` に替える。同じメジャーバージョンなので、既存のデータディレクトリをそのまま使える。
+- Backend: `sentencepiece` (Apache-2.0) and `pgvector` (MIT). Neither has additional dependencies, and both have cp312 wheels for linux aarch64, linux x86_64, win_amd64, and macOS arm64 (checked on 2026-10-03).
+- Frontend: `umap-js` (MIT) and `d3-force` (ISC).
+- The third-party license notices (ADR-0021) pick them up automatically through the existing mechanism.
+- PostgreSQL in Compose (ADR-0016, ADR-0027) and CI changes from `postgres:17` to `pgvector/pgvector:pg17`. The major version is the same, so existing data directories can be used as they are.
 
-### 11. 実機での確認(2026-10-03、Raspberry Pi 5)
+### 11. Checks on real hardware (2026-10-03, Raspberry Pi 5)
 
-Action Items の 1 の結果。詳しい数値は Issue #63 のコメントに記録する。
+These are the results of Action Item 1. Detailed figures are recorded in a comment on Issue #63.
 
-**固定するリビジョン:**
+**Pinned revisions:**
 
-| リポジトリ | リビジョン |
+| Repository | Revision |
 |---|---|
 | `Xenova/clip-vit-base-patch32` | `d15189d7028b43f1d3e65039190477f6af591c2a` |
 | `line-corporation/clip-japanese-base` | `77a62f8af977acd73ec2f927fb73fdaeb13af7d1` |
 
-ファイルごとの sha256 とサイズは、ダウンロードした値と Hugging Face の API の値が一致した。実装のカタログに入れる。
+For each file, the sha256 and size of the download matched the values from the Hugging Face API. They go into the catalog in the implementation.
 
-**入出力:**
+**Inputs and outputs:**
 
-| モデル | 入力 | 出力 |
+| Model | Input | Output |
 |---|---|---|
-| Xenova の画像側 | `pixel_values` [batch, 3, 224, 224] | `image_embeds` [batch, 512] |
-| Xenova の文章側 | `input_ids` [batch, 長さ]。attention_mask は無い | `text_embeds` [batch, 512] |
-| LY の画像側 | `input` [batch, 3, 224, 224] | `output` [batch, 512] |
-| LY の文章側 | `input0`(input_ids)、`input1`(attention_mask)、`input2`(position_ids) | `output` [batch, 512] |
+| Xenova image side | `pixel_values` [batch, 3, 224, 224] | `image_embeds` [batch, 512] |
+| Xenova text side | `input_ids` [batch, length]. No attention_mask | `text_embeds` [batch, 512] |
+| LY image side | `input` [batch, 3, 224, 224] | `output` [batch, 512] |
+| LY text side | `input0` (input_ids), `input1` (attention_mask), `input2` (position_ids) | `output` [batch, 512] |
 
-- 出力は射影済みだが、L2 正規化はされていない。エンジンで正規化する。
-- バッチ軸はどれも可変。
-- **OpenAI CLIP の文章:** BOS 49406 と EOS 49407 を付け、77 で切り詰め、EOS で 77 まで詰める。
-- **LY の文章:** 小文字にして `sentencepiece` で分割し、先頭に [CLS]=4 を付けて最大 77 にする(小文字にしないと未知語になる)。
-  - [PAD]=3 で、バッチ内の最長に合わせて詰める。
-  - attention_mask は実トークンが 1。position_ids は 0 から。
-  - transformers 4.39 の T5Tokenizer と 17 個の文字列で突き合わせ、特殊トークンの文字列を含む1件以外は一致した。
-  - transformers 5 は小文字化を無視するので、照合には使わない。
+- The outputs are already projected but not L2-normalized. The engine normalizes them.
+- The batch axis is variable in all of them.
+- **OpenAI CLIP text:** Add BOS 49406 and EOS 49407, truncate at 77, and pad to 77 with EOS.
+- **LY text:** Lowercase, split with `sentencepiece`, and add [CLS]=4 at the front, for a maximum of 77 (without lowercasing, words become unknown tokens).
+  - Pad with [PAD]=3 to the longest item in the batch.
+  - attention_mask is 1 for real tokens. position_ids start at 0.
+  - Compared with T5Tokenizer from transformers 4.39 on 17 strings, all matched except one that contains the string of a special token.
+  - transformers 5 ignores lowercasing, so it is not used for comparison.
 
-**ゼロショット:**
-- 合成画像 7 枚に英語の文章を当てると、どのモデルも 7/7 で正しい画像が最上位だった。
-- 日本語の文章では、OpenAI CLIP は 2/7、LY は 7/7 だった。
-- COCO の 10 枚で文章から画像を引くと、最上位が正しかったのは次のとおり。
-  - CLIP の fp32 に英語: 9/10
-  - CLIP の fp32 に日本語: 5/10
-  - LY に日本語: 10/10
-  - LY に英語: 10/10
+**Zero-shot:**
+- With English text against 7 synthetic images, every model ranked the correct image first in 7/7.
+- With Japanese text, OpenAI CLIP got 2/7 and LY got 7/7.
+- When looking up images from text on 10 COCO images, the correct image came first as follows.
+  - CLIP fp32 with English: 9/10
+  - CLIP fp32 with Japanese: 5/10
+  - LY with Japanese: 10/10
+  - LY with English: 10/10
 
-**速度とメモリ**(推論スレッド 2、prepacking とメモリパターンを切った条件):
+**Speed and memory** (2 inference threads, with prepacking and the memory pattern turned off):
 
-| モデル | 画像 1 枚 | 文章 1 件 | 最大 RSS(両方を読み込み) |
+| Model | 1 image | 1 text | Maximum RSS (both sides loaded) |
 |---|---|---|---|
-| CLIP 画像 uint8 + 文章 fp32(既定) | 約 75ms | 約 130ms | 約 0.6GiB(見込み) |
-| CLIP fp32 | 約 230ms | 約 130ms | 約 0.83GiB |
-| LY | 約 710ms | 約 110ms | 約 0.92GiB |
+| CLIP image uint8 + text fp32 (default) | About 75ms | About 130ms | About 0.6GiB (estimate) |
+| CLIP fp32 | About 230ms | About 130ms | About 0.83GiB |
+| LY | About 710ms | About 110ms | About 0.92GiB |
 
-- 既定の組み合わせの最大 RSS は、画像側 uint8 と文章側 fp32 を別々に測った値からの見込み。実装時に測り直してメモリの目安に入れる。
+- The maximum RSS of the default combination is an estimate from separate measurements of the uint8 image side and the fp32 text side. It is measured again during implementation and put into the memory estimate.
 
-**量子化の精度:**
-- `*_quantized`(int8)は fp32 との cosine が、画像側で平均 0.953、文章側で平均 0.87〜0.90 だった。1回に計算する枚数でも値が変わった。そのため既定にしない。
-- 画像側の uint8 は、fp32 との cosine が平均 0.985(最小 0.972)で、速度とサイズは int8 と同じだった。
-- 文章側は検索のたびに1件だけ計算するので、fp32 でも十分速い。
-- そのため既定を「画像側 uint8 + 文章側 fp32」にした(2026-10-03 にユーザーが決めた)。
+**Accuracy of quantization:**
+- For `*_quantized` (int8), the cosine with fp32 averaged 0.953 on the image side and 0.87 to 0.90 on the text side. The values also changed with the number of images computed at once. It is therefore not the default.
+- For uint8 on the image side, the cosine with fp32 averaged 0.985 (minimum 0.972), and speed and size were the same as int8.
+- The text side computes only one item per search, so fp32 is fast enough.
+- The default is therefore "uint8 image side + fp32 text side" (decided by the user on 2026-10-03).
 
-**依存とブラウザ:**
-- `sentencepiece` と `pgvector` は、4つの環境(linux aarch64、linux x86_64、win_amd64、macOS arm64)に wheel がある。
-- 純 Python の BPE は、試作で 22 個の文字列のうち 21 個が `tokenizers` と一致した。違ったのは、本文に `<|endoftext|>` の文字列そのものを含む1件で、これは意図どおり。
-- umap-js 1.4.0 は `setPrecomputedKNN` で近傍を渡せる。
+**Dependencies and the browser:**
+- `sentencepiece` and `pgvector` have wheels for the four environments (linux aarch64, linux x86_64, win_amd64, macOS arm64).
+- A prototype of the pure Python BPE matched `tokenizers` on 21 of 22 strings. The one difference was a text that contains the literal string `<|endoftext|>`, which is intended.
+- umap-js 1.4.0 accepts neighbors through `setPrecomputedKNN`.
 
-### 12. 重複の判定に知覚ハッシュを併用する(2026-10-03 追記)
+### 12. Using perceptual hashes together with similarity to detect duplicates (added 2026-10-03)
 
-Windows の検証(Issue #63)で、実際の画像 20 枚を CLIP ViT-B/32(Infinity)で比べた。
+In the verification on Windows (Issue #63), 20 real images were compared with CLIP ViT-B/32 (Infinity).
 
-| 組 | CLIP の類似度 |
+| Pair | CLIP similarity |
 |---|---|
-| 縮小と JPEG の q90 | 0.991 |
-| JPEG の q25 | 0.993 |
-| 縮小と JPEG の q60 | 0.936 |
-| 同じデザインの色違い(別の画像) | 0.970 |
+| Downscaled and JPEG q90 | 0.991 |
+| JPEG q25 | 0.993 |
+| Downscaled and JPEG q60 | 0.936 |
+| Same design in different colors (a different image) | 0.970 |
 
-- CLIP の類似度だけでは、強く劣化した重複と、色違いの別の画像を、しきい値で分けられない。
-- しきい値を下げると、union-find で推移的につながる。0.9 では湖の風景 4 枚が 1 つのグループになり、0.85 では抽象画 9 枚が 1 つのグループになった。
+- CLIP similarity alone cannot separate heavily degraded duplicates from different images that vary only in color, whatever the threshold.
+- Lowering the threshold makes union-find chain images together transitively. At 0.9, 4 lake landscapes became one group. At 0.85, 9 abstract images became one group.
 
-同日、ユーザーが「知覚ハッシュを併用し、連鎖を抑える」と決めた。
+On the same day, the user decided to "use perceptual hashes together, and suppress chaining".
 
-- **知覚ハッシュ:** 画像ごとに、モデルに依らない小さなハッシュを持つ。
-  - 構図を見る差分ハッシュ(グレースケール、64 ビット)
-  - 色を見る値(64 バイト): 4×4 に縮めた CIELAB と、彩度で重みを付けた 8 ビンの色相のヒストグラム。
-    - 縮小画像だけでは、一部の色だけが変わる色違い(夜景の窓の色など)を劣化と区別できなかった。そのため、色相のヒストグラムを足した(実装時に決めた)。
-  - thumb から作り、Asset の原本が不変なので一度作れば変わらない。
-  - 保存先は別のテーブル `asset_perceptual_hash(asset_id PK, …)` で、証跡ではない。
-  - 計算するのは埋め込みの worker で、その Asset の埋め込みを計算するときに、ハッシュが無ければいっしょに作る。一括実行でも埋まる。
-- **判定:** CLIP の類似度がしきい値以上で、かつ知覚ハッシュが近い組を、重複の候補とする。
-  - CLIP のしきい値の既定は 0.90 に下げる。強い劣化を拾うため。色違いのような別の画像は、ハッシュで外す。
-  - ハッシュの距離のしきい値は内部の定数にし、画面には出さない。
-    - 値は、テストで Pillow で作る画像の組(6 つのテーマ、劣化 382 組、色違い 168 組、同じテーマの別の画像 120 組)と、`docs/` のスクリーンショットで決め、テストに残した。
-    - 決めた値: 差分ハッシュのハミング距離 17 以下、Lab の平均 ΔE 9.0 以下、色相のヒストグラムの差 4.2 以下。
-    - Issue #63 の実際の画像の組でも確かめる。
-  - 文字だけが違う画像(同じ画面の日本語版と英語版のスクリーンショットなど)は、ハッシュでも重複に見える。消すのは人なので、そのまま候補に出す。
-  - ハッシュが無い画像は、CLIP だけで判定する。その画像の組は、画面で見分けられるように印を付ける。
-- **グループの作り方:** union-find をやめ、代表との類似度でまとめる。連鎖を防ぐため。
-  1. 古い画像から順に、まだどのグループにも入っていない画像を代表にする。
-  2. 代表と重複と判定した、まだどのグループにも入っていない画像を、そのグループに入れる。
-  - グループの `max_score` は、代表との類似度の最大値にする。
-- API の応答の形は変えない。
+- **Perceptual hash:** Each image has a small hash that does not depend on the model.
+  - A difference hash that looks at composition (grayscale, 64 bits)
+  - A value that looks at color (64 bytes): CIELAB shrunk to 4×4, and an 8-bin hue histogram weighted by saturation.
+    - The shrunk image alone could not tell degradation apart from variants in which only some colors change (such as the color of windows in a night scene). The hue histogram was added for this reason (decided during implementation).
+  - It is made from the thumb. The original of an Asset is immutable, so once made it does not change.
+  - It is stored in a separate table, `asset_perceptual_hash(asset_id PK, …)`, and is not provenance.
+  - The embedding worker computes it. When it computes the embedding of an Asset that has no hash, it makes the hash at the same time. Batch runs also fill it in.
+- **Decision:** A pair is a duplicate candidate when its CLIP similarity is at or above the threshold and its perceptual hashes are close.
+  - The default CLIP threshold is lowered to 0.90, to catch heavy degradation. Different images, such as color variants, are excluded by the hash.
+  - The distance thresholds for the hash are internal constants and are not shown on screen.
+    - The values were decided with image pairs that the tests generate with Pillow (6 themes, 382 degraded pairs, 168 color-variant pairs, and 120 pairs of different images on the same theme) and with the screenshots in `docs/`, and are kept in the tests.
+    - The values decided: a Hamming distance of 17 or less for the difference hash, a mean ΔE of 9.0 or less for Lab, and a difference of 4.2 or less for the hue histogram.
+    - They are also to be checked with the real image pairs in Issue #63.
+  - Images that differ only in text (such as Japanese and English screenshots of the same screen) look like duplicates to the hash too. A person does the deleting, so they are shown as candidates as they are.
+  - Images without a hash are judged by CLIP alone. Pairs with such an image are marked so that they can be recognized on screen.
+- **How groups are formed:** union-find is dropped, and images are grouped by similarity to a representative, to prevent chaining.
+  1. Going from the oldest image, an image that is not yet in any group becomes a representative.
+  2. Images that are judged duplicates of the representative and are not yet in any group join that group.
+  - A group's `max_score` is the highest similarity to the representative.
+- The shape of the API response does not change.
 
 ## Options Considered
 
-### 保存と検索
+### Storage and search
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. 両方の DB に BLOB を持ち、PostgreSQL では pgvector も使う(採用) | SQLite の手軽さを保ちつつ、大きな組織では索引が効く。拡張が無い環境でも動く |
-| B. 両方とも BLOB と numpy | 作りは1つで済む。ただし PostgreSQL を選ぶ規模で全件比較が重くなる |
-| C. sqlite-vec の拡張 | SQLite でも索引が効く。ただし拡張の配布と、Windows・aarch64 への対応が要る |
-| D. 外部のベクトル DB(Qdrant など) | 手軽にセルフホストできること(ADR-0012)と逆方向 |
+| A. Keep a BLOB in both databases, and also use pgvector on PostgreSQL (adopted) | Keeps the simplicity of SQLite, while indexes help large organizations. Also works where the extension is not available |
+| B. BLOB and numpy on both | Only one implementation. But comparing against everything becomes heavy at the scale where people choose PostgreSQL |
+| C. The sqlite-vec extension | Indexes work on SQLite too. But the extension has to be distributed and supported on Windows and aarch64 |
+| D. An external vector DB (Qdrant and others) | Runs against easy self-hosting (ADR-0012) |
 
-### 複数のモデル
+### Multiple models
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. モデルごとに保存し、使うのは1つ(採用) | 切り替えて戻しても計算し直さずに済む。検索の作りは1つのまま |
-| B. 使うモデルのベクトルだけを持つ | 保存は小さい。切り替えるたびに全件を計算し直す |
-| C. 複数を同時に使い、検索のときに選ぶ | 計算量と保存量がモデルの数に比例する。画面も複雑になる |
+| A. Store per model, use one (adopted) | Switching away and back needs no recomputation. The search design stays single |
+| B. Keep only the vectors of the model in use | Storage is small. Every switch recomputes everything |
+| C. Use several at once and choose when searching | Computation and storage grow in proportion to the number of models. The UI also becomes complex |
 
-### 2D の配置
+### 2D layout
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. サーバーは近傍だけ返し、ブラウザで UMAP(採用) | サーバーに重い依存が要らない。近傍を渡せば元のベクトルは要らないので、送る量も小さい |
-| B. サーバーで UMAP(umap-learn) | numba と llvmlite が要る。aarch64 と Windows で入れにくく、初回の JIT も遅い |
-| C. PCA だけ | 依存は無いが、CLIP の埋め込みでは塊が分かれにくく、地図として物足りない |
+| A. The server returns only neighbors, and the browser runs UMAP (adopted) | No heavy dependency on the server. Given the neighbors, the original vectors are not needed, so little data is sent |
+| B. UMAP on the server (umap-learn) | Needs numba and llvmlite. Hard to install on aarch64 and Windows, and the first JIT is slow |
+| C. PCA only | No dependency, but clusters do not separate well with CLIP embeddings, which makes a poor map |
 
-### リモートの形式
+### Remote format
 
-Infinity は、OpenAI の embeddings の形に `modality` を足しただけで、テキストの送り方は OpenAI と同じである。vLLM は画像をチャットの `messages` の形で送る。TEI と Ollama は、画像の埋め込みに対応していない(2026-10 時点)。最初に作る形式は Infinity とし、他は要望に応じて足す。
+Infinity only adds `modality` to the shape of OpenAI's embeddings, and text is sent the same way as with OpenAI. vLLM takes images in the shape of chat `messages`. TEI and Ollama do not support image embeddings (as of 2026-10). The first format to build is Infinity, and others are added on request.
 
 ## Trade-off Analysis
 
-決め手はユーザーの方針で、モデルを利用者が選べることを優先する。そのため、エンジンとモデルを差し替えられる形(共通の口、モデルごとの `model_key`、モデルごとの保存)にした。代わりに、設定画面とテストの組み合わせが増える。
+The deciding factor is the user's policy of giving priority to letting users choose the model. The design therefore makes engines and models replaceable (a common interface, a `model_key` per model, and storage per model). In exchange, there are more combinations on the settings page and in the tests.
 
-費用の面では、既定のモデル(画像側を uint8 にした CLIP、約 345MB)をローカルの CPU で動かすので、外部に画像を出さず、課金も無い。日本語で検索したい人は LY のモデル(約 790MB)を選ぶ。GPU のある人は、リモートの推論サーバーで大きなモデルを使える。
+As for cost, the default model (CLIP with the image side in uint8, about 345MB) runs on the local CPU, so no image leaves the machine and nothing is charged. People who want to search in Japanese choose the LY model (about 790MB). People with a GPU can use a larger model on a remote inference server.
 
-pgvector は、PostgreSQL を選ぶ規模の利用者に索引の利点を出すために使う。拡張が無い環境でも numpy に切り替わるので、PostgreSQL を使う人に拡張を必須にはしない。
+pgvector is used to give the benefit of indexes to users at the scale where they choose PostgreSQL. Where the extension is not available, GAKEI switches to numpy, so the extension is not required for people who use PostgreSQL.
 
 ## Consequences
 
-- ADR-0001 の非ゴール表の「類似画像検索」の行を改める(この ADR で作る)。自動品質採点は非ゴールのまま。
-- ADR-0024 の「埋め込みベクトルは保存しない」は、この ADR で改める。自動タイトル・タグの中身は変えない。
-- 「LLM の接続先」(ADR-0032)を、埋め込みの推論サーバーにも使う。使っている機能に「埋め込み」が加わる。
-- Compose と CI の PostgreSQL のイメージが変わる(ADR-0027)。既存の利用者は、イメージ名を替えるだけで移れる(リリースノートで案内する)。
-- 依存が増える(バックエンド 2 つ、フロント 2 つ)。
-- ローカルの ONNX のモデルは、WD Tagger と合わせて `DATA_DIR/models/` に数百 MB〜1GB 程度を置くことになる。
-- 推論が CPU を使う。取り込みのたびに1枚ずつ計算するので、普段の負荷は小さい。一括実行の間は、推論のスレッド数を CPU の半分に抑えて、API の応答を妨げないようにする。
+- The "similar image search" row in the non-goals table of ADR-0001 is revised (this ADR builds it). Automatic quality scoring stays a non-goal.
+- This ADR revises "embedding vectors are not stored" in ADR-0024. Automatic titles and tags themselves do not change.
+- "LLM connections" (ADR-0032) is also used for the embedding inference server. "Embeddings" is added to the features that use a connection.
+- The PostgreSQL image in Compose and CI changes (ADR-0027). Existing users can move just by changing the image name (explained in the release notes).
+- Dependencies increase (two in the backend, two in the frontend).
+- With the local ONNX models, together with WD Tagger, `DATA_DIR/models/` holds roughly several hundred MB to 1GB.
+- Inference uses the CPU. Each import computes one image at a time, so the everyday load is small. During a batch run, the number of inference threads is kept to half the CPU so that API responses are not held up.
 
 ## Action Items
 
-1. [x] 実装の最初に確かめる(11章)
-   - 2つの ONNX の入出力の名前、バッチ軸、出力が射影済みか
-   - LY のトークナイザーを sentencepiece だけで再現できるか(transformers の出力と突き合わせ、id をテストの固定値に残す)
-   - Raspberry Pi 5 での推論時間とメモリの目安
-   - umap-js に計算済みの近傍を渡せるか
-   - 結果はこの ADR に書き戻す
-2. [x] バックエンドの基盤
-   - ダウンローダーとカタログを WD Tagger と共通にする
-   - エンジン(ONNX、Infinity、Fake)
-   - マイグレーションと pgvector
-   - worker と取り込み時の待ち行列
-   - 設定の API
-   - Compose と CI のイメージ、`migrate_to_postgres`
-3. [x] 検索の API(文章、似た画像、重複、マップの元データ)と MCP
-4. [x] 画面: 設定、検索、ビューア、重複の候補
-5. [x] 画面: マップ(地図とネットワーク)
-6. [x] ドキュメント
-   - `docs/embeddings.md`(運用、モデルの選び方、pgvector)を新しく書く
-   - `docs/postgresql.md`、`docs/configuration.md`、README、CLAUDE.md を更新する
+1. [x] Check at the start of implementation (section 11)
+   - Input and output names of the two ONNX models, the batch axis, and whether the output is already projected
+   - Whether the LY tokenizer can be reproduced with sentencepiece alone (compare with the output of transformers and keep the ids as fixed values in the tests)
+   - Inference time and a memory estimate on a Raspberry Pi 5
+   - Whether umap-js accepts precomputed neighbors
+   - Write the results back into this ADR
+2. [x] Backend foundation
+   - Share the downloader and catalog with WD Tagger
+   - Engines (ONNX, Infinity, Fake)
+   - Migration and pgvector
+   - Worker and queueing on import
+   - Settings API
+   - Compose and CI images, `migrate_to_postgres`
+3. [x] Search APIs (description, similar images, duplicates, source data for the map) and MCP
+4. [x] UI: settings, search, viewer, duplicate candidates
+5. [x] UI: map (map and network)
+6. [x] Documentation
+   - Write a new `docs/embeddings.md` (operation, how to choose a model, pgvector)
+   - Update `docs/postgresql.md`, `docs/configuration.md`, README, and CLAUDE.md

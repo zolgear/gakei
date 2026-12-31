@@ -55,9 +55,9 @@ export function sizePresetsFor(constraints: SizeConstraints): SizePreset[] {
 }
 
 /**
- * プロバイダーを切り替えたときのサイズ。今のサイズが新しいプロバイダーの制約で使えなければ
- * (auto を受け付けない、長辺の上限を超えるなど)、そのプロバイダーの既定のサイズに戻す。
- * 丸めれば済む(倍数でないだけの)サイズはそのまま残す(送信時に丸める)。
+ * モデルを切り替えたときのサイズ。今のサイズが新しい制約で使えなければ、縦横比を保ったまま既定の
+ * サイズと同じくらいの総画素数にする(制約に収まらなければ、または auto を受け付けないときは既定の
+ * サイズ)。丸めれば済む(倍数でないだけの)サイズはそのまま残す(送信時に丸める)。
  */
 export function sizeStateForProvider(
   constraints: SizeConstraints,
@@ -65,7 +65,16 @@ export function sizeStateForProvider(
   state: SizeState,
 ): SizeState {
   if (validateSizeState(constraints, roundSizeStateToMultiple(constraints, state)).valid) return state
-  return paramToSizeState(defaultSize ?? undefined)
+  const fallback = paramToSizeState(defaultSize ?? undefined)
+  if (state.mode !== 'custom' || !(state.width > 0) || !(state.height > 0)) return fallback
+  const ratio = Math.min(constraints.max_aspect_ratio, Math.max(constraints.min_aspect_ratio, state.width / state.height))
+  const pixels = Math.min(constraints.max_total_pixels, fallback.width * fallback.height)
+  const scaled = roundSizeStateToMultiple(constraints, {
+    mode: 'custom',
+    width: Math.sqrt(pixels * ratio),
+    height: Math.sqrt(pixels / ratio),
+  })
+  return validateSizeState(constraints, scaled).valid ? scaled : fallback
 }
 
 /**

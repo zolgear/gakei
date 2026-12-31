@@ -2,40 +2,13 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  border-radius: var(--radius);
 }
 
-/* ドロップの受け皿全体を軽く強調する(チップ行は「+ 追加」ボタンだけを強調するが、
-   タイルは枠に折り返して並ぶため、どこにドロップしても分かるよう列全体を縁取る)。 */
-.wrap[data-drag-over='true'] {
-  outline: 1px dashed var(--color-accent);
-  outline-offset: 6px;
-}
-
-.headingRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.heading {
-  font-size: 11px;
-  color: var(--color-text-faint);
-  letter-spacing: 0.06em;
-}
-
-.requirement,
-.count {
+.requirement {
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--color-text-faint);
   white-space: nowrap;
-}
-
-.hint {
-  font-size: 11px;
-  color: var(--color-text-faint);
 }
 
 .grid {
@@ -216,35 +189,6 @@
 
 .actionButton:disabled {
   opacity: 0.35;
-}
-
-.addTile {
-  aspect-ratio: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  background: transparent;
-  border: 1px dashed var(--color-border-strong);
-  border-radius: var(--radius);
-  color: var(--color-text-muted);
-  font-size: 11px;
-  text-align: center;
-  padding: 4px;
-}
-
-.addTile:hover:not(:disabled) {
-  border-color: var(--color-accent);
-  color: var(--color-text);
-}
-
-.addTile:disabled {
-  opacity: 0.5;
-}
-
-.hiddenFileInput {
-  display: none;
 }
 
 .errorList {

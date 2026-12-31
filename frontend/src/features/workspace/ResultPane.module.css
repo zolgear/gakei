@@ -5,7 +5,91 @@
   display: flex;
   flex-direction: column;
   border-bottom: 1px solid var(--color-border);
-  background: rgba(23, 24, 27, 0.72);
+  background: var(--color-bg);
+}
+
+/* サイドバー配置では StudioWorkspace の角丸の面いっぱいに置く。 */
+.pane[data-layout='sidebar'] {
+  border-bottom: 0;
+}
+
+.pane[data-layout='sidebar'] .header {
+  height: 48px;
+  padding: 0 10px;
+  border-bottom: 0;
+}
+
+/* 画像の下に操作の列と同じ Run の出力を積む。 */
+.pane[data-layout='sidebar'] .body[data-preview] {
+  flex-direction: column;
+}
+
+.pane[data-layout='sidebar'] .canvasWrap {
+  min-height: 0;
+}
+
+.dock {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 14px;
+}
+
+.dock .canvasActionBar {
+  position: static;
+}
+
+.dockError {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-danger);
+}
+
+/* 同じ Run の出力。多いときは横にスクロールする(選択中の枠が切れないよう内側に余白を取る)。 */
+.strip {
+  max-width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  gap: 10px;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.stripTile {
+  position: relative;
+  flex: 0 0 auto;
+  width: 88px;
+  height: 60px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--color-bg-raised);
+}
+
+.stripTile[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--color-bg),
+    0 0 0 4px var(--color-accent);
+}
+
+.stripTile:hover:not([aria-pressed='true']) {
+  box-shadow: 0 0 0 2px var(--color-border-strong);
+}
+
+.stripTile:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.stripImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .header {
@@ -23,9 +107,9 @@
 .modeGroup {
   display: flex;
   flex-shrink: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  overflow: hidden;
+  padding: 2px;
+  background: var(--color-bg-raised);
+  border-radius: var(--radius-lg);
 }
 
 .modeButton {
@@ -33,12 +117,9 @@
   padding: 0 12px;
   background: transparent;
   border: 0;
+  border-radius: var(--radius);
   color: var(--color-text-muted);
   font-size: 12px;
-}
-
-.modeButton + .modeButton {
-  border-left: 1px solid var(--color-border);
 }
 
 .modeButton[aria-pressed='true'] {
@@ -54,7 +135,7 @@
   white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--color-text-faint);
+  color: var(--color-text-muted);
 }
 
 .statusLine {
@@ -206,44 +287,58 @@
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px;
-  background: rgba(20, 22, 26, 0.85);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius);
+  gap: 2px;
+  padding: 4px;
+  background: rgba(31, 33, 37, 0.94);
+  border-radius: var(--radius-xl);
 }
 
 .canvasUseAsInputButton {
-  height: 28px;
-  padding: 0 10px;
-  background: transparent;
-  border: 1px solid var(--color-edit);
-  border-radius: var(--radius);
-  color: var(--color-edit);
-  font-size: 12px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  background: var(--color-header-band);
+  border: 0;
+  border-radius: var(--radius-lg);
+  color: var(--color-text);
+  font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.canvasUseAsInputButton:hover:not(:disabled) {
+  background: var(--color-border-strong);
 }
 
 .canvasUseAsInputButton[data-active='true'] {
   background: rgba(86, 194, 214, 0.16);
+  color: var(--color-edit);
 }
 
 .canvasIconButton {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
   background: transparent;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius);
-  color: var(--color-text);
+  border: 0;
+  border-radius: var(--radius-lg);
+  color: var(--color-text-muted);
   text-decoration: none;
 }
 
-.canvasIconButton:hover {
-  border-color: var(--color-accent);
+.canvasIconButton:hover:not(:disabled) {
+  background: var(--color-header-band);
+  color: var(--color-text);
+}
+
+.canvasIconButtonDanger:hover:not(:disabled) {
+  color: var(--color-danger);
 }
 
 .graphCanvasWrap {
@@ -560,6 +655,15 @@
   .canvasActionBar {
     bottom: 8px;
     right: 8px;
+  }
+
+  .canvasUseAsInputButton {
+    height: 44px;
+  }
+
+  .canvasIconButton {
+    width: 44px;
+    height: 44px;
   }
 
   .headerButton,

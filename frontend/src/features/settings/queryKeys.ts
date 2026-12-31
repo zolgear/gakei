@@ -10,6 +10,10 @@ export const OPENAI_BASE_URL_STATUS_QUERY_KEY = ['openai-base-url-status'] as co
  */
 export const GENERAL_SETTINGS_QUERY_KEY = ['general-settings'] as const
 
+/** `GET /api/settings/openai-models`(ADR-0017 4章)。OpenAI の設定の「モデル」が読む。 */
+export const OPENAI_MODELS_SETTINGS_QUERY_KEY = ['openai-models-settings'] as const
+export const OPENAI_RUN_LIMITS_QUERY_KEY = ['openai-run-limits'] as const
+
 /** `GET /api/about`(ADR-0021 3章)。「GAKEI について」だけが読む。 */
 export const ABOUT_QUERY_KEY = ['about'] as const
 
@@ -57,6 +61,7 @@ export const AUTH_SETTINGS_QUERY_KEY = ['auth-settings'] as const
  * 読み直しのあとは応答でこのキャッシュを置き換え、capabilities も取り直す。
  */
 export const SDWEBUI_STATUS_QUERY_KEY = ['sdwebui-status'] as const
+export const GEMINI_STATUS_QUERY_KEY = ['gemini-status'] as const
 
 /**
  * `GET /api/settings/assistant`(ADR-0048)。管理者設定の「アシスタント」と、アイコンレール
