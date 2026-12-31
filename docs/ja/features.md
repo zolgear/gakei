@@ -59,6 +59,7 @@ GAKEI でできることを、目的ごとにまとめます。考え方は [REA
 | OpenAI と互換のプロキシ | OpenAI の画像 API を使います。接続先(Base URL)を LiteLLM などのプロキシに変えられます。プロキシ側に同じモデル名が必要です。画面の料金は OpenAI の価格 | [configuration.md](configuration.md) |
 | ComfyUI(プレビュー) | 「Export (API)」で書き出したワークフローを、手元の ComfyUI で動かします。値を差し込むだけで、グラフは変えません。**既定は無効** | |
 | Stable Diffusion WebUI(プレビュー) | AUTOMATIC1111 や Forge などのチェックポイントで、生成と編集(入力画像1枚、マスク可)をする | [sdwebui.md](sdwebui.md) |
+| Gemini / Nano Banana 3(プレビュー) | Google の Gemini API で、生成と参照画像を使う編集をします。プロンプトと入力画像を Google に送り、実行のたびに課金されます(無料枠はありません)。管理者が設定 → Gemini で API キーを入れます。**既定は無効**(ADR-0064) | |
 | MCP サーバー | Claude Code などの AI エージェントから、生成やストックの検索をします。**既定は無効** | [mcp.md](mcp.md) |
 | Mod とフック | 外部の AI へ送る前、取り込みの後、実行の後に、Webhook や Python のコードを呼びます。送信を止める、判定を記録する、別の場所に保存する、といったことができます。**既定は無効** | [mods.md](mods.md) |
 

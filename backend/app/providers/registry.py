@@ -30,11 +30,12 @@ class ProviderRegistry:
         return self.providers[self.primary]
 
     def set_provider(self, name: str, provider: ImageProvider | None) -> None:
-        """ADR-0013 7章、ADR-0038 6章: 設定画面からの接続・切り離しを、再起動なしで反映する。
+        """ADR-0013 section 7, ADR-0038 section 6: apply a connect or disconnect from the settings
+        screen without a restart.
 
-        `provider=None` は切り離し(capabilities から消える。ComfyUI の登録済みワークフローと
-        過去の Run は消さない)。主プロバイダーは切り離さない前提で、呼び出し側は
-        `comfyui` / `sdwebui` だけを渡す。
+        `provider=None` disconnects (the provider disappears from capabilities; ComfyUI's registered
+        workflows and past Runs are kept). The primary provider is never disconnected, so callers
+        pass only `comfyui` / `sdwebui` / `gemini` (ADR-0064 section 4).
         """
         if provider is None:
             self.providers.pop(name, None)
@@ -98,6 +99,10 @@ def build_registry(settings: Settings, session_factory: sessionmaker) -> Provide
     if sdwebui is not None:
         providers["sdwebui"] = sdwebui
 
+    gemini = build_gemini_provider(settings, session_factory)
+    if gemini is not None:
+        providers[gemini.name] = gemini
+
     return ProviderRegistry(providers=providers, primary=primary_name)
 
 
@@ -124,3 +129,20 @@ def build_sdwebui_provider(
     from app.providers.sdwebui.provider import SdWebuiProvider
 
     return SdWebuiProvider.from_settings(url, settings, session_factory)
+
+
+def build_gemini_provider(
+    settings: Settings, session_factory: sessionmaker
+) -> ImageProvider | None:
+    """Gemini (ADR-0064 section 4). Built only when an admin has turned it on (off by default).
+    It is registered even without a key, and `availability` returns why it cannot be used. Later
+    on/off changes are applied by `app/api/gemini.py` through `ProviderRegistry.set_provider`."""
+    from app.domain import gemini_settings
+
+    with session_factory() as session:
+        if not gemini_settings.is_enabled(session):
+            return None
+
+    from app.providers.gemini import GeminiProvider
+
+    return GeminiProvider(settings)

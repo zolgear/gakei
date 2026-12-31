@@ -1559,6 +1559,36 @@ export function deleteSdWebuiCredentials(): Promise<SdWebuiStatus> {
   return request('/api/sdwebui/credentials', { method: 'DELETE' })
 }
 
+// -- Gemini (Nano Banana 3, experimental, ADR-0064) -----------------------------------
+// No part of the key is returned (only whether it is set and its source). Changes are admin-only.
+
+export type GeminiStatus = components['schemas']['GeminiStatusResponse']
+
+export function getGeminiStatus(): Promise<GeminiStatus> {
+  return request('/api/gemini/status')
+}
+
+/** Before saving, the server checks the key with a free API (an invalid key gives 400 and is not saved). */
+export function setGeminiKey(apiKey: string): Promise<GeminiStatus> {
+  return request('/api/gemini/key', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ api_key: apiKey }),
+  })
+}
+
+export function deleteGeminiKey(): Promise<GeminiStatus> {
+  return request('/api/gemini/key', { method: 'DELETE' })
+}
+
+export function setGeminiEnabled(enabled: boolean): Promise<GeminiStatus> {
+  return request('/api/gemini/enabled', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  })
+}
+
 /** WebUI にチェックポイントと LoRA の一覧を読み直させ、GAKEI の一覧のキャッシュも捨てる(管理者だけ)。 */
 export function refreshSdWebui(): Promise<SdWebuiStatus> {
   return request('/api/sdwebui/refresh', { method: 'POST' })

@@ -90,6 +90,12 @@ class Settings(BaseSettings):
     sdwebui_url: str = Field(default="", alias="SDWEBUI_URL")
     sdwebui_timeout_seconds: float = Field(default=600.0, alias="SDWEBUI_TIMEOUT_SECONDS")
 
+    # ADR-0064: Gemini (Nano Banana 3, experimental). Off by default; turn it on under Settings →
+    # Gemini. This key takes precedence over the one saved on the screen (`DATA_DIR/secrets.json`),
+    # as with OpenAI.
+    gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
+    gemini_timeout_seconds: float = Field(default=600.0, alias="GEMINI_TIMEOUT_SECONDS")
+
     # ADR-0019: 個人モード(none)か OIDC(Keycloak・Entra ID 等)か。ADR-0034 1章: 明示した
     # ときだけ DB(画面の設定)より優先し、画面のモード切り替えをロックする(緊急の無効化にも
     # 使う)。未指定(None)なら DB → 既定 none。実効のモードは `app.auth.runtime` から読む。

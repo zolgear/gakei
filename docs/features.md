@@ -59,6 +59,7 @@ Features marked **off by default** are turned on in the admin settings.
 | OpenAI and compatible proxies | Uses the OpenAI image API. The base URL can point to a proxy such as LiteLLM, which must offer the same model names. Costs shown are OpenAI's list prices | [configuration.md](configuration.md) |
 | ComfyUI (preview) | Runs workflows saved with "Export (API)" on your own ComfyUI. GAKEI fills in values and leaves the graph unchanged. **Off by default** | |
 | Stable Diffusion WebUI (preview) | Generates and edits (one input image, optional mask) with the checkpoints of AUTOMATIC1111, Forge, and similar | [sdwebui.md](sdwebui.md) |
+| Gemini / Nano Banana 3 (preview) | Generates, and edits with reference images, through the Google Gemini API. Prompts and input images go to Google, and every run is billed (no free tier). An admin enters the API key under Settings → Gemini. **Off by default** (ADR-0064) | |
 | MCP server | Lets AI agents such as Claude Code generate images and search your stock. **Off by default** | [mcp.md](mcp.md) |
 | Mods and hooks | Calls a webhook or Python code before anything goes to an external AI, after an import, and after a run. Can block, record verdicts, or save files elsewhere. **Off by default** | [mods.md](mods.md) |
 

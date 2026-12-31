@@ -53,6 +53,8 @@ GAKEI は環境変数、またはリポジトリ直下の `.env` から設定を
 | `COMFYUI_TIMEOUT_SECONDS` | `1800` | ComfyUI の1回の実行を待つ上限(秒)。設定画面(設定 → ComfyUI)で保存すると、そちらが優先されます |
 | `SDWEBUI_URL` | なし(無効) | Stable Diffusion WebUI(A1111 互換の API)の URL(例: `http://127.0.0.1:7860`)。通常は設定画面(設定 → SD WebUI)から接続します。ユーザー名・パスワードを URL に含めることはできません(Basic 認証は画面で設定します)。ループバック以外を指定すると、起動時に警告を出します。詳しくは [sdwebui.md](sdwebui.md) |
 | `SDWEBUI_TIMEOUT_SECONDS` | `600` | SD WebUI の1回の実行を待つ上限(秒)。設定画面(設定 → SD WebUI)で保存すると、そちらが優先されます |
+| `GEMINI_API_KEY` | なし | Gemini API のキー(Nano Banana 3。実験。ADR-0064)。通常は設定画面(設定 → Gemini)で保存します。ここに書くと画面で保存した値より優先され、画面からは変更・削除できません。キーがあっても、設定画面で有効にするまでは使いません。画像の生成に無料枠は無く、実行のたびに課金されます |
+| `GEMINI_TIMEOUT_SECONDS` | `600` | Gemini の1回の実行を待つ上限(秒) |
 | `MODS_DIR` | `DATA_DIR/mods` | Python の Mod を置くフォルダ(ADR-0051)。Mod ごとのフォルダにマニフェスト `gakei-mod.toml` と Python のモジュールを置きます。置いただけでは動かず、管理者設定の「Mod」で有効にしたものだけを読み込みます。Mod は GAKEI と同じ権限で動くので、ほかの人が書き込めるフォルダにしないでください。詳しくは [mods.md](mods.md) |
 | `AUTH_MODE` | なし(`none`) | `none`(個人モード。認証なし)か `oidc`(OIDC でログイン。ADR-0019)。通常は書かず、管理者設定の「認証」で切り替えます(ADR-0034)。書くと画面の設定より優先し、画面では切り替えられなくなります。締め出されたときは `AUTH_MODE=none` を書いて再起動します。手順は [auth.md](auth.md) |
 | `OIDC_ISSUER` | なし | OIDC 発行者の URL(例: `https://keycloak.example.com/realms/gakei`)。末尾に `/.well-known/openid-configuration` を付けた Discovery 文書を読みます。oidc のとき必須。画面の設定が優先します |

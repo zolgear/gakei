@@ -380,6 +380,42 @@
       }
     }
   },
+  "gemini": {
+    "missingApiKey": "No Gemini API key is set. An administrator needs to register one in Settings → Gemini.",
+    "editRequiresImageInput": "Edit needs at least one input image",
+    "noImagesReturned": "Gemini returned no image.",
+    "noImagesReturnedWithText": "Gemini returned no image. Response text: {detail}",
+    "rateLimited": "Gemini's rate limit was reached (retries were used up). Wait a while and run again.",
+    "authFailed": "Gemini authentication failed. Check the API key.",
+    "connectionFailed": "Could not connect to Gemini (timeout or connection error).",
+    "contentFilterRejected": "Stopped by Gemini's safety restrictions ({reason}).",
+    "apiError": "Gemini API error ({label}): {detail}",
+    "keyInvalid": "The key is invalid",
+    "keyEmpty": "Enter an API key",
+    "envKeyLocked": "GEMINI_API_KEY in the environment (.env) takes precedence, so it cannot be changed or removed from the screen. Change the value in .env.",
+    "locked": "Gemini runs are queued or running, so the settings cannot be changed. Change them after the runs finish.",
+    "keyVerifyUnreachable": "Could not reach the Gemini API, so the key could not be checked. Check the network",
+    "keyVerifyUnexpected": "The Gemini API returned an unexpected response, so the key could not be checked",
+    "models": {
+      "nanoBanana3": "Google's image model (experimental). One image per run."
+    },
+    "params": {
+      "imageSize": "Size",
+      "imageSizeDescription": "Output size (long edge, roughly). 1K and 2K are native; 4K is upscaled.",
+      "aspectRatio": "Aspect ratio",
+      "aspectRatioDescription": "If not set, the model decides (in Edit it often follows the input image).",
+      "thinkingLevel": "Thinking",
+      "thinkingLevelDescription": "More tends to follow the prompt more closely but takes longer and costs more.",
+      "thinkingMinimal": "Minimal",
+      "thinkingMedium": "Standard",
+      "thinkingHigh": "More",
+      "personGeneration": "People",
+      "personGenerationDescription": "How far drawing people is allowed.",
+      "personAllowAll": "Allow all",
+      "personAllowAdult": "Adults only",
+      "personAllowNone": "Don't draw people"
+    }
+  },
   "openaiSpec": {
     "editingStrong": "Strong at editing",
     "fast": "Fast",

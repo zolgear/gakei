@@ -67,6 +67,7 @@ Records of design decisions (Architecture Decision Records). The number in the f
 | ADR-0061 | [0061-animated-gif-output.md](0061-animated-gif-output.md) | Animated GIF output (GPT Image 2.6) | Proposed |
 | ADR-0062 | [0062-svg-output.md](0062-svg-output.md) | SVG output (GPT Image 2.6) | Proposed |
 | ADR-0063 | [0063-llm-default-targets.md](0063-llm-default-targets.md) | Set the default LLM and VLM targets in one place, as an external and a local pair | Proposed |
+| ADR-0064 | [0064-gemini-provider.md](0064-gemini-provider.md) | Add Gemini (Nano Banana 3) as a provider (off by default; stage 1 is Generate and Edit with reference images, called with `generateContent`) | Proposed |
 | ADR-0065 | [0065-parallel-runs.md](0065-parallel-runs.md) | Execute OpenAI Runs in parallel within the rate limits | Proposed |
 
 Add a new ADR as `00NN-<slug>.md`, and add a row to this table. Write it in English. For the format, see [0017](0017-openai-base-url-and-drop-provider.md) (Status, Date, Context, Decision, Options Considered, Trade-off Analysis, Consequences, Action Items).

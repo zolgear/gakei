@@ -380,6 +380,42 @@
       }
     }
   },
+  "gemini": {
+    "missingApiKey": "Gemini の API キーが設定されていません。管理者が 設定 → Gemini でキーを登録してください。",
+    "editRequiresImageInput": "Edit には入力画像が少なくとも1枚必要です",
+    "noImagesReturned": "Gemini から画像が返されませんでした。",
+    "noImagesReturnedWithText": "Gemini から画像が返されませんでした。応答の文: {detail}",
+    "rateLimited": "Gemini のレート制限に達しました(再試行も尽きました)。しばらく待って再実行してください。",
+    "authFailed": "Gemini の認証に失敗しました。API キーを確かめてください。",
+    "connectionFailed": "Gemini への接続に失敗しました(タイムアウトまたは接続エラー)。",
+    "contentFilterRejected": "Gemini の安全のための制限で止められました({reason})。",
+    "apiError": "Gemini API エラー({label}): {detail}",
+    "keyInvalid": "キーが無効です",
+    "keyEmpty": "API キーを入力してください",
+    "envKeyLocked": "環境変数(.env)の GEMINI_API_KEY が優先されるため、画面からは変更・削除できません。.env の値を変更してください。",
+    "locked": "Gemini の実行が待機中か実行中のため、設定を変更できません。終わってから変更してください。",
+    "keyVerifyUnreachable": "Gemini API に届かなかったため、キーを確かめられませんでした。ネットワークを確かめてください",
+    "keyVerifyUnexpected": "Gemini API から想定外の応答があったため、キーを確かめられませんでした",
+    "models": {
+      "nanoBanana3": "Google の画像生成モデル(実験)。1回の実行で1枚。"
+    },
+    "params": {
+      "imageSize": "大きさ",
+      "imageSizeDescription": "出力の大きさ(長辺の目安)。1K と 2K が本来の大きさで、4K は拡大。",
+      "aspectRatio": "縦横比",
+      "aspectRatioDescription": "指定しなければモデルが決める(Edit では入力画像に合わせることが多い)。",
+      "thinkingLevel": "考える量",
+      "thinkingLevelDescription": "多いほど指示に忠実になりやすいが、時間と料金が増える。",
+      "thinkingMinimal": "最小",
+      "thinkingMedium": "標準",
+      "thinkingHigh": "多い",
+      "personGeneration": "人物",
+      "personGenerationDescription": "人物を描くことを許す範囲。",
+      "personAllowAll": "すべて許可",
+      "personAllowAdult": "成人のみ",
+      "personAllowNone": "描かない"
+    }
+  },
   "openaiSpec": {
     "editingStrong": "編集に強い",
     "fast": "高速",

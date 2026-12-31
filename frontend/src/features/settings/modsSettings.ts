@@ -61,7 +61,7 @@ export const MOD_SOURCES: readonly ModSource[] = [
  * 絞り込みに出すプロバイダー(`target.provider` と Run の `provider` の値)。ここに無い値が保存されて
  * いれば、それも選択肢に足す(`providerChoices`)。
  */
-export const MOD_KNOWN_PROVIDERS: readonly string[] = ['openai', 'openai_compatible', 'comfyui', 'sdwebui', 'infinity']
+export const MOD_KNOWN_PROVIDERS: readonly string[] = ['openai', 'openai_compatible', 'comfyui', 'sdwebui', 'gemini', 'infinity']
 
 /** 「判定を待つ」が意味を持つイベント(ADR-0051 2章)。`ai.before_send` は常に待つ。 */
 export function waitForVerdictApplies(events: readonly ModEvent[]): boolean {
