@@ -289,7 +289,7 @@ def test_agent_images_regenerate_missing_derivative(
     assert agent_images.render_asset(store, asset, "small") is None
 
 
-def _wait(predicate: Any, timeout: float = 10.0) -> None:
+def _wait(predicate: Any, timeout: float = 30.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():

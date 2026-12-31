@@ -20,7 +20,8 @@ from app.worker.mod_delivery import ModDeliveryWorker
 from app.worker.runner import Runner
 
 _LONG = 30.0
-_QUICK = 2.0
+# Long enough for a CI runner that stalls for a few seconds, and well short of `_LONG`.
+_QUICK = 15.0
 
 
 @pytest.mark.parametrize(

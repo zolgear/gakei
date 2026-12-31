@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import Engine, create_engine, inspect, text
 
 from app.domain import embedding_index
 from app.embedding.base import vector_to_blob
@@ -150,7 +150,7 @@ def test_hnsw_index_name_is_stable_and_safe() -> None:
 def _wait_succeeded(client: TestClient, asset_id: str) -> None:
     from app.domain.models import AssetEmbedding
 
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         with client.app.state.session_factory() as session:
             row = session.get(AssetEmbedding, (uuid.UUID(asset_id), ACTIVE_KEY))
@@ -158,6 +158,21 @@ def _wait_succeeded(client: TestClient, asset_id: str) -> None:
                 return
         time.sleep(0.05)
     raise TimeoutError(asset_id)
+
+
+def _wait_index_definition(engine: Engine, name: str) -> str:
+    """The worker creates the index after it commits "succeeded", so seeing that status does not
+    mean the index exists yet."""
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        with engine.connect() as conn:
+            definition = conn.execute(
+                text("SELECT indexdef FROM pg_indexes WHERE indexname = :name"), {"name": name}
+            ).scalar_one_or_none()
+        if definition is not None:
+            return definition
+        time.sleep(0.05)
+    raise TimeoutError(name)
 
 
 @requires_postgresql
@@ -192,18 +207,15 @@ def test_postgresql_worker_writes_pgvector_column_and_index(client: TestClient) 
 
         stored = np.array([float(v) for v in embedding[1:-1].split(",")], dtype=np.float32)
         assert np.array_equal(stored, blob_to_vector(bytes(blob)))
-        index = conn.execute(
-            text("SELECT indexdef FROM pg_indexes WHERE indexname = :name"),
-            {"name": embedding_index.hnsw_index_name(ACTIVE_KEY)},
-        ).scalar_one()
-        assert "hnsw" in index and "vector(512)" in index and ACTIVE_KEY in index
-
         # 型の登録(`app/db.py`)が効いていれば、vector の列を pgvector の型で読める(文字列ではない)。
         from pgvector import Vector
 
         value = conn.execute(text("SELECT embedding FROM asset_embedding LIMIT 1")).scalar_one()
         assert isinstance(value, Vector)
         assert np.array_equal(value.to_numpy().astype(np.float32), stored)
+
+    index = _wait_index_definition(engine, embedding_index.hnsw_index_name(ACTIVE_KEY))
+    assert "hnsw" in index and "vector(512)" in index and ACTIVE_KEY in index
 
 
 @requires_postgresql

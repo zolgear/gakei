@@ -7,7 +7,6 @@ import asyncio
 import hashlib
 import hmac
 import json
-import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -358,14 +357,16 @@ def test_timeout_uses_the_mod_setting(db_session_factory, local_store, tmp_path:
     runtime = _runtime(db_session_factory, local_store, settings)
     _reload(runtime)
 
+    answered: list[bool] = []
+
     async def slow(request: httpx.Request) -> httpx.Response:
-        await asyncio.sleep(5)
+        await asyncio.sleep(60)
+        answered.append(True)
         return httpx.Response(200, json={"decision": "allow"})
 
     runtime.http_transport = httpx.MockTransport(slow)
-    started = time.monotonic()
     denial = asyncio.run(runtime.before_send(_subject(), actor=None))
-    assert time.monotonic() - started < 4
+    assert answered == []  # gave up before the Mod answered
     assert denial is not None
     assert _invocations(db_session_factory)[-1].outcome == "timeout"
 

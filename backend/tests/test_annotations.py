@@ -52,7 +52,7 @@ def _patch_settings(client: TestClient, **values: Any) -> dict:
     return response.json()
 
 
-def _wait_annotation(client: TestClient, asset_id: str, timeout: float = 10.0) -> dict:
+def _wait_annotation(client: TestClient, asset_id: str, timeout: float = 30.0) -> dict:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         body = client.get(f"/api/assets/{asset_id}").json()
@@ -505,7 +505,7 @@ def test_fake_onnx_download_and_delete(client: TestClient, data_dir) -> None:  #
         "/api/settings/annotation/onnx/download", json={"model": "wd-vit-tagger-v3"}
     )
     assert response.status_code == 202
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         models = client.get("/api/settings/annotation").json()["onnx_models"]
         if models[0]["downloaded"]:

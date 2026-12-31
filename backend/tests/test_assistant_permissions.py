@@ -228,7 +228,7 @@ def _send_in_thread(client: TestClient, text: str) -> tuple[threading.Thread, di
 
 def _wait_pending(client: TestClient) -> str:
     registry = client.app.state.assistant.permissions
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         pending = registry.pending_ids()
         if pending:

@@ -396,7 +396,7 @@ def test_pgvector_query_uses_partial_hnsw_index(db_session_factory: sessionmaker
 # -- 調停の優先の区間(文章での検索) ------------------------------------------------
 
 
-def test_priority_use_evicts_idle_holder_immediately() -> None:
+def test_priority_use_evicts_idle_holder_immediately(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = {"now": 100.0}
     dropped: list[str] = []
     residency = ModelResidency(grace_seconds=2.0, max_hold_seconds=30.0, clock=lambda: clock["now"])
@@ -405,10 +405,13 @@ def test_priority_use_evicts_idle_holder_immediately() -> None:
     with residency.use("wd"):
         pass
     clock["now"] = 100.5  # grace(2 秒)も max_hold(30 秒)も過ぎていない
-    started = time.monotonic()
+
+    def must_not_wait(timeout: float | None = None) -> bool:
+        raise AssertionError("waited for the idle holder")
+
+    monkeypatch.setattr(residency._cond, "wait", must_not_wait)
     with residency.use("embedding", priority=True):
         assert residency.holder == "embedding"
-    assert time.monotonic() - started < 0.2
     assert dropped == ["wd"]
 
 

@@ -141,16 +141,15 @@ def test_onnx_failure_cancels_title_and_fails(client: TestClient) -> None:
         def onnx_tags(self, image: Any, ctx: EngineContext) -> list[tuple[str, float]]:
             raise AnnotationEngineError("ONNX が壊れた")
 
-    engines = BrokenOnnx(llm_delay=5.0)
+    engines = BrokenOnnx(llm_delay=60.0)
     client.app.state.annotator.engines = engines
     _patch_settings(client, auto_on_ingest=True, llm_enabled=True, onnx_enabled=True)
     run = _generate(client, "a cat")
-    started = time.monotonic()
     body = _wait_annotation(client, run["outputs"][0]["asset_id"])
     assert body["annotation"]["status"] == "failed"
     assert body["annotation"]["error"] == "ONNX が壊れた"
-    # タイトルの LLM(5 秒かかる)を待たずに終わる。
-    assert time.monotonic() - started < 4.0
+    # It ends without waiting for the title LLM.
+    assert "llm_end" not in [name for name, _ in engines.events]
     assert body["title"] is None
 
 

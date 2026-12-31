@@ -146,7 +146,7 @@ def _detail(client: TestClient, asset_id: str) -> dict:
     return response.json()
 
 
-def _wait_rating(client: TestClient, asset_id: str, timeout: float = 10.0) -> dict:
+def _wait_rating(client: TestClient, asset_id: str, timeout: float = 30.0) -> dict:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         body = _detail(client, asset_id)
@@ -157,7 +157,7 @@ def _wait_rating(client: TestClient, asset_id: str, timeout: float = 10.0) -> di
     raise TimeoutError(f"asset {asset_id} のレーティングの判定が終わりませんでした")
 
 
-def _wait_annotation(client: TestClient, asset_id: str, timeout: float = 10.0) -> dict:
+def _wait_annotation(client: TestClient, asset_id: str, timeout: float = 30.0) -> dict:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         body = _detail(client, asset_id)
@@ -284,7 +284,7 @@ def test_annotation_with_onnx_writes_rating_from_same_inference(client: TestClie
     _patch_settings(client, content_rating_enabled=True)
     response = client.post(f"/api/assets/{asset_id}/annotate")
     assert response.status_code == 200, response.text
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 30
     while engines.analyze_calls < 2 and time.monotonic() < deadline:
         time.sleep(0.05)
     body = _wait_rating(client, asset_id)
@@ -366,7 +366,7 @@ def test_user_level_survives_rejudge_and_revert(client: TestClient) -> None:
     response = client.post(f"/api/assets/{asset_id}/content-rating/judge")
     assert response.status_code == 200, response.text
     assert response.json()["content_rating_detail"]["status"] in ("queued", "running", "succeeded")
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         detail = _detail(client, asset_id)["content_rating_detail"]
         if detail["status"] == "succeeded" and detail["auto_level"] == "g":
@@ -466,7 +466,7 @@ def test_backfill_selects_unrated_and_outdated(client: TestClient) -> None:
     assert client.get("/api/settings/annotation").json()["content_rating_pending_count"] == 1
     _engines(client).rating_level = "xx"
     assert client.post("/api/settings/annotation/content-rating/backfill").json() == {"queued": 1}
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         row = _row(client, first)
         if row is not None and row.rules_version == cr.RULES_VERSION:

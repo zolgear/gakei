@@ -22,5 +22,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    // CI runners sometimes stall for several seconds, and the default (5 seconds) then fails
+    // tests that finish in milliseconds.
+    testTimeout: 30_000,
   },
 })

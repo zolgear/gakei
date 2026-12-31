@@ -276,7 +276,7 @@ def test_runner_strips_nul_from_provider_error(
         assert run.provider_request_id == "req1"
 
 
-def _wait_annotation(client: TestClient, asset_id: str, timeout: float = 10.0) -> dict:
+def _wait_annotation(client: TestClient, asset_id: str, timeout: float = 30.0) -> dict:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         body = client.get(f"/api/assets/{asset_id}").json()

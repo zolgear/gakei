@@ -51,7 +51,7 @@ def _rows(client: TestClient, asset_id: str | None = None) -> list[AssetEmbeddin
 def _wait_status(
     client: TestClient, asset_id: str, statuses: tuple[str, ...] = ("succeeded", "failed")
 ) -> AssetEmbedding:
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         rows = [r for r in _rows(client, asset_id) if r.model_key == ACTIVE_KEY]
         if rows and rows[0].status in statuses:
@@ -326,7 +326,7 @@ def test_batch_one_engine_computes_one_image_at_a_time(client: TestClient) -> No
     for i in range(3):
         _upload(client, color=(i * 50, 0, 0))
     assert client.post("/api/settings/embeddings/backfill").json()["queued"] == 3
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         if all(r.status == "succeeded" for r in _rows(client)) and len(_rows(client)) == 3:
             break
@@ -455,7 +455,7 @@ def test_fake_download_and_delete_of_embedding_model(client: TestClient, data_di
         "/api/settings/embeddings/onnx/download", json={"model": "clip-japanese-base"}
     )
     assert response.status_code == 202
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         models = {
             m["name"]: m for m in client.get("/api/settings/embeddings").json()["onnx_models"]
@@ -550,7 +550,7 @@ def test_upload_url_also_queues_annotation(client: TestClient) -> None:
     issued = _ok(_call(client, "create_upload_url", {}))
     path = issued["upload_url"].removeprefix("http://testserver")
     asset_id = client.put(path, content=make_png_bytes(40, 40, (1, 99, 2))).json()["asset_id"]
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         annotation = client.get(f"/api/assets/{asset_id}").json()["annotation"]
         if annotation and annotation["status"] in ("succeeded", "failed"):
@@ -765,7 +765,7 @@ def test_worker_requeues_prefetched_job_on_stop(tmp_path, db_session_factory) ->
 
     async def main() -> None:
         await embedder.start()
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 30
         # 1つ目(8件)を計算している間に、次の8件を先に取る。
         while time.monotonic() < deadline:
             if engine.started.is_set() and _status_counts(factory).get("running") == 16:

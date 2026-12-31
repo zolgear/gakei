@@ -63,10 +63,8 @@ def test_detect_returns_none_without_faces(mode: str, size: tuple[int, int]) -> 
 def test_detect_handles_tiny_and_huge_images() -> None:
     assert detect.detect_focal_point(Image.new("RGB", (8, 8), "white")) is None
     assert detect.detect_focal_point(Image.new("RGB", (1, 4000), "white")) is None
-    started = time.perf_counter()
+    # That a large image is reduced first is checked in the next test (not by elapsed time).
     assert detect.detect_focal_point(Image.new("L", (6000, 4000), 128)) is None
-    # 縮小してから探すので、大きな画像でも時間がかからない(目安)。
-    assert time.perf_counter() - started < 5
 
 
 def test_detect_reduces_to_detect_long_edge(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -135,7 +133,7 @@ def _focal_row(client: TestClient, asset_id: str) -> AssetFocalPoint | None:
         return row
 
 
-def _wait_focal_row(client: TestClient, asset_id: str, timeout: float = 10.0) -> AssetFocalPoint:
+def _wait_focal_row(client: TestClient, asset_id: str, timeout: float = 30.0) -> AssetFocalPoint:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         row = _focal_row(client, asset_id)

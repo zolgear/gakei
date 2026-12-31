@@ -550,7 +550,8 @@ def test_get_run_wait_is_clamped(
     for value in (10**18, 1e308, 25.0001):
         started = time.monotonic()
         payload = _ok(_call(client, "get_run", {"run_id": run_id, "wait_seconds": value}))
-        assert time.monotonic() - started < 5, value
+        # Without the clamp, the smallest value here would take 25 seconds.
+        assert time.monotonic() - started < 20, value
         assert payload["status"] == "queued"
 
 

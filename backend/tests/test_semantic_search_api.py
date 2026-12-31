@@ -55,7 +55,7 @@ def _enable(client: TestClient, **values: Any) -> None:
 
 
 def _wait_embedded(client: TestClient, *asset_ids: str) -> None:
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + 30
     pending = {uuid.UUID(a) for a in asset_ids}
     while time.monotonic() < deadline:
         with client.app.state.session_factory() as db:

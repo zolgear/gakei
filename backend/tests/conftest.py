@@ -480,7 +480,7 @@ def wait_for_run_terminal(
     raise TimeoutError(f"run {run_id} が時間内に終了しませんでした(最後の状態: {last})")
 
 
-def wait_for_background_reads(client: TestClient, timeout: float = 10.0) -> None:
+def wait_for_background_reads(client: TestClient, timeout: float = 30.0) -> None:
     """裏の worker が原本を読み終えるまで待つ。テストで原本・派生のファイルを動かす・消す・
     上書きする前に呼ぶ。
 
