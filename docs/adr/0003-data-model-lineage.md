@@ -1,52 +1,52 @@
-# ADR-0003: データモデル — Asset と Run による世代グラフ
+# ADR-0003: Data model: a generation graph of Assets and Runs
 
 **Status:** Proposed
 **Date:** 2026-09-21
 
 ## Context
 
-本ツールの中心は「何から何が生まれたか」の記録である。要件は次のとおり。
+The core of this tool is the record of what was made from what. The requirements are:
 
-- Edit で使った元画像(アップロード画像、過去の生成物、マスク)を管理する。
-- 1回の実行で複数枚(`n` 1〜10)が出力される。
-- Edit は最大16枚の入力画像を取れる。つまり親は1つとは限らず、**世代は木ではなく有向非巡回グラフ(DAG)になる**。
-- 記録は証跡であり、後から書き換えられてはならない。
-- 将来 ComfyUI など別プロバイダーの実行も同じ形で記録したい。
+- Keep track of the source images used in an Edit (uploaded images, past results, masks).
+- One run can output several images (`n` from 1 to 10).
+- An Edit can take up to 16 input images. So there is not always a single parent, and **the generations form a directed acyclic graph (DAG), not a tree**.
+- The records serve as an audit trail and must not be rewritten later.
+- Runs on other providers, such as ComfyUI, should be recorded in the same form in the future.
 
 ## Decision
 
-画像そのものを表す **Asset** と、1回のAPI実行を表す **Run** の2種類のノードで二部グラフを作る。
+Build a bipartite graph from two kinds of nodes: **Asset**, which is an image itself, and **Run**, which is one API execution.
 
 ```
-Asset(入力) ──RunInput──▶ Run ──produced_by──▶ Asset(出力)
+Asset (input) ──RunInput──▶ Run ──produced_by──▶ Asset (output)
 ```
 
-### テーブル(概略)
+### Tables (outline)
 
-| テーブル | 主な列 | 備考 |
+| Table | Main columns | Notes |
 |---|---|---|
-| `project` | id, name, owner_id, created_at | 整理の単位 |
-| `asset` | id, project_id, kind(`upload` / `generated` / `mask` / `sketch`), sha256, blob_key, mime, width, height, bytes, produced_by_run_id(null可), output_index, source_asset_id(null可。上描きスケッチの下地。ADR-0010), created_by, created_at, deleted_at | バイナリは不変。同一 sha256 は Blob を共有 |
-| `run` | id, project_id, batch_id(null可), provider, model, deployment, operation(`generate` / `edit`), prompt, params(JSONB), status, error_code, error_message, usage(JSONB), provider_request_id, created_by, queued_at, started_at, finished_at | 実行の全記録。失敗も残す |
-| `run_input` | run_id, asset_id, role(`image` / `mask` / `reference`), position | position 0 の `image` を「主たる親」とする |
-| `asset_mark` | asset_id, user_id, flag(`pick` / `reject`), rating, note | 採用/不採用。証跡ではないので更新可 |
-| `tag`, `asset_tag` | | 任意のラベル |
-| `audit_event` | ADR-0006 参照 | |
+| `project` | id, name, owner_id, created_at | Unit of organization |
+| `asset` | id, project_id, kind (`upload` / `generated` / `mask` / `sketch`), sha256, blob_key, mime, width, height, bytes, produced_by_run_id (nullable), output_index, source_asset_id (nullable. The base of a sketch drawn over an image. ADR-0010), created_by, created_at, deleted_at | The binary is immutable. Assets with the same sha256 share a blob |
+| `run` | id, project_id, batch_id (nullable), provider, model, deployment, operation (`generate` / `edit`), prompt, params (JSONB), status, error_code, error_message, usage (JSONB), provider_request_id, created_by, queued_at, started_at, finished_at | The full record of an execution. Failures are kept too |
+| `run_input` | run_id, asset_id, role (`image` / `mask` / `reference`), position | The `image` at position 0 is the "primary parent" |
+| `asset_mark` | asset_id, user_id, flag (`pick` / `reject`), rating, note | Picked or rejected. Not part of the audit trail, so it can be updated |
+| `tag`, `asset_tag` | | Free-form labels |
+| `audit_event` | See ADR-0006 | |
 
-### ルール
+### Rules
 
-1. `run` と `run_input`、`asset` の来歴に関わる列は **追記のみ**。UPDATE するのは `run.status` など実行状態の遷移だけ。ComfyUI の最終プロンプト(`run.text_outputs`)は、完了時に1回だけ書く結果として、この例外に含める(2026-09-30 追記。ADR-0030)。
-2. 削除は `deleted_at` による論理削除のみ。他の Run の入力になっている Asset は Blob も消さない。
-3. プロンプトを変えてやり直すのは、既存 Run の更新ではなく **新しい Run** を作る。UIの「再実行」「パラメータを変えて実行」はすべて新規 Run。
-4. `params` には API に送った値をそのまま保存する。プロバイダー固有の項目を列にしない。
-5. 世代ツリーの表示は、`run_input.position = 0` の親だけを辿って木として描く。その他の入力は「参照」として別表示する。
-6. API を介さずにアプリ内で作った派生画像(上描きスケッチ)は、`asset.source_asset_id` で下地の Asset を指す。系列グラフでは下地 → 派生 Asset の辺として描き、主たる親と同じく辿る(2026-09-23 追記。ADR-0010)。
-7. アップロードした PNG に GAKEI の系列情報が埋め込まれていて、同じインスタンスの Asset と内容が一致すれば、新しい行を作らずに既存の Asset を使う。一致しなければ新しい `upload` Asset を作り、追記のみの列 `origin_asset_id`(null可)と `origin_meta`(読み取った内容。自己申告)に記録する。系列グラフでは `origin_asset_id` からの辺を「未検証」として描く(2026-09-24 追記。ADR-0014)。
-8. 他の画像生成ツール(Stable Diffusion WebUI、ComfyUI、NovelAI など)や C2PA が画像に埋め込んだ生成メタ情報は、`upload` の取り込み時に読み、追記のみの列 `embedded_meta`(null可。自己申告)に記録する。`run` / `run_input` には書かず、画面では「未検証」として表示するだけにする(2026-09-26 追記。ADR-0018)。
-9. 系列の ZIP(ADR-0037)から取り込んだ Run は、この GAKEI で API を呼んだ証跡ではない。`run.origin = 'import'` の新しい行として作り(状態は書き出し時のもの、実行はしない、`created_by_user_id` は取り込んだ利用者)、元の Run の ID・実行者の表示名・日時は追記のみの表 `run_import` に置く。画面では「取り込み」の印と「未検証」の説明を出し、料金などの集計には数えない(2026-10-07 追記。ADR-0037)。
-10. アプリ内で複数の画像を配置して作った入力画像(`kind = composite`、ADR-0050)は、素材の Asset を `asset_composition_source` で指す(追記のみ)。系列グラフでは素材から配置の結果へ辺を描き、`position = 0` の素材を主たる親として辿る。ほかの素材は参照として描く。
+1. `run`, `run_input`, and the provenance columns of `asset` are **append-only**. The only UPDATEs are transitions of the execution state, such as `run.status`. The final prompt from ComfyUI (`run.text_outputs`) is included in this exception, as a result written exactly once on completion (added 2026-09-30. ADR-0030).
+2. Deletion is only a soft delete with `deleted_at`. If an Asset is an input of another Run, its blob is not deleted either.
+3. Trying again with a different prompt creates **a new Run**; it does not update the existing one. "Re-run" and "run with changed parameters" in the UI always create new Runs.
+4. `params` stores the values sent to the API as they are. Provider-specific items do not become columns.
+5. The generation tree view follows only the parent at `run_input.position = 0` and draws a tree. Other inputs are shown separately as "references".
+6. A derived image made inside the app without going through the API (a sketch drawn over an image) points to its base Asset with `asset.source_asset_id`. The lineage graph draws it as an edge from the base to the derived Asset, and follows it like a primary parent (added 2026-09-23. ADR-0010).
+7. If an uploaded PNG has GAKEI lineage embedded in it and matches an Asset in the same instance by content, the existing Asset is used and no new row is created. If it does not match, a new `upload` Asset is created, and the append-only columns `origin_asset_id` (nullable) and `origin_meta` (the content that was read; self-declared) record it. The lineage graph draws the edge from `origin_asset_id` as "unverified" (added 2026-09-24. ADR-0014).
+8. Generation metadata embedded in an image by other image generation tools (Stable Diffusion WebUI, ComfyUI, NovelAI, and so on) or by C2PA is read when an `upload` is imported and recorded in the append-only column `embedded_meta` (nullable; self-declared). It is not written to `run` / `run_input`, and the screen only shows it as "unverified" (added 2026-09-26. ADR-0018).
+9. A Run imported from a lineage ZIP (ADR-0037) is not a record that this GAKEI called the API. It is created as a new row with `run.origin = 'import'` (the status is the one at export time, nothing is executed, and `created_by_user_id` is the user who imported it). The original Run's ID, the display name of who ran it, and its dates go in the append-only table `run_import`. The screen shows an "Imported" mark and an "unverified" explanation, and these Runs are not counted in totals such as cost (added 2026-10-07. ADR-0037).
+10. An input image made by arranging several images inside the app (`kind = composite`, ADR-0050) points to its source Assets with `asset_composition_source` (append-only). The lineage graph draws edges from the sources to the arranged result and follows the source at `position = 0` as the primary parent. The other sources are drawn as references.
 
-### 世代を辿るクエリ(例)
+### Query that traces generations (example)
 
 ```sql
 WITH RECURSIVE lineage AS (
@@ -62,32 +62,32 @@ SELECT * FROM lineage;
 
 ## Options Considered
 
-### Option A: 画像テーブルに `parent_id` を持たせる(隣接リスト)
-**Pros:** 最も単純。木の表示が簡単。
-**Cons:** 複数入力を表せない。1回の実行で出た複数枚が同じ実行に属することを表しにくい。プロンプトやパラメータを画像ごとに重複して持つ。失敗した実行(出力なし)を記録できない。
+### Option A: Give the image table a `parent_id` (adjacency list)
+**Pros:** The simplest. Showing a tree is easy.
+**Cons:** Cannot represent multiple inputs. Hard to express that several images from one execution belong to the same execution. Prompts and parameters are duplicated on every image. Failed executions (no output) cannot be recorded.
 
-### Option B: Asset と Run の二部グラフ(採用)
-**Pros:** 複数入力、複数出力、失敗した実行をすべて自然に表せる。Run が証跡の単位になる。
-**Cons:** テーブルが増える。ツリー表示には「主たる親」という決まりごとが要る。
+### Option B: A bipartite graph of Assets and Runs (adopted)
+**Pros:** Represents multiple inputs, multiple outputs, and failed executions naturally. The Run becomes the unit of the audit trail.
+**Cons:** More tables. The tree view needs the "primary parent" convention.
 
-### Option C: グラフDB(Neo4j, Cosmos DB Gremlin)
-**Pros:** 経路の問い合わせが書きやすい。
-**Cons:** 部品が増える。この規模なら PostgreSQL の再帰CTEで足りる。
+### Option C: A graph database (Neo4j, Cosmos DB Gremlin)
+**Pros:** Path queries are easy to write.
+**Cons:** Adds a part. At this scale, recursive CTEs in PostgreSQL are enough.
 
 ## Trade-off Analysis
 
-A は最初は楽だが、Edit の複数入力と証跡の要件で早々に破綻する。後からの移行は来歴データの作り直しになり高くつく。B は最初から少し手間がかかるが、モデルの形が API の実態(1リクエスト=複数入力・複数出力)と一致している。
+A is easy at first, but soon breaks down on Edit's multiple inputs and the audit trail requirement. Migrating later would mean rebuilding the provenance data, which is expensive. B takes a little more work from the start, but the shape of the model matches how the API really works (one request = multiple inputs and multiple outputs).
 
-「バージョン」という独立した概念は作らない。ある画像の版とは、同じ親から生まれた兄弟と、その子孫のことであり、グラフから導ける。
+We do not create a separate concept of a "version". The versions of an image are its siblings from the same parent and their descendants, and they can be derived from the graph.
 
 ## Consequences
 
-- 証跡は Run を見れば完結する。
-- 大量生産は `batch_id` で束ねる(Phase 2)。モデルの変更は不要。
-- ストレージは増え続ける。保存期間の方針が別途必要(未解決事項)。
-- ComfyUI 対応時は `params` にワークフローJSONを入れれば同じ形で記録できる。
+- The Run alone is enough to read the audit trail.
+- Mass production is bundled with `batch_id` (Phase 2). The model does not need to change.
+- Storage keeps growing. A retention policy is needed separately (an open question).
+- When ComfyUI is supported, putting the workflow JSON in `params` records it in the same form.
 
 ## Action Items
 
-1. [ ] Alembic の初期マイグレーションを作成する
-2. [ ] `run` / `run_input` への UPDATE / DELETE をDB権限かトリガーで制限するか検討する
+1. [ ] Create the initial Alembic migration
+2. [ ] Consider whether to restrict UPDATE / DELETE on `run` / `run_input` with DB privileges or triggers

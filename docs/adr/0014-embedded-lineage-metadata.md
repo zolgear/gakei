@@ -1,42 +1,42 @@
-# ADR-0014: ダウンロードする PNG に系列情報を埋め込む
+# ADR-0014: Embed lineage in downloaded PNGs
 
-**Status:** Proposed(2026-09-24 に main へ取り込み。同日、6章で祖先をすべて埋め込むよう改訂)
+**Status:** Proposed (merged into main on 2026-09-24; on the same day, section 6 amended it to embed all ancestors)
 **Date:** 2026-09-24
 
 ## Context
 
-系列(リネージ)は DB だけにある(ADR-0003)。画像をダウンロードした時点で DB とのつながりが切れ、同じ画像を再びアップロードしても、元の Asset とは無関係な `upload` Asset になる(`ingest` は同じ sha256 でも毎回新しい行を作る)。ダウンロードした画像をチャットやファイル共有で受け渡し、あとで GAKEI に戻して Edit の入力にする、という使い方では系列が途切れる。
+Lineage exists only in the DB (ADR-0003). Once an image is downloaded, its link to the DB is lost, and uploading the same image again creates an `upload` Asset unrelated to the original Asset (`ingest` creates a new row every time, even for the same sha256). When downloaded images are passed around in chat or file sharing and later brought back to GAKEI as Edit inputs, the lineage breaks.
 
-ComfyUI は出力 PNG のテキストチャンクにワークフローを埋め込み、画像からフローを復元できる。GAKEI の画像にも最小限の系列情報を持たせれば、ダウンロード後でも元の Asset に戻れ、DB を持たない別の GAKEI でもレシピ(設定)を復元できる。
+ComfyUI embeds the workflow in a text chunk of its output PNGs, so the flow can be restored from an image. If GAKEI's images also carried a minimum of lineage, a downloaded image could be traced back to its original Asset, and even another GAKEI without the DB could restore the recipe (settings).
 
-制約:
+Constraints:
 
-- 原本は不変で、上書きも変換もしない(ADR-0004)。
-- ADR-0001 は「C2PA 署名、IPTC 埋め込み」を非ゴール(Phase 3)にしている。証跡の正本は DB の記録である。
-- 来歴の列は追記のみ(ADR-0003)。
+- Originals are immutable. They are neither overwritten nor converted (ADR-0004).
+- ADR-0001 makes "C2PA signing, IPTC embedding" a non-goal (Phase 3). The authoritative record is the one in the DB.
+- Provenance columns are append-only (ADR-0003).
 
-この ADR は ADR-0001、ADR-0003、ADR-0004 に追記する。
+This ADR adds to ADR-0001, ADR-0003, and ADR-0004.
 
 ## Decision
 
-### 1. 埋め込む場所
+### 1. Where to embed
 
-- **保存している原本には書き込まない。** `GET /api/assets/{id}/content?variant=original&download=1` の応答にだけ埋め込む。画面表示用の `original`、`thumb`、`preview` は変えない。
-- 対象は **PNG だけ**にする。JPEG と WebP は、従来どおりメタ情報なしでダウンロードする。
-- ETag は `"{sha256}-original-gakei1"` として、原本の応答と区別する。
+- **Nothing is written to stored originals.** Lineage is embedded only in the response to `GET /api/assets/{id}/content?variant=original&download=1`. The `original`, `thumb`, and `preview` used for display do not change.
+- **Only PNG** is covered. JPEG and WebP are downloaded without metadata, as before.
+- The ETag is `"{sha256}-original-gakei1"`, to distinguish it from the response with the original.
 
-### 2. 形式
+### 2. Format
 
-- PNG の **iTXt チャンク**を使う。キーワードは `gakei`、非圧縮、本文は UTF-8 の JSON。日本語のプロンプトを入れるので、Latin-1 の tEXt は使わない。
-- 位置は IEND の直前。すでにある `gakei` チャンクは取り除いてから入れる。ComfyUI の `prompt` や `workflow` など、他のチャンクには触れない。
-- Pillow で再エンコードせず、チャンク単位のバイト操作で行う。`gakei` チャンクを取り除けば、原本と同じバイト列に戻る。
+- Use a PNG **iTXt chunk**. The keyword is `gakei`, it is uncompressed, and the body is JSON in UTF-8. Prompts can be in Japanese, so tEXt, which is Latin-1, is not used.
+- It goes right before IEND. Any existing `gakei` chunk is removed first. Other chunks, such as ComfyUI's `prompt` and `workflow`, are left alone.
+- This is done with byte operations on chunks, without re-encoding in Pillow. Removing the `gakei` chunk gives back the same bytes as the original.
 
-### 3. 内容(`gakei.lineage/1`)
+### 3. Content (`gakei.lineage/1`)
 
 ```json
 {
   "schema": "gakei.lineage/1",
-  "instance": "<GAKEI インスタンスの UUID>",
+  "instance": "<UUID of the GAKEI instance>",
   "asset": {"id": "…", "sha256": "…", "kind": "generated", "output_index": 0, "created_at": "…"},
   "run": {"id": "…", "provider": "openai", "model": "…", "operation": "edit",
           "prompt": "…", "params": {"…": "…"}, "finished_at": "…"},
@@ -45,39 +45,39 @@ ComfyUI は出力 PNG のテキストチャンクにワークフローを埋め�
 }
 ```
 
-- ID とレシピ(provider、model、operation、prompt、params)を入れる。`run` と `inputs` は `generated` のとき、`source_asset` は `sketch` のときだけ入れる。
-- `params` は `run.params` から `comfyui_prompt` と `comfyui_outputs` を除いたもの。`comfyui_prompt` はグラフ全体で大きく、ComfyUI 自身が `prompt` チャンクに入れている。
-- 追記のみのデータだけから作る。同じ Asset からは毎回同じバイト列ができる(ダウンロード日時などは入れない)。
-- インスタンス ID は `app_setting` のキー `instance.id` に持ち、最初に必要になったときに生成する。`DATA_DIR` ごとに1つになる。
+- It holds IDs and the recipe (provider, model, operation, prompt, params). `run` and `inputs` are included only for `generated`, and `source_asset` only for `sketch`.
+- `params` is `run.params` without `comfyui_prompt` and `comfyui_outputs`. `comfyui_prompt` is the whole graph and is large, and ComfyUI itself puts it in the `prompt` chunk.
+- It is built only from append-only data. The same Asset always gives the same bytes (nothing like the download time is included).
+- The instance ID is kept in `app_setting` under the key `instance.id` and is generated when first needed. There is one per `DATA_DIR`.
 
-### 4. アップロード時の照合
+### 4. Matching on upload
 
-`kind = upload` のとき、PNG の `gakei` チャンクを読む。
+For `kind = upload`, read the `gakei` chunk of the PNG.
 
-1. チャンクが無いか、壊れているか、スキーマが違うとき: 従来どおり新しい Asset を作る。
-2. `instance` がこの GAKEI で、`asset.id` の Asset が存在し、削除されておらず、内容が一致するとき: **新しい行を作らず、既存の Asset を返す。** Edit の入力にすれば、系列は元の Asset からそのまま続く。
-   - 内容の一致は、`gakei` チャンクを除いたバイト列の sha256 で比べ、一致しなければデコードした画素で比べる。
-3. それ以外(他のインスタンス、外部で加工された、削除済み): 新しい `upload` Asset を作り、読み取った内容を `asset.origin_meta` に記録する。同じインスタンスの Asset を指していれば、`asset.origin_asset_id` も記録する。
+1. If there is no chunk, it is broken, or the schema is different: create a new Asset, as before.
+2. If `instance` is this GAKEI, the Asset with `asset.id` exists and is not deleted, and the content matches: **do not create a new row; return the existing Asset.** When it is used as an Edit input, the lineage continues directly from the original Asset.
+   - To check that the content matches, compare the sha256 of the bytes without the `gakei` chunk; if they differ, compare the decoded pixels.
+3. Otherwise (another instance, edited outside, deleted): create a new `upload` Asset and record what was read in `asset.origin_meta`. If it points to an Asset of the same instance, also record `asset.origin_asset_id`.
 
-チャンクには署名がないので、誰でも書き換えられる。照合を通らなかった内容は**自己申告**として扱い、`run_input` などの証跡に事実として書き込まない。画面では「未検証」と表示する。
+The chunk is not signed, so anyone can rewrite it. Content that does not pass the match is treated as **self-declared** and is not written as fact into records such as `run_input`. The UI shows it as "unverified".
 
-### 5. 画面
+### 5. UI
 
-- アップロードが既存の Asset に一致したときは、その旨を表示する。
-- `origin_meta` を持つ Asset のインスペクターには、埋め込まれていた model、prompt、生成元(このインスタンスか、他か)を「未検証」として表示する。「この設定をフォームに読み込む」で、prompt と params をフォームに戻せる。入力画像は埋め込んでいないので戻らない。
-- 系列グラフでは、`origin_asset_id` から新しい Asset への辺を破線で描く(辺の種類は `origin`)。
+- When an upload matches an existing Asset, say so.
+- The inspector of an Asset with `origin_meta` shows the embedded model, prompt, and source (this instance or another) as "unverified". "Load these settings into the form" puts the prompt and params back into the form. Input images are not embedded, so they are not restored.
+- In the lineage graph, the edge from `origin_asset_id` to the new Asset is drawn as a dashed line (the edge kind is `origin`).
 
-### 6. 祖先をすべて埋め込む(`gakei.lineage/2`。2026-09-24 追記)
+### 6. Embed all ancestors (`gakei.lineage/2`. Added 2026-09-24)
 
-`gakei.lineage/1` は、その画像を生んだ Run と入力の ID しか持たなかった。他の環境で取り込むと Asset のノードしか復元されず、「どのモデルで、どの親から作ったか」を2世代以上さかのぼれなかった。トレーサビリティの役割を果たすため、祖先をすべて埋め込む。
+`gakei.lineage/1` held only the Run that produced the image and the IDs of its inputs. When imported into another environment, only the Asset node was restored, and it was not possible to trace "which model, from which parent" back two or more generations. To serve its purpose of traceability, embed all ancestors.
 
-- 内容は系列グラフの形にする。
+- The content takes the shape of a lineage graph.
 
   ```json
   {
     "schema": "gakei.lineage/2",
-    "instance": "<書き出した GAKEI>",
-    "root": "<この画像の asset id>",
+    "instance": "<the GAKEI that exported it>",
+    "root": "<asset id of this image>",
     "nodes": [
       {"type": "asset", "id": "…", "instance": "…", "sha256": "…", "kind": "generated",
        "mime": "image/png", "width": 1024, "height": 1024, "created_at": "…"},
@@ -89,78 +89,78 @@ ComfyUI は出力 PNG のテキストチャンクにワークフローを埋め�
   }
   ```
 
-- 祖先方向だけを辿る(Run の入力すべて、上描きの下地、`origin`)。兄弟の出力と子孫は入れない。ノードは最大 1000 件。本文が 1 MiB を超えるときは、遠い祖先から params、prompt の順に落とす。どちらかで削ったときは `truncated: true` にする。
-- 取り込んだ画像(`origin_meta` を持つ `upload`)が祖先にいれば、その `origin_meta` のグラフもつなげて埋め込む。ノードごとに `instance` を持つので、環境をまたいで何度受け渡しても系列が積み重なる。
-- 読み取りは `gakei.lineage/1` にも対応し、同じグラフの形に変換する。
-- **受け取った側では、埋め込まれた祖先を DB の行(`run`、`run_input`、`asset`)にしない。** この環境で実行した記録ではなく、署名もないためである。系列グラフを返すときに `origin_meta` から組み立て、「埋め込み(未検証)」のノードとして返す。ノードの `instance` がこの GAKEI で、同じ ID の行があれば、その行を使う。
-- 祖先の画像は埋め込まない。そのためノードは画像なしで表示する。ただし、その祖先の画像を書き出したファイルも取り込んであれば、その Asset のサムネイルを表示する。この対応付けのため、`asset.origin_ref_asset_id`(追記のみ。migration `0008`)を持つ。取り込んだファイルからチャンクを除いた sha256 が、埋め込まれていた `sha256` と一致したときだけ、埋め込まれていた asset id を記録する(外部で加工されたファイルは、別の画像なので対応付けない)。
-- 世代の上限は実質的に設けない。系列グラフの API(`GET /api/assets/{id}/lineage`)の深さの上限と、祖先方向の既定値を 255 ホップ(1世代 = 2ホップ)にし、ノードの上限を 1000 件にする。量はノード数で抑え、上限で打ち切ったときは「一部のみ表示しています」と表示する。以前の既定(祖先 5 ホップ)では、取り込んだ画像の由来の辺も1ホップ使うため、3世代目で途切れていた。
-- 子孫方向の既定値も 255 ホップにする(2026-10-07 追記)。以前の既定(子孫 3 ホップ)では、画面の系列グラフで子孫が 2 世代目で途切れていた。量は祖先と同じくノード数(1000 件)で抑え、打ち切ったときは `truncated` を返す。共有の範囲(ADR-0029)と MCP の `lineage_mermaid`(ADR-0023 9章)は深さを明示して呼ぶので、この既定の変更の影響を受けない。ノードが多いと自動の全体表示で字が読めなくなるため、画面は初期表示の縮小に下限を設ける(ADR-0009)。
-- 加工せずに取り込んだ画像(`origin_ref_asset_id` が埋め込みの root と一致する)は、root と同じ画像である。系列グラフでは root のノードを作らず、取り込んだ Asset を root の位置に置き、root を生んだ Run から直接つなぐ(「由来(未検証)」の辺は、外部で加工された画像のときだけ出す)。書き出すときも同じく root のノードを入れず、取り込んだ Asset のノードに `origin_ref`(元の asset id と instance)を残す。受け取った側は、`origin_ref` の id でも取り込み済みの画像を探して対応付ける(2026-09-25 追記)。
-- 埋め込みノードには DB の行が無いので、ビューアや Run の詳細ページへは移動しない。取り込み済みの画像に対応付いた Asset ノードだけ、その画像を開く。
-- 埋め込みノードを選ぶと、インスペクターに埋め込まれていた内容(provider、model、prompt、params、生成元)を表示し、Run ノードからは「この設定をフォームに読み込む」が使える。
+- Follow only the ancestor direction (all inputs of a Run, the base under a sketch, and `origin`). Sibling outputs and descendants are not included. There are at most 1000 nodes. When the body exceeds 1 MiB, drop params and then prompts, starting from the most distant ancestors. If either limit removed anything, set `truncated: true`.
+- If the ancestors include an imported image (an `upload` with `origin_meta`), the graph in its `origin_meta` is joined on and embedded too. Each node carries `instance`, so the lineage keeps building up no matter how many times it is passed between environments.
+- Reading also supports `gakei.lineage/1` and converts it to the same graph shape.
+- **On the receiving side, embedded ancestors do not become DB rows (`run`, `run_input`, `asset`).** They are not records of something executed in this environment, and they are not signed. When returning a lineage graph, they are assembled from `origin_meta` and returned as "Embedded (unverified)" nodes. If a node's `instance` is this GAKEI and a row with the same ID exists, that row is used.
+- Images of ancestors are not embedded, so these nodes are shown without an image. However, if a file exported from that ancestor's image has also been imported, the thumbnail of that Asset is shown. For this mapping, there is `asset.origin_ref_asset_id` (append-only; migration `0008`). The embedded asset id is recorded only when the sha256 of the imported file without the chunk matches the embedded `sha256` (a file edited outside is a different image, so it is not mapped).
+- There is effectively no limit on generations. The depth limit of the lineage graph API (`GET /api/assets/{id}/lineage`) and the default in the ancestor direction are 255 hops (1 generation = 2 hops), and the node limit is 1000. The amount is controlled by the number of nodes, and when the limit cuts the graph off, "Showing a partial view" is displayed. With the previous default (5 ancestor hops), the graph ended at the third generation, because the origin edge of an imported image also uses one hop.
+- The default in the descendant direction is also 255 hops (added 2026-10-07). With the previous default (3 descendant hops), descendants in the lineage graph on screen ended at the second generation. As with ancestors, the amount is controlled by the number of nodes (1000), and `truncated` is returned when the graph is cut off. The scope of a share (ADR-0029) and `lineage_mermaid` in MCP (ADR-0023 section 9) pass the depth explicitly, so this change of default does not affect them. With many nodes, automatically fitting the whole graph makes the text unreadable, so the UI sets a lower limit on how far the initial view zooms out (ADR-0009).
+- An image imported without edits (its `origin_ref_asset_id` matches the embedded root) is the same image as the root. In the lineage graph, no root node is created; the imported Asset takes the root's place and is connected directly from the Run that produced the root (the "Origin (unverified)" edge appears only for images edited outside). Export likewise leaves out the root node and keeps `origin_ref` (the original asset id and instance) on the node of the imported Asset. The receiving side also uses the id in `origin_ref` to find and map images it has already imported (added 2026-09-25).
+- Embedded nodes have no DB row, so they do not lead to the viewer or the Run details page. Only Asset nodes mapped to an imported image open that image.
+- Selecting an embedded node shows its embedded content (provider, model, prompt, params, source) in the inspector, and "Load these settings into the form" is available from Run nodes.
 
-### 作らないもの
+### Not included
 
-- JPEG(XMP)と WebP(VP8X)への埋め込み
-- 署名と改ざんの検知(C2PA は Phase 3 のまま)
-- 他のインスタンスの入力画像を、sha256 で自動的に探すこと
-- メタ情報なしのダウンロードを選べるようにすること
-- ComfyUI の `workflow` と `prompt` チャンクをワークフローとして取り込むこと(ADR-0013 の非ゴール)。表示のためだけに読むことは ADR-0018 で扱う(2026-09-26 追記)
-- チャンクの無い、バイト列が同じ画像の再アップロードの重複排除
+- Embedding in JPEG (XMP) and WebP (VP8X)
+- Signatures and tamper detection (C2PA stays in Phase 3)
+- Automatically finding input images of other instances by sha256
+- An option to download without metadata
+- Importing ComfyUI's `workflow` and `prompt` chunks as workflows (a non-goal of ADR-0013). Reading them only for display is covered in ADR-0018 (added 2026-09-26)
+- Deduplicating re-uploads of images with identical bytes but no chunk
 
 ## Options Considered
 
-### 埋め込む場所
+### Where to embed
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| 保存時に原本へ埋め込む | ADR-0004(原本は不変)に反する。sha256 も provider が返したバイト列と変わる |
-| ダウンロードの応答にだけ埋め込む(採用) | 原本はそのまま。チャンクを取り除けば元のバイト列に戻るので、照合も簡単 |
+| Embed in the original when saving | Violates ADR-0004 (originals are immutable). The sha256 would also differ from the bytes the provider returned |
+| Embed only in the download response (chosen) | The original stays as it is. Removing the chunk gives back the original bytes, so matching is easy too |
 
-### 埋め込む内容
+### What to embed
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| ID だけ | プロンプトは外に出ないが、DB の無い環境では何も復元できない |
-| ID とレシピ(採用) | ComfyUI と同じく、画像だけで設定を復元できる。プロンプトが画像と一緒に外へ出る |
-| 標準の XMP / IPTC の項目 | 他のツールで読めるが、ADR-0001 の非ゴール(IPTC 埋め込み)に踏み込む。GAKEI 自身が読めれば足りる |
+| IDs only | Prompts do not leave, but nothing can be restored in an environment without the DB |
+| IDs and the recipe (chosen) | As with ComfyUI, the settings can be restored from the image alone. The prompt leaves together with the image |
+| Standard XMP / IPTC fields | Other tools can read them, but this goes into a non-goal of ADR-0001 (IPTC embedding). It is enough if GAKEI itself can read it |
 
-### 同じ GAKEI に戻したとき
+### Returning to the same GAKEI
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| 既存の Asset を返す(採用) | 系列がそのまま続く。新しい行もノードも増えない |
-| 常に新しい Asset を作り、由来の辺を付ける | 系列グラフに「再取り込み」のノードが増え、同じ画像が2つに見える |
+| Return the existing Asset (chosen) | The lineage simply continues. No new rows or nodes are added |
+| Always create a new Asset and add an origin edge | Adds "re-imported" nodes to the lineage graph, and the same image appears twice |
 
-### 対象の形式
+### Formats covered
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| PNG だけ(採用) | 既定の出力(OpenAI の既定、ComfyUI の SaveImage)を押さえられる。チャンクの挿入だけで済む |
-| PNG と JPEG | JPEG は APP1 に XMP を入れれば済むが、今は需要が分からない |
-| 3形式すべて | WebP は拡張形式(VP8X)への変換が必要で、手間の割に使われていない |
+| PNG only (chosen) | Covers the default outputs (OpenAI's default and ComfyUI's SaveImage). Only a chunk has to be inserted |
+| PNG and JPEG | JPEG only needs XMP in APP1, but the demand is unknown for now |
+| All three formats | WebP needs conversion to the extended format (VP8X), and is not used enough for the effort |
 
 ## Trade-off Analysis
 
-ADR-0001 は、画像が外に出た後の来歴証明(C2PA)を Phase 3 にしている。この ADR は来歴を**証明**するものではなく、GAKEI 自身が元の Asset に**戻る**ための参照である。署名を持たず、照合を通らない内容は証跡に入れないので、DB が正本であることは変わらない。
+ADR-0001 puts proof of provenance after an image has left (C2PA) in Phase 3. This ADR does not **prove** provenance; it is a reference that lets GAKEI itself **get back** to the original Asset. It has no signature, and content that does not pass the match does not go into the record, so the DB remains the authoritative source.
 
-レシピを入れる代わりに、プロンプトが画像と一緒に組織の外へ出る。ComfyUI の出力と同じ性質であり、その点は利用者が選んだ(2026-09-24)。外に出したくない画像のために「メタ情報なし」のダウンロードを足すかは、使ってみてから決める。
+In exchange for including the recipe, the prompt leaves the organization together with the image. This is the same as with ComfyUI's outputs, and the user chose it (2026-09-24). Whether to add a "without metadata" download, for images whose prompts should not leave, will be decided after using this.
 
 ## Consequences
 
-- ダウンロードした PNG を GAKEI に戻すと、元の Asset として扱われ、系列が途切れない。
-- 別の GAKEI や、外部で加工された画像でも、埋め込まれていたレシピを見てフォームに戻せる。
-- `asset` に追記のみの列 `origin_asset_id` と `origin_meta` が加わる(ADR-0003 に追記)。
-- `POST /api/assets` が既存の Asset を返すことがある。応答の `ingest_outcome` で区別する。
-- `download=1` の PNG 原本は、保存している原本とバイト列が違う(ADR-0004 に追記)。
-- 本線(ADR-0006)の監査イベント `asset.download_original` の意味は変わらない。
+- A downloaded PNG that is brought back to GAKEI is treated as the original Asset, and the lineage does not break.
+- In another GAKEI, or with an image edited outside, the embedded recipe can still be viewed and put back into the form.
+- The append-only columns `origin_asset_id` and `origin_meta` are added to `asset` (added to ADR-0003).
+- `POST /api/assets` may return an existing Asset. `ingest_outcome` in the response tells the cases apart.
+- A PNG original with `download=1` has different bytes from the stored original (added to ADR-0004).
+- The meaning of the audit event `asset.download_original` in the main track (ADR-0006) does not change.
 
 ## Action Items
 
-1. [x] ADR-0001、ADR-0003、ADR-0004 に追記する
-2. [x] PNG チャンクの読み書き、メタ情報の組み立て、インスタンス ID を作る
-3. [x] ダウンロードでの埋め込みと、アップロードでの照合を作る(migration `0007_asset_origin`)
-4. [x] 系列グラフの辺 `origin` と、インスペクターの表示、フォームへの読み込みを作る
-5. [x] 別の `DATA_DIR` の GAKEI で、他のインスタンスの画像として扱われることを手動で確認する
-6. [x] 祖先をすべて埋め込む(`gakei.lineage/2`)。受け取った側で埋め込みノードとして系列グラフに表示し、取り込み済みの祖先の画像と対応付ける(6章)
+1. [x] Add notes to ADR-0001, ADR-0003, and ADR-0004
+2. [x] Build reading and writing of PNG chunks, assembly of the metadata, and the instance ID
+3. [x] Build embedding on download and matching on upload (migration `0007_asset_origin`)
+4. [x] Build the `origin` edge in the lineage graph, the inspector display, and loading into the form
+5. [x] Check by hand, with a GAKEI using another `DATA_DIR`, that the image is treated as one from another instance
+6. [x] Embed all ancestors (`gakei.lineage/2`). On the receiving side, show them in the lineage graph as embedded nodes and map them to images of ancestors already imported (section 6)

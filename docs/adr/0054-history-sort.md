@@ -1,157 +1,157 @@
-# ADR-0054: 履歴の並べ替え(日付・グループ・似た画像の順)
+# ADR-0054: Sorting the history (by date, group, or similar images)
 
 **Status:** Proposed
-**Date:** 2026-10-23(6章を 2026-11-01 に追加)
+**Date:** 2026-10-23 (section 6 added on 2026-11-01)
 
 ## Context
 
-履歴ページ(ADR-0009)は Run を新しい順に並べるだけである。表示の形(重ねるカード、石積み、行揃え)を選べるようになり、画像を眺める使い方が増えた。利用者から次の3つの並べ方を求められた。
+The history page (ADR-0009) only lists Runs from newest to oldest. Now that the display form can be chosen (overlaid cards, masonry, justified rows), it is used more for looking through images. A user asked for the following three orders.
 
-1. **日付:** 今の新しい順。日付の変わり目が分かるように区切りを入れたい。
-2. **グループ:** ADR-0022 のグループごとにまとめて見たい。
-3. **似た画像の順:** 見た目の似た画像が隣り合うように並べたい(ADR-0033 の画像の埋め込みを使う)。起点の画像は選ばず、履歴全体を1列にする。
+1. **Date:** the current newest-first order, with separators that show where the date changes.
+2. **Group:** see images collected by the groups of ADR-0022.
+3. **Similar images:** arrange images so that visually similar ones are next to each other (using the image embeddings of ADR-0033). No starting image is chosen; the whole history becomes one sequence.
 
-関連する決まり:
+Related rules:
 
-- ADR-0003: Run と Asset の二部グラフ。履歴の単位は Run で、1つの Run が複数の出力を持つ。
-- ADR-0022: 1つの Asset が属するグループは1つだけ(`ux_asset_group_member_asset_id`)。グループの並びは利用者が決める `position`。
-- ADR-0025: 認証モードでは本人のものだけを見せる。一覧は `visible_runs_query` / `asset_visible` / `group_visible` を通す。
-- ADR-0033: 埋め込みは `model_key` ごとに保存し、使うのは管理者が選んだ1つ。SQLite と pgvector の無い PostgreSQL では numpy で全件と比べる。
+- ADR-0003: a bipartite graph of Runs and Assets. The unit of the history is the Run, and one Run has several outputs.
+- ADR-0022: an Asset belongs to only one group (`ux_asset_group_member_asset_id`). The order of groups is `position`, decided by the user.
+- ADR-0025: in authentication mode, users see only what is their own. Lists go through `visible_runs_query` / `asset_visible` / `group_visible`.
+- ADR-0033: embeddings are stored per `model_key`, and only the one the admin selected is used. On SQLite, and on PostgreSQL without pgvector, numpy compares against all items.
 
 ## Decision
 
-### 1. 並べる単位
+### 1. Unit of sorting
 
-| 並べ方 | 単位 | 画像の無い Run(失敗・待機・実行中・キャンセル) |
+| Order | Unit | Runs without images (failed, waiting, running, canceled) |
 |---|---|---|
-| 日付(既定) | Run(今のまま。表示で出力ごとに展開するのも今のまま) | 出す |
-| グループ | 画像(生成された Asset) | 出さない |
-| 似た画像の順 | 画像(生成された Asset) | 出さない |
+| Date (default) | Run (as now; expanding them per output in the display also stays as now) | Shown |
+| Group | Image (generated Asset) | Not shown |
+| Similar images | Image (generated Asset) | Not shown |
 
-- グループと似た画像の順は、画像の並びなので、画像の無い Run は並べようがない。画面で特に断りは出さない。ソートのメニューに副題は付けず、絞り込みの「失敗」と組み合わせると一覧が空になる(「該当なし」の表示)ことで足りるとする。
-- 対象の画像は、見える Run(`run_visible`、削除されていない)が作った、削除されていない生成画像(`kind = generated`)だけ。アップロード・スケッチ・マスクは履歴に出ないので、ここでも出さない。画像を残さなかった Asset(ADR-0051)は、日付の並びと同じく置き換えの表示で出す。
-- ADR-0022 により画像のグループは1つだけなので、1枚の画像は1か所にだけ出る。将来グループが多対多に戻ったら、それぞれのグループに出す(同じ画像が2回出る)ことにし、その時にこの ADR を改める。
+- The group and similar orders are sequences of images, so Runs without images cannot be placed in them. The screen does not mention this specifically. The sort menu has no subtitles, and it is considered enough that combining these orders with the "Failed" filter gives an empty list (shown as no matches).
+- The images covered are only generated images (`kind = generated`) that are not deleted and were produced by a visible Run (`run_visible`, not deleted). Uploads, sketches, and masks do not appear in the history, so they do not appear here either. Assets whose image was not kept (ADR-0051) are shown with a placeholder, as in the date order.
+- Because of ADR-0022 an image has only one group, so one image appears in only one place. If groups go back to many-to-many in the future, an image will appear in each of its groups (the same image appears twice), and this ADR will be amended at that time.
 
-### 2. グループの並びと、中の順
+### 2. Order of groups, and order within a group
 
-- グループの並びはストックと同じ `position ASC, created_at DESC, id DESC`。見えるグループ(`group_visible`)で、削除されていないものだけ。
-- 削除されたグループ、見えないグループに入っている画像は「グループなし」として扱う。
-- どのグループにも入っていない画像は最後にまとめる(見出しは「グループなし」)。
-- **中の順は古い順(生成した順)。** グループは案件や作業のまとまりなので、生成した流れ(試し → 直し → 仕上げ)を上から順に追えるほうが読みやすい。新しい順は日付の並びで見られる。「グループなし」も同じ規則にする(節ごとに向きが変わると混乱する)。
-  - 同じ時刻の出力は `output_index` の順、最後は id で決める。
+- Groups are in the same order as in the stock: `position ASC, created_at DESC, id DESC`. Only visible groups (`group_visible`) that are not deleted.
+- Images in deleted groups or groups that are not visible are treated as "No group".
+- Images that are in no group are collected at the end (with the heading "No group").
+- **Within a group, the order is oldest first (the order of generation).** A group is a set of images for a project or a piece of work, so it is easier to read when the flow of generation (trial → correction → finish) can be followed from the top. The newest-first order is available in the date order. "No group" follows the same rule (changing direction from section to section would be confusing).
+  - Outputs with the same time are ordered by `output_index`, and finally by id.
 
-### 3. 似た画像の順の計算
+### 3. Computing the similar order
 
-- 管理者が選んだ有効な `model_key`(`semantic_search.require_active`)のベクトルを使う。埋め込みが無効・使えないときは、API は 409 を返し、画面のメニューにこの項目を出さない(無効な機能は利用者の画面から隠す)。
-- 全件の距離行列は作らない(1万枚で 1億要素、float32 で 400MB)。次の順で並べる。
-  1. 球面 k-means(コサイン)で、k ≈ √n のクラスタにまとめる。初期値は k-means++ で、乱数の種は固定する(同じ入力なら同じ順)。繰り返しは最大 8 回。
-  2. クラスタの重心を、貪欲な最近傍の鎖でつなぐ。始点は最も新しい画像のクラスタ(並びの先頭に最近の画像が来る)。
-  3. 各クラスタの中を、最近傍の鎖で並べる。始点は、直前のクラスタの最後の画像に最も近い画像(最初のクラスタは最も新しい画像)。クラスタの中の行列は √n × √n なので小さい。
-- 埋め込みの無い画像(未計算、失敗、画像を残さなかったもの)は最後に、新しい順で並べる。
-- **キャッシュ:** 結果の並び(Asset の id の列)をプロセスの中に持つ。鍵は `model_key`、埋め込みの版(`Embedder.version(model_key)`。ベクトルを書くたびに上がる)、見る人の範囲、対象の id の集合の要約(sha256)。画像の追加・削除や埋め込みの更新で鍵が変わり、作り直す。持つのは直近の数件だけ。
-- **時間とメモリの目安:** 主な計算は k-means の `n × k × 次元 × 繰り返し`。n = 1万、k = 100、512 次元、8 回でおよそ 40 億回の積和で、一般的な VM の CPU(2〜4 コア)の numpy で数秒。メモリはベクトルの行列(1万 × 512 × 4 バイト = 約 20MB)と、n × k の距離(約 4MB)。**想定は 1万枚まで**。それを超える規模(数万枚)でも動くが、初回の表示に十秒以上かかりうる。キャッシュが効くので2回目からは速い。
-- 順の計算は、見る人に見える画像だけを対象にする(範囲ごとにキャッシュする)。
+- It uses the vectors of the active `model_key` selected by the admin (`semantic_search.require_active`). When embeddings are disabled or unavailable, the API returns 409 and the item does not appear in the menu (disabled features are hidden from the user's screen).
+- No distance matrix of all items is built (10,000 images would mean 100 million elements, 400MB in float32). Images are ordered in the following steps.
+  1. Spherical k-means (cosine) groups them into k ≈ √n clusters. Initial values come from k-means++ with a fixed random seed (the same input gives the same order). At most 8 iterations.
+  2. The cluster centroids are connected with a greedy nearest-neighbor chain. It starts from the cluster of the newest image (so that recent images come at the head of the sequence).
+  3. Within each cluster, images are ordered with a nearest-neighbor chain. It starts from the image closest to the last image of the previous cluster (for the first cluster, the newest image). The matrix within a cluster is √n × √n, so it is small.
+- Images without an embedding (not computed yet, failed, or image not kept) come at the end, newest first.
+- **Cache:** the resulting order (the sequence of Asset ids) is kept in the process. The key is the `model_key`, the version of the embeddings (`Embedder.version(model_key)`, which goes up every time a vector is written), the viewer's scope, and a digest of the set of target ids (sha256). Adding or deleting images or updating embeddings changes the key, and the order is rebuilt. Only the most recent few are kept.
+- **Estimated time and memory:** the main computation is `n × k × dimensions × iterations` of k-means. With n = 10,000, k = 100, 512 dimensions, and 8 iterations, that is about 4 billion multiply-adds, which takes a few seconds with numpy on the CPU of a typical VM (2 to 4 cores). Memory is the vector matrix (10,000 × 512 × 4 bytes = about 20MB) and the n × k distances (about 4MB). **The assumed scale is up to 10,000 images.** It also works beyond that (tens of thousands of images), but the first display can take ten seconds or more. The cache makes it fast from the second time.
+- The order is computed only over images visible to the viewer (cached per scope).
 
 ### 4. API
 
-- **日付:** `GET /api/runs` のまま(変えない)。
-- **グループと似た画像の順:** 新しいエンドポイント `GET /api/history/assets?sort=group|embedding&limit=&cursor=` を作る。
-  - 単位が画像なので、応答の形が Run の一覧と違う。`GET /api/runs` に `sort` を足すと、項目の意味が並べ方で変わってしまう。
-  - 項目は `{asset_id, group_id, run: RunSummary}`。表示は日付の並びと同じ部品(`RunSummary` と出力の番号)で描く。
-  - 応答に `groups: [{id | null, name | null, count}]`(グループの並び順。`id = null` は「グループなし」)を付ける(`sort=group` のときだけ)。見出しの名前と件数に使う。件数は、この並べ方に出る画像の数。
-  - **カーソル:**
-    - グループ: 位置の組(グループに入っているか、グループの `position`、`created_at`、`id`、画像の `created_at`、`output_index`、`id`)を keyset にする。新しい画像が入っても、読み込み済みの範囲がずれない。
-    - 似た画像の順: 並びの中の順位(オフセット)。並びは鍵が変わると作り直すので、ページの間に画像が増えると、重なりや抜けが出うる。画面は同じ画像を2回出さないよう、読み込んだ項目を `asset_id` で重複なく扱う。
-- **区切りはフロントで判定する。** 日と年の区切りは利用者の時間帯で決まるので、サーバーでは決められない。グループの区切りも、項目の `group_id` の変わり目で判定できる。判定は純粋関数にしてテストする。
-- 見える範囲は ADR-0025 の関数(`run_visible`、`group_visible`)を通す。
+- **Date:** `GET /api/runs` as is (no change).
+- **Group and similar images:** a new endpoint, `GET /api/history/assets?sort=group|embedding&limit=&cursor=`.
+  - The unit is the image, so the shape of the response differs from the list of Runs. Adding `sort` to `GET /api/runs` would change the meaning of the items depending on the order.
+  - An item is `{asset_id, group_id, run: RunSummary}`. It is drawn with the same components as the date order (`RunSummary` and the output number).
+  - The response has `groups: [{id | null, name | null, count}]` (in group order; `id = null` is "No group"), only for `sort=group`. It is used for the names and counts in the headings. The count is the number of images that appear in this order.
+  - **Cursor:**
+    - Group: the keyset is a tuple of positions (whether the image is in a group, the group's `position`, `created_at`, and `id`, and the image's `created_at`, `output_index`, and `id`). The range already loaded does not shift when new images come in.
+    - Similar images: the rank in the order (an offset). The order is rebuilt when the key changes, so if images are added between pages, overlaps and gaps can occur. The screen deduplicates loaded items by `asset_id` so that the same image does not appear twice.
+- **Separators are determined in the frontend.** Day and year boundaries depend on the user's time zone, so the server cannot decide them. Group boundaries can also be determined from where the `group_id` of the items changes. The logic is a pure function with tests.
+- The visible scope goes through the functions of ADR-0025 (`run_visible`, `group_visible`).
 
-### 5. 画面
+### 5. Screen
 
-- **ソートの選択:** ツールバーの右、絞り込みのボタンの左に、ソートのアイコンボタンと小さなメニュー(絞り込みと同じ作り。`menuitemradio`)を置く。項目は「日付 / グループ / 似た順」。似た順は埋め込みが使えるときだけ出す。日付以外を選んでいる間は、絞り込みと同じくボタンに印を付ける。
-- 選択は localStorage の `gakei:history-sort`(`date | group | embedding`。既定は日付)に保存する。保存値が似た順でも、埋め込みが使えなければ日付として扱う。
-- **区切りの見出し:** 区切りの位置で並びを節に分け、節の頭に、枠も背景も無い太字の文字だけの見出しを全幅で置く。節どうしの間は少し空ける。カードはその下から並べ直す。
-  - 詳細の形(グリッド)、石積み、行揃えのすべてで、見出しは常に行の頭から始まる。石積みは節ごとに列を組み直し、行揃えは節ごとに行を組む(節の最後の行は引き伸ばさない)。節の終わりは列や行が揃わず、余白が出る。
-  - 見出しは見出し要素(`h2`)にする。説明の文は付けない。
-  - 日付の並びでは、日が変わる位置で節に分け(最初の日を含む)、見出しは月日と曜日(ja「10月23日(金)」、en「Fri, Oct 23」。`Intl` で)。件数は出さない(ページングで日の全件が分からないため)。
-  - 年の見出しは別に置かない。今年でない日だけ、日の見出しに年を入れる(ja「2025年3月3日(月)」)。年の見出しと日の見出しを2段続けない。
-  - 1日に多くの画像を作ると、画像ごとの月日は同じ表示が並ぶだけになるので、画像には月日を出さない。
-  - グループの並びでは、各グループの節の見出しにグループ名と件数を出す。
-  - 似た画像の順は見出しを置かず、1つの並びにする。
-  - 当初は区切りを、並びの中でカード1枚分(ギャラリーでは1マス)を占めるバナーのカードにしていた。カードが大きく、どの画像に掛かる区切りか分かりにくかったため、字だけの見出しと節ごとの配置に改めた(2026-10-23)。
-- 状態の絞り込み(すべて / 成功 / 失敗)は、どの並べ方でも Run の状態で掛ける。自動読み込みの番兵も同じに効く。
+- **Choosing the order:** a sort icon button with a small menu (built the same way as the filter; `menuitemradio`) goes on the right of the toolbar, to the left of the filter button. The items are "Date / Group / Similar". Similar appears only when embeddings are available. While anything other than date is selected, the button is marked, as with the filter.
+- The selection is saved in localStorage as `gakei:history-sort` (`date | group | embedding`; the default is date). Even if the saved value is similar, it is treated as date when embeddings are not available.
+- **Separator headings:** the sequence is split into sections at the separators, and each section starts with a full-width heading that is only bold text, with no border or background. There is a little space between sections. Cards are laid out again from below the heading.
+  - In all of the detailed form (grid), masonry, and justified rows, a heading always starts at the beginning of a row. Masonry rebuilds its columns per section, and justified rows builds its rows per section (the last row of a section is not stretched). Columns and rows are uneven at the end of a section, which leaves blank space.
+  - Headings are heading elements (`h2`). They have no explanatory text.
+  - In the date order, sections split where the day changes (including the first day), and the heading is the month, day, and weekday (ja "10月23日(金)", en "Fri, Oct 23"; formatted with `Intl`). No count is shown (with paging, the total for a day is not known).
+  - There is no separate year heading. Only for days not in the current year does the day heading include the year (ja "2025年3月3日(月)", that is, Monday, March 3, 2025). A year heading and a day heading are never stacked in two levels.
+  - When many images are made in one day, a date on every image would only repeat the same text, so images do not show the date.
+  - In the group order, the section heading of each group shows the group name and the count.
+  - The similar order has no headings and is one sequence.
+  - At first, a separator was a banner card that took the space of one card in the sequence (one cell in the gallery). The card was large and it was hard to tell which images the separator applied to, so it was changed to text-only headings and per-section layout (2026-10-23).
+- The status filter (All / Succeeded / Failed) applies to the Run status in every order. The sentinel for automatic loading also works the same way.
 
-### 6. 規模が大きくなったとき(2026-11-01 追加)
+### 6. When the scale grows (added 2026-11-01)
 
-1つのグループに 1000 枚を超える生成をした利用者で、次の問題が出た。
+A user who had generated more than 1000 images in one group ran into the following problems.
 
-- 日付の並びが新しい順だけなので、最近の大量の生成に埋もれて、それより前の履歴に戻りにくい。
-- グループの並びでは、大きなグループの節を読み終えるまで次のグループに進めない(節ごとに全件を出す)。
-- グループで見たいもの・外したいものを選べない(履歴にグループの絞り込みが無い)。
+- The date order is only newest first, so earlier history is buried under a recent large batch of generations and is hard to get back to.
+- In the group order, you cannot reach the next group until a large group's section has been read to the end (every section shows all its items).
+- There is no way to choose which groups to see or leave out (the history has no group filter).
 
-そこで次の3つを足す。
+So the following three are added.
 
-- **日付の古い順:** 並べ方に「古い順」を足す。メニューは「新しい順 / 古い順 / グループ / 似た順」(「日付」は「新しい順」と呼ぶ)。API は `GET /api/runs?order=asc`(既定は `desc`)。カーソルは同じ `(queued_at, id)` の keyset で、向きだけを逆にする。日の区切りの見出しはそのまま使う(古い日から順に出る)。保存値は `date_asc`。
-- **グループで含める・除く:** `GET /api/runs` と `GET /api/history/assets` に `group` と `exclude_group`(どちらも繰り返し。値はグループの id か、グループなしを表す `none`)を足す。読めない値は 422。
-  - 含める: どれかに当たるものだけ。除く: どれかに当たるものを外す。両方あれば両方を満たすもの。
-  - 画像のグループは、その画像が今入っている見えるグループ(2章と同じく、削除済み・見えないグループは「グループなし」)。
-  - Run は「削除されていない出力のどれかが当たる」もの。出力を後から別のグループへ移したら、移した先で判定する。出力の無い Run(失敗・待機・実行中・キャンセル)は、出力を入れる先に選んだグループ(`run.asset_group_id`。削除済み・見えなければグループなし)で判定する。
-  - 1つの Run の出力が別々のグループに分かれているとき、日付の並びでは Run のカードを出力ごとに絞らない(Run が当たれば全部の出力を出す)。ふつうは同じグループに入るので、扱いを増やさない。
-  - 似た画像の順では、絞った画像だけで並びを作る(お気に入りと同じ。キャッシュの鍵に絞り込みを入れる)。
-  - 画面: ツールバーに、グループの絞り込みのボタン(並べ替えと状態の絞り込みの間)を置く。押すと小さなパネルで、上に向き(含める / 除く)、下にグループと「グループなし」を複数選ぶ。複数選ぶので、選んでも閉じない。画面では一方の向きだけを使い、向きを変えると選んだグループを移す。グループが多い(8 を超える)ときだけ名前で絞る欄を出す。選びは URL のクエリ(`group` / `exclude_group`)に置く(ほかの絞り込みと同じ)。どれかを選んでいる間はボタンに印を付ける。
-- **グループの並びで先頭だけ:** 含める絞り込みが無い間、グループの並びは各節(グループなしを含む)の先頭(古い順)の 12 枚だけを出す。API は `GET /api/history/assets?sort=group&per_group=N`(1〜50)。節ごとの順位(`row_number() over (partition by グループ)`)で落とし、カーソルは今までと同じ keyset。節の件数(`groups[].count`)は先頭だけでなく全件のまま。
-  - 件数より少ない節の見出しの右端に「すべて見る」を置く。押すと、そのグループを含める絞り込みにする(並べ方はグループのまま。節の全部が古い順に出る)。戻すときはグループの絞り込みを外す。
-  - 含めるグループを選んでいる間は先頭だけにしない(選んだグループは全部を見たい)。除く絞り込みだけなら先頭だけのまま。
+- **Oldest first by date:** "Oldest first" is added to the orders. The menu is "Newest first / Oldest first / Group / Similar" ("Date" is now called "Newest first"). The API is `GET /api/runs?order=asc` (the default is `desc`). The cursor is the same `(queued_at, id)` keyset with only the direction reversed. The day separator headings are used as they are (they appear from the oldest day). The saved value is `date_asc`.
+- **Include or exclude by group:** `group` and `exclude_group` (both repeatable; a value is a group id, or `none` for no group) are added to `GET /api/runs` and `GET /api/history/assets`. An unreadable value returns 422.
+  - Include: only items that match any of them. Exclude: leaves out items that match any of them. With both, items must satisfy both.
+  - An image's group is the visible group it is in now (as in section 2, deleted groups and groups that are not visible count as "No group").
+  - A Run matches when "any output that is not deleted matches". If an output was later moved to another group, the group it was moved to is used. A Run without outputs (failed, waiting, running, canceled) is judged by the group chosen as the destination of its outputs (`run.asset_group_id`; no group if it is deleted or not visible).
+  - When the outputs of one Run are split between groups, the date order does not narrow the Run's cards per output (if the Run matches, all its outputs are shown). Normally they are in the same group, so no extra handling is added.
+  - In the similar order, the order is built from the filtered images only (the same as favorites; the filter is part of the cache key).
+  - Screen: a group filter button goes in the toolbar (between sorting and the status filter). Pressing it opens a small panel with the direction (Include / Exclude) at the top and, below it, the groups and "No group" for multiple selection. Because several can be selected, choosing one does not close the panel. The screen uses only one direction at a time, and changing the direction carries over the selected groups. A field for filtering by name appears only when there are many groups (more than 8). The selection is kept in the URL query (`group` / `exclude_group`), like the other filters. While anything is selected, the button is marked.
+- **Only the head of each group in the group order:** while there is no include filter, the group order shows only the first 12 images (oldest first) of each section (including no group). The API is `GET /api/history/assets?sort=group&per_group=N` (1 to 50). Items are cut by their rank within the section (`row_number() over (partition by group)`), and the cursor is the same keyset as before. The section count (`groups[].count`) stays the full count, not just the head.
+  - When a section shows fewer images than its count, "Show all" appears at the right end of its heading. Pressing it turns on the filter that includes that group (the order stays group, and the whole section appears oldest first). To go back, clear the group filter.
+  - While groups to include are selected, sections are not limited to their head (you want to see all of the groups you chose). With only an exclude filter, they stay limited to the head.
 
 ## Options Considered
 
-### 似た画像の順の作り方
+### How to build the similar order
 
-| 案 | 評価 |
+| Option | Evaluation |
 |---|---|
-| A. k-means + 重心の鎖 + クラスタの中の鎖(採用) | 全件の距離行列が要らず、メモリは O(n × k)。並びが大まかに似たもの同士でまとまる |
-| B. 全件の最近傍の鎖 | 素直だが、n² の距離が要る(1万枚で 400MB、計算も遅い) |
-| C. 1 次元の UMAP / 主成分 | 1 次元への射影は近いものが離れやすい。UMAP はサーバーに重い依存が増える(マップは ADR-0033 でブラウザ側) |
-| D. マップ(2D)の座標を蛇行してなぞる | マップと見た目が揃うが、計算がブラウザ側にあり、サーバーでページングできない |
+| A. k-means + chain of centroids + chain within clusters (adopted) | Needs no distance matrix of all items; memory is O(n × k). The sequence roughly keeps similar images together |
+| B. Nearest-neighbor chain over all items | Straightforward, but needs n² distances (400MB for 10,000 images, and slow to compute) |
+| C. One-dimensional UMAP / principal component | Projecting to one dimension tends to separate things that are close. UMAP adds a heavy dependency to the server (the map runs in the browser, per ADR-0033) |
+| D. Trace the map (2D) coordinates in a serpentine path | Matches the look of the map, but the computation is in the browser, so the server cannot page through it |
 
 ### API
 
-| 案 | 評価 |
+| Option | Evaluation |
 |---|---|
-| A. 画像単位の別エンドポイント(採用) | 項目の意味が一定。日付の並び(`GET /api/runs`)を変えない |
-| B. `GET /api/runs?sort=` | 入口は1つだが、並べ方で項目の単位(Run / 画像)が変わる |
+| A. A separate endpoint per image (adopted) | The meaning of an item is constant. The date order (`GET /api/runs`) does not change |
+| B. `GET /api/runs?sort=` | One entry point, but the unit of an item (Run / image) changes with the order |
 
-### グループの中の順
+### Order within a group
 
-| 案 | 評価 |
+| Option | Evaluation |
 |---|---|
-| A. 古い順(採用) | 作業の流れを追える |
-| B. 新しい順 | 日付の並びと揃うが、新しいものを見るなら日付の並びで足りる |
+| A. Oldest first (adopted) | The flow of the work can be followed |
+| B. Newest first | Consistent with the date order, but the date order is enough for seeing new images |
 
-### 規模が大きいときの見え方(6章)
+### How it looks at a large scale (section 6)
 
-| 案 | 評価 |
+| Option | Evaluation |
 |---|---|
-| A. 古い順 + グループで含める・除く + グループの先頭だけ(採用) | 埋もれた履歴に両端から届き、大きなグループを外すか、節を短くして全体を見渡せる |
-| B. 日付へ飛ぶ(カレンダーで日を選ぶ) | 日付の keyset から始めれば作れるが、「どの日に何をしたか」を覚えていないと使えない。必要になったら足す |
-| C. グループの節を畳む(見出しを押すと開閉) | ページングが keyset なので、畳んだ節を飛ばすにはサーバーが節を知る必要がある。先頭だけ(`per_group`)と同じ仕組みになるので、開く操作は「すべて見る」(絞り込み)にまとめた |
-| D. 含めると除くをグループごとの3状態(含める / 除く / 指定なし)にする | 1つの一覧で両方を選べるが、狭い幅で状態が読み取りにくい。向きを1つ選んでから複数選ぶ形にした(API は両方を受ける) |
+| A. Oldest first + include or exclude by group + only the head of each group (adopted) | Buried history can be reached from both ends, and large groups can be left out, or sections shortened to see the whole |
+| B. Jump to a date (choose a day in a calendar) | Can be built by starting from the date keyset, but is useful only if you remember "what I did on which day". To be added if it becomes necessary |
+| C. Collapse group sections (press the heading to open and close) | Paging uses a keyset, so skipping collapsed sections requires the server to know about sections. That becomes the same mechanism as showing only the head (`per_group`), so the opening operation was combined into "Show all" (a filter) |
+| D. Three states per group (include / exclude / not specified) | Both can be chosen in one list, but the states are hard to read at narrow widths. Instead, one direction is chosen first and then several groups (the API accepts both) |
 
 ## Trade-off Analysis
 
-似た画像の順は、厳密な最適(巡回の最短)ではなく、手元の CPU で数秒で終わることを優先した。k-means の境目では似ていない画像が隣り合うことがあるが、眺める用途では許容できる。キャッシュの鍵に対象の集合の要約を入れたので、少しでも画像が増えると作り直しになる。生成のたびに作り直しが起きるが、目安の規模なら数秒で、作り直すのは並べ方を開いたときだけ。
+For the similar order, finishing in a few seconds on a local CPU was given priority over a strict optimum (the shortest tour). At k-means boundaries, images that are not similar can be next to each other, which is acceptable for looking through images. The cache key includes a digest of the target set, so even one added image causes a rebuild. Every generation therefore causes a rebuild, but at the assumed scale it takes a few seconds, and it happens only when that order is opened.
 
-グループのカーソルを keyset にしたのは、生成中に画像が増えても読み込み済みの範囲がずれないようにするため。似た画像の順は並びそのものが変わるので、keyset にしても意味がなく、オフセットにした。
+The group cursor is a keyset so that the range already loaded does not shift when images are added during generation. For the similar order, the order itself changes, so a keyset would have no benefit, and an offset was chosen.
 
 ## Consequences
 
-- 新しいエンドポイント `GET /api/history/assets` と、その応答の型が増える。MCP には足さない(必要になったら別に決める)。
-- 似た画像の順を初めて開いたとき、規模によっては数秒待つ。
-- 履歴のツールバーにソートのボタンが増える。
-- (6章)`GET /api/runs` に `order` / `group` / `exclude_group`、`GET /api/history/assets` に `group` / `exclude_group` / `per_group` が増える。ツールバーにグループの絞り込みのボタンが増える。グループの並びは、既定で各グループの先頭だけになる。
+- There is a new endpoint, `GET /api/history/assets`, and its response types. It is not added to MCP (to be decided separately if it becomes necessary).
+- Opening the similar order for the first time takes a few seconds, depending on the scale.
+- The history toolbar gains a sort button.
+- (Section 6) `GET /api/runs` gains `order` / `group` / `exclude_group`, and `GET /api/history/assets` gains `group` / `exclude_group` / `per_group`. The toolbar gains a group filter button. The group order shows only the head of each group by default.
 
 ## Action Items
 
-1. バックエンド: `GET /api/history/assets`、グループの keyset、似た画像の順の計算とキャッシュ、テスト。
-2. フロント: ソートのメニューと保存、区切りの見出し(日・グループ)と節ごとの配置、区切りの判定とテスト、文言(ja / en)。
-3. `npm run gen:api`。
-4. (6章)古い順、グループで含める・除く、グループの先頭だけ(バックエンド・フロント・テスト・文言)。
+1. Backend: `GET /api/history/assets`, the group keyset, computing and caching the similar order, tests.
+2. Frontend: the sort menu and saving the selection, separator headings (day and group) and per-section layout, separator logic and tests, strings (ja / en).
+3. `npm run gen:api`.
+4. (Section 6) Oldest first, include or exclude by group, only the head of each group (backend, frontend, tests, strings).

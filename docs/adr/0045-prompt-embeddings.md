@@ -1,52 +1,52 @@
-# ADR-0045: プロンプト(指示)の埋め込みで、Run を指示の意味で探す
+# ADR-0045: Find Runs by the meaning of their instructions, using prompt embeddings
 
 **Status:** Proposed
 **Date:** 2026-10-11
 
 ## Context
 
-画像の埋め込み(ADR-0033)で保存しているのは、画像のベクトルだけである。文章での検索は、検索の文章と画像のベクトルを比べる。そのため、画像に写っているものでしか探せない。
+Image embeddings (ADR-0033) store only image vectors. Search by text compares the search text with the image vectors. It can therefore find only what is visible in an image.
 
-Edit の指示には、出来上がった画像には残らない内容が多い。「背景の人物を消す」「髪を赤に変える」「文字を削除」などの指示を出したことは、子の画像だけを見ても分からない。「何を指示したか」で Run を探したいとき、画像のベクトルでは代わりにならない。
+Edit instructions often contain things that do not remain in the finished image. Looking only at the child image does not tell you that the instruction was "remove the person in the background", "change the hair to red", or "delete the text". When you want to find a Run by what was instructed, image vectors are no substitute.
 
-今のキーワード検索(`GET /api/search`)は、Run のプロンプトの文字列で探せる。ただし、言い回しや言語が違うと当たらない(「消す」と「削除」、「remove」など)。
+The current keyword search (`GET /api/search`) can match strings in Run prompts. However, it misses when the wording or the language differs (for example, 消す and 削除, two Japanese words for "delete", or the English word "remove").
 
-EmbeddingGemma 2(ADR-0044)は、文章を 8,192 トークンまで多言語で扱え、画像と同じ空間で文章どうしも比べられる。CLIP 系は 77 トークンで切れるため、長いプロンプトや指示文には向かなかった。
+EmbeddingGemma 2 (ADR-0044) handles multilingual text up to 8,192 tokens, and can compare texts with each other in the same space as images. The CLIP family cuts off at 77 tokens, so it was not suited to long prompts and instructions.
 
-2026-10-11 にユーザーが、プロンプトのベクトルを画像とは別に保存し、文章での検索をプロンプトに当てられるようにしたいと決めた。長いプロンプトを切り捨てる前に、タイトル(ADR-0024)を要約として先頭に付けて、意味の損失を減らす案もユーザーが出した。
+On 2026-10-11, the user decided to store prompt vectors separately from images and to make search by text work on prompts. The user also proposed putting the title (ADR-0024) at the start as a summary before a long prompt is truncated, to reduce the loss of meaning.
 
 ## Decision
 
-### 1. 範囲
+### 1. Scope
 
-- Run のプロンプトの埋め込みを、画像の埋め込みとは別に保存する。
-- 文章での検索の API で、探す対象を「画像」と「指示(プロンプト)」から切り替えられるようにする。画面は埋め込みの状況だけにする(6章)。
-- 対象は、出力のある Run(Generate と Edit)。失敗・中止の Run と、削除済みの Run は対象外。
-- 対象のモデルは、長い文章を扱えるモデル(今は `embeddinggemma-2-q8`)だけ。カタログにモデルごとの可否を持つ。CLIP 系を選んでいるときは、この機能を出さない。
-- 埋め込みは証跡ではない。来歴の列(`run`、`run_input`、`asset`)には書かない(ADR-0033 1章と同じ)。
-- 次は今回作らない。
-  - 似たプロンプトの Run を並べる(Run 詳細から)、プロンプトのマップ。保存したベクトルで後から作れるので、要望があれば足す。
-  - 画像の検索とプロンプトの検索の結果を混ぜる順位づけ(RRF など。ADR-0044 1章)。
-  - プロンプトと画像のずれのスコア(ADR-0001 の非ゴール「自動品質採点」)。
-  - アップロード画像の埋め込みメタ情報のプロンプト(ADR-0018)。Run が無いので、要望があれば別に考える。
-  - MCP のツール(ADR-0023)への追加。
+- Store embeddings of Run prompts separately from image embeddings.
+- In the search-by-text API, let the search target be switched between "images" and "instructions (prompts)". The screens cover only the state of the embeddings (section 6).
+- The target is Runs with outputs (Generate and Edit). Failed and canceled Runs and deleted Runs are excluded.
+- Only models that can handle long text are supported (currently `embeddinggemma-2-q8`). The catalog holds whether each model supports it. When a CLIP-family model is selected, this feature is not shown.
+- Embeddings are not provenance. Nothing is written to provenance columns (`run`, `run_input`, `asset`) (same as ADR-0033 section 1).
+- The following are not built this time.
+  - Listing Runs with similar prompts (from the run details), and a map of prompts. These can be built later from the stored vectors, so they will be added if requested.
+  - Ranking that mixes the results of image search and prompt search (such as RRF; ADR-0044 section 1).
+  - A score for the gap between prompt and image ("Automatic quality scoring", a non-goal in ADR-0001).
+  - Prompts in the embedded metadata of uploaded images (ADR-0018). They have no Run, so they will be considered separately if requested.
+  - Adding this to the MCP tools (ADR-0023).
 
-### 2. 埋め込む文章
+### 2. The text to embed
 
-- プロンプトは、ワイルドカードを展開した最終のプロンプト(`text_outputs` の `final_prompt`)があればそれを、無ければ `run.prompt` を使う。ネガティブプロンプトは使わない。
-- 文書のタスクのプレフィックス(`Document`)を付ける。検索の文章には、今までどおりクエリのプレフィックス(`SearchQuery`)を付ける(ADR-0044 3章)。
-- **長さの上限:** 検索の文章と同じ 1,024 トークンで切る(ADR-0044 3章。数え方も同じ)。計算中のメモリは約 520MiB で、画像の計算(約 0.72GB)より小さい。
-  - 実データのプロンプトは最長で約 4,200 トークンあった。上限を超えるのは一部の長いプロンプトだけ。
-- **タイトルを要約として先頭に付ける:** プロンプトが上限を超えるときだけ、その Run のタイトルを先頭に付けてから切る(`{タイトル}\n{プロンプト}`)。後ろが切れても、タイトルが全体の意味を補う。
-  - タイトルは、Run の最初の出力(`output_index = 0`)の Asset のタイトル(ADR-0024)。自動で付いたものも、人が編集したものも使う。
-  - 上限に収まるプロンプトには付けない(付けると、短いプロンプトの意味が薄まるため)。
-  - タイトルがまだ無い(自動のタイトルが待ち行列にある、無効)ときは、タイトル無しで埋め込む。後からタイトルが付いたり変わったりしたら、上限を超えるプロンプトの Run だけ埋め込み直す。
-- 埋め込んだ文章の sha256 を行に保存する。タイトルが変わったときに、埋め込み直しが要るかをこれで判断する。
-  - sha256 は、組み立てた本文(タイトル + 改行 + プロンプト)から計算し、文書のプレフィックスは含めない。上限を超えるかの判定は、プレフィックスを含めて行う。
-  - `truncated` は「プロンプトだけで上限を超えた」の意味。タイトルが変わったときは、この値で埋め込み直しの要否を決める(トークナイザーを読まずに済む)。
-- `final_prompt` が出力ごとにあるときは、Run 全体のものを先に、無ければ `output_index` の小さいものを使う。
+- For the prompt, use the final prompt with wildcards expanded (`final_prompt` in `text_outputs`) if there is one, otherwise `run.prompt`. Negative prompts are not used.
+- Add the task prefix for documents (`Document`). Search text gets the query prefix (`SearchQuery`), as before (ADR-0044 section 3).
+- **Length limit:** cut at 1,024 tokens, the same as for search text (ADR-0044 section 3; counted the same way). Memory during computation is about 520MiB, less than for computing an image (about 0.72GB).
+  - The longest prompt in real data was about 4,200 tokens. Only some long prompts exceed the limit.
+- **Put the title at the start as a summary:** only when the prompt exceeds the limit, put the title of the Run at the start and then cut (`{title}\n{prompt}`). Even if the end is cut off, the title makes up for the overall meaning.
+  - The title is the title (ADR-0024) of the Asset that is the first output of the Run (`output_index = 0`). Both automatic titles and titles edited by a person are used.
+  - It is not added to prompts that fit within the limit (adding it would dilute the meaning of short prompts).
+  - If there is no title yet (the automatic title is still queued, or the feature is disabled), the prompt is embedded without a title. If a title is added or changed later, only Runs whose prompts exceed the limit are embedded again.
+- The sha256 of the embedded text is saved in the row. It is used to decide whether to embed again when the title changes.
+  - The sha256 is computed from the assembled text (title + newline + prompt), without the document prefix. Whether the limit is exceeded is judged with the prefix included.
+  - `truncated` means "the prompt alone exceeded the limit". When the title changes, this value decides whether to embed again (so the tokenizer does not have to be loaded).
+- When there is a `final_prompt` for each output, use the one for the whole Run first; if there is none, use the one with the smallest `output_index`.
 
-### 3. 保存
+### 3. Storage
 
 ```sql
 run_prompt_embedding (
@@ -54,11 +54,11 @@ run_prompt_embedding (
   model_key VARCHAR(200) NOT NULL,
   status VARCHAR(16) NOT NULL,      -- queued / running / succeeded / failed
   dim INTEGER NULL,
-  vector BLOB NULL,                 -- float32、L2 正規化済み
-  text_sha256 VARCHAR(64) NULL,     -- 埋め込んだ文章(タイトル込み)の sha256
+  vector BLOB NULL,                 -- float32, L2-normalized
+  text_sha256 VARCHAR(64) NULL,     -- sha256 of the embedded text (including the title)
   truncated BOOLEAN NOT NULL DEFAULT FALSE,
   error TEXT NULL,
-  requested_at TIMESTAMP NULL,      -- 待ち行列の順番(asset_embedding と同じ)
+  requested_at TIMESTAMP NULL,      -- order in the queue (same as asset_embedding)
   finished_at TIMESTAMP NULL,
   updated_at TIMESTAMP NOT NULL,
   PRIMARY KEY (run_id, model_key)
@@ -66,85 +66,85 @@ run_prompt_embedding (
 INDEX (model_key, status)
 ```
 
-- 作りは `asset_embedding` と同じにする(ADR-0033 4章): BLOB に保存し、PostgreSQL で pgvector が使えるときは `embedding vector` の列と、モデルごとの部分 HNSW 索引も持つ。
-- `model_key` は画像の埋め込みと同じ値を使う。同じモデルなので、画像とプロンプトのベクトルは同じ空間にある。ただし、今回は混ぜて比べない。
+- The design is the same as `asset_embedding` (ADR-0033 section 4): vectors are stored in the BLOB, and when pgvector is available on PostgreSQL, there is also an `embedding vector` column and a partial HNSW index per model.
+- `model_key` uses the same value as image embeddings. The model is the same, so image and prompt vectors are in the same space. However, they are not compared with each other this time.
 
-### 4. 計算のタイミング
+### 4. When embeddings are computed
 
-- 埋め込みの worker(`worker/embedder.py`)が、画像と同じく待ち行列(`status='queued'`)から1件ずつ処理する。モデルのセッションは画像と共有する(文章側だけで足りる)。
-- **取り込み時の自動実行:** 埋め込みの自動実行がオンで、選んだモデルがプロンプトの埋め込みに対応していれば、Run が成功したときに待ち行列に入れる。
-- **一括実行:** 既存の一括実行(`POST /api/settings/embeddings/backfill`)で、画像と一緒にプロンプトも埋める。
-- **タイトルの変更:** 2章の条件で埋め込み直す。きっかけは、人によるタイトルの編集と、自動のタイトルの完了の2つ。
-  - 埋め込み直すのは、計算済みで `truncated` が真、かつ sha256 が変わる行だけ。計算中の行は待ち行列に戻し、worker は戻された行に結果を書かない。待ち行列にある行と失敗した行には触らない。
-  - 自動実行のオン・オフに関わらず動く(既にベクトルがある Run の、文章の更新のため)。
-- **対象の Run:** 成功、削除されていない、出力がある、プロンプトが空でない。取り込んだ Run も一括実行の対象になる。自動実行は、GAKEI が実行した Run(画面・MCP)が成功したときだけ。
-- 画像を先に処理し、プロンプトは後にする(検索の画像の結果が先にそろうように)。
+- The embedding worker (`worker/embedder.py`) processes them one at a time from the queue (`status='queued'`), as with images. It shares the model session with images (only the text side is needed).
+- **Automatic run on import:** if automatic runs are on for embeddings and the selected model supports prompt embeddings, a Run is queued when it succeeds.
+- **Batch run:** the existing batch run (`POST /api/settings/embeddings/backfill`) fills in prompts together with images.
+- **Title changes:** embed again under the conditions in section 2. There are two triggers: a person editing the title, and completion of an automatic title.
+  - Only rows that are already computed, have `truncated` true, and whose sha256 changes are embedded again. A row being computed is returned to the queue, and the worker does not write a result to a row that was returned. Rows in the queue and failed rows are not touched.
+  - This works whether automatic runs are on or off (because it updates the text of a Run that already has a vector).
+- **Target Runs:** succeeded, not deleted, has outputs, and the prompt is not empty. Imported Runs are also included in batch runs. Automatic runs apply only when a Run executed by GAKEI (from the UI or MCP) succeeds.
+- Images are processed first and prompts after them (so that image search results are complete first).
 
-### 5. 検索
+### 5. Search
 
-- `GET /api/search/semantic` に、探す対象 `target=image|prompt` を足す。既定は `image`(今までどおり)。
-- `target=prompt` の応答は Run の単位にする。Run の要約(最初の出力の Asset、プロンプトの先頭、Operation)と類似度を返す。同じ Run の出力を何枚も並べない。
-- 見える範囲(ADR-0025)と削除済みの除外で絞るのは、画像の検索と同じ。
-- numpy と pgvector で同じ口・同じテストにする(`domain/vector_index.py`)。
-- 応答の Run の項目: id、Operation、モデル、作成日時、プロンプトの先頭 200 字(と、切ったかどうか)、最初の出力(削除されていない、`output_index` の最も小さい Asset。無ければ null)、類似度。
-- 選んだモデルが対応していないときと、`target=prompt` に画像の絞り込み(グループ・タグ・種類)を付けたときは 422。埋め込みが無効なら、画像の検索と同じく 409。
+- Add the search target `target=image|prompt` to `GET /api/search/semantic`. The default is `image` (as before).
+- The response for `target=prompt` is per Run. It returns a summary of the Run (the Asset of the first output, the start of the prompt, the Operation) and the similarity. Multiple outputs of the same Run are not listed.
+- Limiting to the visible scope (ADR-0025) and excluding deleted items works the same as in image search.
+- numpy and pgvector have the same interface and the same tests (`domain/vector_index.py`).
+- Run fields in the response: id, Operation, model, creation time, the first 200 characters of the prompt (and whether it was cut), the first output (the Asset with the smallest `output_index` that is not deleted; null if there is none), and the similarity.
+- 422 when the selected model does not support it, and when image filters (group, tag, kind) are given with `target=prompt`. If embeddings are disabled, 409, the same as for image search.
 
-### 6. 画面
+### 6. Screens
 
-画面は最低限にする(2026-10-11、ユーザーの指示)。今回は、埋め込みの状況が分かることだけを作り、使い方の画面は後で作り込む。
+Keep the screens to a minimum (user's instruction, 2026-10-11). This time, build only what shows the state of the embeddings; the screens for using them will be worked out later.
 
-- 埋め込みの設定に、プロンプトの埋め込みの件数(済み・待ち・失敗)を、画像の件数と並べて出す。選んだモデルが対応していないときは出さない。
-- 検索画面の「画像で探す / 指示で探す」の切り替えと、結果の Run のカードは、今回は作らない。検索は API(5章)だけで使える。
+- In the embedding settings, show the counts for prompt embeddings (done, waiting, failed) next to the counts for images. Do not show them when the selected model does not support prompt embeddings.
+- The "search by image / search by instruction" switch on the search screen and the Run cards in the results are not built this time. The search can be used only through the API (section 5).
 
-2026-10-11 追記(検索画面): 実データで効果を確かめたので、検索ページ(`/search`)に指示での検索を加える。マップの改善は別に進めるので、ここでは検索だけを扱う。
+Added 2026-10-11 (search screen): the effect was confirmed on real data, so search by instruction is added to the search page (`/search`). Improvements to the map proceed separately, so only search is covered here.
 
-- 「意味」の検索のときに、探す対象の切り替え「画像 / 指示」を出す。使うモデルがプロンプトの埋め込みに対応するときだけ出す。対応の可否は、管理者でなくても読める埋め込みの機能の情報(capabilities)で返す。
-- 状態は URL に持つ(`target=prompt`)。戻る・進む・再読み込みで再現する。対応しないモデルに変わったら、画像の検索として扱う。
-- 指示の結果は Run のカードで並べる。キーワード検索の結果と同じ履歴のカードを使い、類似度を添える。押したときの行き先もキーワード検索と同じ(プロンプトと詳細のアイコンは Run の詳細、画像はビューア)。カードの部品は API の応答の Run の要約(`run`)から作る。
-- 指示のときは「画像で探す」と、画像の絞り込み(グループ・タグ・種類)を出さない。
-- サイドバーの検索パネルにも、同じ「画像 / 指示」の切り替えを出す(2026-10-11 追記。App バーの虫眼鏡と `/` キーはパネルを開くので、検索の入口はパネルになる。パネルにだけ無いと、検索ページへ移ってからでないと指示で探せない)。指示の結果は、キーワード検索の実行の行と同じ形で、類似度を添えて並べる。最後に選んだ対象はブラウザに覚え、「すべての結果を見る」で検索ページへ渡す。
+- For "Semantic" search, show a switch for the search target, "Images / Prompts". Show it only when the model in use supports prompt embeddings. Whether it is supported is returned in the information about embedding features (capabilities), which non-administrators can also read.
+- The state is kept in the URL (`target=prompt`), so back, forward, and reload reproduce it. If the model changes to one that does not support it, the search is treated as an image search.
+- Results for prompts are listed as Run cards. They use the same history cards as keyword search results, with the similarity added. Pressing them leads to the same places as in keyword search (the prompt and the details icon go to the run details, the image goes to the viewer). The parts of the card are built from the Run summary (`run`) in the API response.
+- For prompts, "Search by image" and the image filters (group, tag, kind) are not shown.
+- The search panel in the sidebar also gets the same "Images / Prompts" switch (added 2026-10-11. The magnifying glass in the app bar and the `/` key open the panel, so the panel is the entry point to search. If only the panel lacked the switch, you could not search by instruction until you moved to the search page). Results for prompts are listed in the same form as the run rows in keyword search, with the similarity added. The last selected target is remembered in the browser and passed to the search page by "View all results".
 
 ## Options Considered
 
-### プロンプトのベクトルを持つか
+### Whether to have prompt vectors
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. 画像だけ(ADR-0044 のまま) | 画像に残らない指示(消す、書き替える)では探せない |
-| B. プロンプトも保存し、検索の対象を切り替える(採用) | 指示の意味で探せる。保存は Run あたり 3KB |
-| C. 保存せず、検索のたびにプロンプトを埋め込む | Run が増えるたびに検索が遅くなる。1件 0.2 秒以上かかり、現実的でない |
+| A. Images only (ADR-0044 as is) | Cannot search by instructions that do not remain in the image (erase, rewrite) |
+| B. Store prompts too, and switch the search target (chosen) | Can search by the meaning of instructions. Storage is 3KB per Run |
+| C. Do not store; embed prompts at each search | Search gets slower as Runs increase. Each one takes 0.2 seconds or more, which is not practical |
 
-### 長いプロンプトの扱い
+### Handling long prompts
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. 切らない | 長い文章で計算中のメモリが 2GB を超える(4,168 トークンで約 2.3GB) |
-| B. 上限で切るだけ | 後ろの指示が失われる |
-| C. 上限を超えるときだけ、タイトルを先頭に付けて切る(採用) | タイトルが全体の要約になり、意味の損失を減らせる。タイトルが付くまでは B と同じ |
-| D. 分割して複数のベクトルにする | 検索と保存の作りが複雑になる。今回の規模では要らない |
+| A. Do not cut | Long text pushes memory during computation above 2GB (about 2.3GB for 4,168 tokens) |
+| B. Only cut at the limit | Instructions at the end are lost |
+| C. Only when over the limit, put the title at the start and cut (chosen) | The title serves as a summary of the whole and reduces the loss of meaning. Until a title is added, this is the same as B |
+| D. Split into multiple vectors | Makes search and storage more complex. Not needed at this scale |
 
 ## Trade-off Analysis
 
-画像の検索と別の検索の軸ができる。画像に残らない Edit の指示で探せるのが大きい。代わりに、Run ごとに文章の計算が1回増える(短いプロンプトで 0.2 秒台、上限の 1,024 トークンで約 1.3 秒)。画像の計算(1枚約 3 秒)に比べれば小さい。
+This adds an axis of search separate from image search. The main gain is being able to search by Edit instructions that do not remain in the image. In exchange, each Run needs one more text computation (a little over 0.2 seconds for a short prompt, about 1.3 seconds at the limit of 1,024 tokens). This is small compared with computing an image (about 3 seconds each).
 
-タイトルを先頭に付ける工夫は、タイトルの質(LLM の自動のタイトル)に頼る。タイトルが無い環境では、ただ切るだけになる。
+Putting the title at the start depends on the quality of the title (automatic titles from an LLM). In environments without titles, the prompt is simply cut.
 
 ## Consequences
 
-- 新しいテーブル `run_prompt_embedding` と、そのマイグレーションが加わる。
-- 埋め込みの worker が、画像とプロンプトの2つの待ち行列を処理する。
-- タイトルの更新(自動・人の編集)が、プロンプトの埋め込み直しのきっかけになる(上限を超えるプロンプトだけ)。
-- 文章での検索の API に `target` が加わる。応答の形が `target` で変わる。画面からは、検索ページの「意味」の「指示」で使う(6章の追記)。
-- カタログのモデルに、プロンプトの埋め込みに対応するかの印が加わる。
+- A new table `run_prompt_embedding` and its migration are added.
+- The embedding worker processes two queues, images and prompts.
+- Title updates (automatic or edited by a person) trigger embedding a prompt again (only for prompts over the limit).
+- `target` is added to the search-by-text API. The shape of the response changes with `target`. On screen, it is used through "Prompts" under "Semantic" on the search page (addition in section 6).
+- Models in the catalog get a flag for whether they support prompt embeddings.
 
 ## Action Items
 
-1. ADR-0044 の実装(EG2 のエンジン)の後に着手する。
-2. (済み)文章の上限は 1,024 トークン(計算中のメモリの実測から)。
-3. `run_prompt_embedding` のモデルとマイグレーション、pgvector の列と索引。
-4. 埋め込む文章の組み立て(final_prompt、タイトル、上限、sha256)と、そのテスト。
-5. worker の待ち行列、自動実行、一括実行、タイトルの変更での埋め込み直し。
-6. `GET /api/search/semantic` の `target=prompt` と、numpy・pgvector の両方のテスト。
-7. 設定画面の件数、文言(ja / en)、`docs/embeddings.md`。
-8. 実データで、Edit の指示(消す、書き替えるなど)を言い回しを変えて API で探し、キーワード検索と比べて確かめる。
-9. 検索ページの「画像 / 指示」の切り替えと Run のカード(6章の 2026-10-11 追記)。似たプロンプトと、検索パネルは、要望があれば足す。
+1. Start after ADR-0044 (the EG2 engine) is implemented.
+2. (Done) The text limit is 1,024 tokens (from measurements of memory during computation).
+3. The `run_prompt_embedding` model and migration, and the pgvector column and indexes.
+4. Assembling the text to embed (final_prompt, title, limit, sha256), and its tests.
+5. The worker queue, automatic runs, batch runs, and embedding again on title changes.
+6. `target=prompt` in `GET /api/search/semantic`, and tests on both numpy and pgvector.
+7. Counts on the settings screen, strings (ja / en), and `docs/embeddings.md`.
+8. On real data, search for Edit instructions (erase, rewrite, and so on) through the API with different wording, and compare with keyword search.
+9. The "Images / Prompts" switch on the search page and the Run cards (the 2026-10-11 addition in section 6). Similar prompts and the search panel will be added if requested.

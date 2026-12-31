@@ -1,137 +1,137 @@
-# ADR-0034: 認証の設定を管理者設定の画面から行う
+# ADR-0034: Configure authentication from the admin settings screen
 
 **Status:** Proposed
 **Date:** 2026-10-04
 
-2026-10-04 に、ユーザーが次のように指示した(Issue #73)。
+On 2026-10-04 the user gave these instructions (Issue #73).
 
-- 管理者設定に「認証」を足し、認証モードの有効化と、有効にした後の操作を画面から行えるようにする。
-- OIDC を選んだ場合、管理ユーザーの設定と、設定画面からの管理者のテストログインに成功するまでは、ログイン画面を出さない。
-- 通常は DB の設定が優先する。ただし、OIDC を緊急に無効化する回避策を設定ファイルに用意する。
+- Add "Authentication" to the admin settings, so that authentication mode can be enabled, and operated after it is enabled, from the screen.
+- When OIDC is chosen, do not show the sign-in screen until the admin users are set and a test sign-in by an admin from the settings screen succeeds.
+- Normally the settings in the DB take precedence. However, provide a workaround in the configuration file for disabling OIDC in an emergency.
 
-同日、次の4点もユーザーが決めた。
+On the same day, the user also decided these four points.
 
-- `.env` に `AUTH_MODE` を書いたら、DB より優先する(none でも oidc でも)。
-- 既存の `.env` の `OIDC_*`・`AUTH_ADMIN_EMAILS` などは、DB に値が無い項目の初期値として使う。
-- 画面で設定できるのは OIDC の全項目(`AUTH_SECRET` を除く)。
-- テストログインはポップアップで行う。
+- If `AUTH_MODE` is written in `.env`, it takes precedence over the DB (whether none or oidc).
+- Existing `OIDC_*`, `AUTH_ADMIN_EMAILS`, and similar values in `.env` are used as initial values for items that have no value in the DB.
+- All OIDC items can be set on the screen (except `AUTH_SECRET`).
+- The test sign-in happens in a popup.
 
 ## Context
 
-- ADR-0019 1章では、認証モードを `.env` で切り替える。モードは起動時に固定される。
-  - `main.py` は、`SessionMiddleware`(`gakei_oidc`)、`/docs` の有無、`app.state.oidc_client` をモードで組み立てる。
-  - 利用者は `.env` を書いて再起動しないと OIDC を使えない。
-- 誤った設定のまま有効にすると、管理者も含めて全員がログインできなくなる。
-  - 誤った設定の例: 発行者の URL、リダイレクト URI、管理者のメールの書き間違い。
-  - 気づくのは再起動した後で、直すにはまた `.env` を書き換えて再起動するしかない。
-- 他の管理者設定はすでに画面で変えられる(ADR-0017、0024、0029、0031)。認証だけが `.env` に残っている。
+- In ADR-0019 section 1, the authentication mode is switched in `.env`. The mode is fixed at startup.
+  - `main.py` assembles `SessionMiddleware` (`gakei_oidc`), whether `/docs` exists, and `app.state.oidc_client` according to the mode.
+  - Users cannot use OIDC without writing `.env` and restarting.
+- If it is enabled with wrong settings, nobody can sign in, admins included.
+  - Examples of wrong settings: a typo in the issuer URL, the redirect URI, or an admin email.
+  - The mistake is noticed only after the restart, and the only fix is to edit `.env` and restart again.
+- Other admin settings can already be changed on the screen (ADR-0017, 0024, 0029, 0031). Only authentication remains in `.env`.
 
 ## Decision
 
-### 1. 値の出どころと優先順位
+### 1. Where values come from, and precedence
 
-| 項目 | 優先順位 |
+| Item | Precedence |
 |---|---|
-| 認証モード | `.env` に `AUTH_MODE` が**明示**されていれば `.env` → DB → 既定 `none` |
-| 発行者、クライアント ID、スコープ、`PUBLIC_BASE_URL`、管理者のメール、許可ドメイン、セッションの長さ | DB → `.env` → 既定 |
-| クライアントシークレット | `DATA_DIR/secrets.json` の `oidc_client_secret` → `.env` の `OIDC_CLIENT_SECRET` |
-| `AUTH_SECRET` | これまでどおり(画面では扱わない) |
+| Authentication mode | `.env` if `AUTH_MODE` is set there **explicitly** → DB → default `none` |
+| Issuer, client ID, scopes, `PUBLIC_BASE_URL`, admin emails, allowed domains, session length | DB → `.env` → default |
+| Client secret | `oidc_client_secret` in `DATA_DIR/secrets.json` → `OIDC_CLIENT_SECRET` in `.env` |
+| `AUTH_SECRET` | As before (not handled on the screen) |
 
-- DB は `app_setting` の `auth.*` キーに置く。シークレットは DB に置かない(OpenAI のキーと同じ。ADR-0012)。
-- `.env` で `AUTH_MODE` を明示している間は、画面のモード切り替えを押せなくし、出どころが「.env」であることを示す(ADR-0017 の Base URL と同じ扱い)。
-- **緊急の無効化:** `.env` に `AUTH_MODE=none` を書いて再起動する。DB の認証の設定は消さないので、`.env` から消して再起動すれば元に戻る。
-- 画面には、各値の出どころ(画面 / .env / 既定)を出す。
-- クライアントシークレットは一部も返さない。返すのは「設定済みか」と出どころだけ(ADR-0019 5章)。
-- `.env` だけで oidc を使っている既存の利用者は、何もしなくても今までどおり動く。
+- In the DB, values go in the `auth.*` keys of `app_setting`. The secret is not put in the DB (the same as the OpenAI key. ADR-0012).
+- While `AUTH_MODE` is set explicitly in `.env`, the mode switch on the screen is disabled and the source is shown as ".env" (handled the same as the Base URL in ADR-0017).
+- **Emergency disabling:** write `AUTH_MODE=none` in `.env` and restart. The authentication settings in the DB are not deleted, so removing the line from `.env` and restarting restores them.
+- The screen shows where each value comes from (screen / .env / default).
+- No part of the client secret is returned. Only "is it configured" and its source are returned (ADR-0019 section 5).
+- Existing users who run oidc with `.env` alone keep working as before without doing anything.
 
-### 2. 有効にする手順(締め出しの防止)
+### 2. Steps to enable it (preventing lockout)
 
-1. **接続を登録する。** 管理者が、ダイアログで次を入力する。
-   - 発行者、クライアント ID、シークレット、スコープ、`PUBLIC_BASE_URL`
-   - 入力したものは**仮登録**になり、形式の検査と Discovery 文書の取得まで行う。
-   - 画面には、IdP に登録するリダイレクト URI(`{PUBLIC_BASE_URL}/api/auth/callback`)を出す。
-2. **管理者のメールを設定する。**
-3. **テストログインをする。** ポップアップで、仮登録の設定を使って IdP にログインする。
-   - 戻り先は、通常のログインと同じ `/api/auth/callback` にする。手続き中の Cookie `gakei_oidc` に印を付けて区別する。こうすれば IdP に登録する URI を増やさずに済む。
-   - 成功の条件は次の2つ。
-     - ID トークンの検証が通る(ADR-0019 2章)。
-     - メールが確認済みで(ADR-0019 3章 M-1)、管理者のメールに含まれている。
-   - 成功したら、次のことを行う。
-     - 仮登録を本登録にする。
-     - 接続設定の指紋(発行者、クライアント ID、シークレットのハッシュ、スコープ、`PUBLIC_BASE_URL`)と、ログインしたメールを記録する。
-4. **認証モードを oidc にして保存する。** 保存できる条件は、次の2つを満たすときだけ。
-   - 記録した指紋が、今の接続設定と一致する。
-   - テストでログインしたメールが、保存後の管理者のメールに含まれる。
+1. **Register the connection.** The admin enters the following in a dialog.
+   - Issuer, client ID, secret, scopes, `PUBLIC_BASE_URL`
+   - What is entered becomes a **draft**. The format is checked and the Discovery document is fetched at this point.
+   - The screen shows the redirect URI to register at the IdP (`{PUBLIC_BASE_URL}/api/auth/callback`).
+2. **Set the admin emails.**
+3. **Do a test sign-in.** In a popup, sign in to the IdP with the draft settings.
+   - The return URL is the same `/api/auth/callback` as for a normal sign-in. A mark in `gakei_oidc`, the cookie used during the procedure, tells them apart. This avoids adding another URI to register at the IdP.
+   - It succeeds when both of these hold.
+     - The ID token passes validation (ADR-0019 section 2).
+     - The email is verified (ADR-0019 section 3, M-1) and is included in the admin emails.
+   - On success, the following happens.
+     - The draft becomes the registered connection.
+     - The fingerprint of the connection settings (issuer, client ID, hash of the secret, scopes, `PUBLIC_BASE_URL`) and the email that signed in are recorded.
+4. **Set the authentication mode to oidc and save.** Saving is possible only when both of these hold.
+   - The recorded fingerprint matches the current connection settings.
+   - The email that signed in during the test is included in the admin emails as they will be after saving.
 
-- テストログインを個人モード(none)の間に行ったときは、そのログインのセッションを作り、Cookie を渡しておく。
-  - 個人モードの間、この Cookie は使われない。
-  - oidc に切り替えた瞬間から、操作していた管理者はログイン済みとして残る。
-- oidc が有効な間にテストログインをしたときは、セッションを作らない。今のセッションはそのまま残る。
-- 有効にするとき、`.env` から来ていた値を DB に書き写す。以後は `.env` から消しても動く。
+- When a test sign-in is done in personal mode (none), a session is created for that sign-in and its cookie is handed over in advance.
+  - The cookie is not used while in personal mode.
+  - From the moment of switching to oidc, the admin who was operating the screen stays signed in.
+- When a test sign-in is done while oidc is enabled, no session is created. The current session stays as it is.
+- On enabling, values that came from `.env` are copied to the DB. After that, it keeps working even if they are removed from `.env`.
 
-### 3. 有効にした後の操作
+### 3. Operations after it is enabled
 
-- **接続を差し替える。** 2章の1と3を、もう一度行う(テストに成功するまで差し替わらない)。
-  - 発行者を変えると、`app_user`(発行者とサブジェクトで一意)は別人として作り直される。
-  - データの付け替えはしない。ダイアログで注意を出す。
-- **管理者・許可ドメイン・セッションの長さを変える。** ページの「保存」で反映する(ADR-0031 の「保存で反映」)。
-  - oidc が有効な間は、保存後の管理者のメールに、**操作している本人**が含まれていなければならない。
-- **無効にする(oidc → none)。** 確認ダイアログを出してから保存する。
-  - セッションと `app_user` は消さない。
-  - もう一度有効にすると、そのまま使える。
+- **Replace the connection.** Do steps 1 and 3 of section 2 again (the connection is not replaced until the test succeeds).
+  - If the issuer changes, `app_user` rows (unique by issuer and subject) are created anew, as different people.
+  - Data is not reassigned. The dialog shows a caution.
+- **Change the admins, allowed domains, or session length.** These are applied with "Save" on the page ("applied on save" in ADR-0031).
+  - While oidc is enabled, the admin emails after saving must include **the person making the change**.
+- **Disable it (oidc → none).** A confirmation dialog appears before saving.
+  - Sessions and `app_user` are not deleted.
+  - If it is enabled again, they can be used as they are.
 
-### 4. 再起動なしで切り替える
+### 4. Switching without a restart
 
-- 実効の設定と、作り終えた OIDC クライアントを、プロセス内に置く(`app.state.auth_runtime`)。
-  - 起動時に DB から読む。
-  - 設定 API の保存が成功したら作り直す。api は1プロセスで、worker もその中で動く。
-- リクエストごとにこれを見る。これまでモードや `AUTH_ADMIN_EMAILS` を `Settings` から読んでいた箇所は、すべてこちらに置き換える。
-- `SessionMiddleware` は常に入れる。手続き中でなければ中身が空なので、Cookie は出ない。
-- `/docs`・`/redoc`・`/openapi.json` は常にルートを置く。oidc の間は 404 を返す。
-- 起動時の検査(ADR-0019 1章)は、DB を読んでから実効の設定に対して行う。
-  - oidc なのに必須の値が欠けていれば、起動を中止する。
-  - 中止するときは、`.env` に `AUTH_MODE=none` を書いて再起動するよう案内する。
+- The effective settings and the finished OIDC client are kept in the process (`app.state.auth_runtime`).
+  - They are read from the DB at startup.
+  - They are rebuilt when a save through the settings API succeeds. The api is one process, and the worker runs inside it.
+- Every request looks at this. All places that used to read the mode or `AUTH_ADMIN_EMAILS` from `Settings` are switched to it.
+- `SessionMiddleware` is always installed. Outside the sign-in procedure its content is empty, so no cookie is sent.
+- The routes `/docs`, `/redoc`, and `/openapi.json` always exist. They return 404 while oidc is in effect.
+- The startup check (ADR-0019 section 1) is made against the effective settings, after reading the DB.
+  - If the mode is oidc and a required value is missing, startup is aborted.
+  - When aborting, it tells the user to write `AUTH_MODE=none` in `.env` and restart.
 
-### 5. 画面
+### 5. Screens
 
-- 管理者設定に「認証」(`/settings/authentication`)を足す(ADR-0031 1章の表に加える)。
-  - 個人モードでは常に表示する。oidc では管理者にだけ表示する。
-- 項目は ADR-0031 2章の種類に当てはめる。
-  - 接続先: 「接続」。カードとダイアログで扱い、テストログインもここで行う。
-  - モード、管理者のメール、許可ドメイン、セッションの長さ: 「保存で反映」。
-- モードのスイッチは、条件を満たすまで押せなくする。理由はスイッチの近くに書く。
-  - 条件は、テストが済んでいること、管理者のメールにテストした人が含まれていること、`.env` でロックされていないこと。
+- Add "Authentication" (`/settings/authentication`) to the admin settings (add it to the table in ADR-0031 section 1).
+  - It is always shown in personal mode. In oidc it is shown only to admins.
+- The items fit the types in ADR-0031 section 2.
+  - Connection: "connection". It is handled with a card and a dialog, and the test sign-in is also done here.
+  - Mode, admin emails, allowed domains, session length: "applied on save".
+- The mode switch is disabled until the conditions are met. The reason is written near the switch.
+  - The conditions are that the test is done, that the admin emails include the person who did the test, and that `.env` does not lock the mode.
 
 ## Options Considered
 
-### 緊急の無効化
+### Emergency disabling
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| `.env` の `AUTH_MODE` を DB より優先(採用) | ユーザーの選択。既存の変数のまま使える。none にも oidc にも固定できる |
-| 専用の変数(`AUTH_FORCE_NONE=1` など) | 意味は明確だが、変数が増える。oidc に固定する手段にはならない |
-| none のときは 127.0.0.1 だけで待ち受ける | LAN から認証なしで触られずに済む。ただし Docker では `-p` の都合で入れなくなる |
+| `AUTH_MODE` in `.env` takes precedence over the DB (adopted) | The user's choice. Uses the existing variable as is. Can pin the mode to either none or oidc |
+| A dedicated variable (such as `AUTH_FORCE_NONE=1`) | The meaning is clear, but it adds a variable. It offers no way to pin the mode to oidc |
+| Listen only on 127.0.0.1 when the mode is none | Keeps people on the LAN from using it without authentication. But with Docker, because of how `-p` works, it would become unreachable |
 
-### テストログインの形
+### Form of the test sign-in
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| ポップアップ(採用) | 設定画面の入力が失われない。結果を元の画面に返せる |
-| 同じタブで遷移 | ポップアップのブロックを気にしなくてよい。ただし、戻るまで画面を離れる |
+| Popup (adopted) | Input on the settings screen is not lost. The result can be returned to the original screen |
+| Navigate in the same tab | No need to worry about popup blocking. But the user leaves the screen until they come back |
 
 ## Consequences
 
-- ADR-0019 の次の章は、この ADR で改める。
-  - 1章「認証モードは `.env` で切り替え」
-  - 3章「Admin は `.env` のメール一覧で決める」
-  - `.env` は初期値と緊急時の手段になる。管理者を決める規則(メールの一覧、リクエストのたびに再評価する)は変えない。
-- モードを起動時に固定しなくなる。認証を見る箇所は、すべて `auth_runtime` を経由する。
-- `docs/auth.md` は画面での手順を主にし、「締め出されたとき」の節を設ける。
+- These sections of ADR-0019 are changed by this ADR.
+  - Section 1, "The authentication mode is switched in `.env`"
+  - Section 3, "Admin is determined by the email list in `.env`"
+  - `.env` becomes a source of initial values and a means for emergencies. The rule for determining admins (a list of emails, re-evaluated on every request) does not change.
+- The mode is no longer fixed at startup. Every place that looks at authentication goes through `auth_runtime`.
+- `docs/auth.md` puts the procedure on the screen first and gets a section on what to do "if you are locked out".
 
 ## Action Items
 
-1. [ ] `domain/auth_settings.py`、`auth_runtime`、モードを読む箇所の置き換え、起動時の検査
-2. [ ] `/api/settings/auth`、`/api/auth/test-login`、callback の分岐
-3. [ ] 画面(認証のページ、接続のダイアログ、テストログインのポップアップ)と文言
-4. [ ] `docs/auth.md`、`docs/configuration.md`、`.env.example`、README、CLAUDE.md
-5. [ ] mock-oauth2-server と Keycloak の実機で、個人モードから画面だけで有効にし、緊急の無効化まで確かめる
+1. [ ] `domain/auth_settings.py`, `auth_runtime`, replacing the places that read the mode, and the startup check
+2. [ ] `/api/settings/auth`, `/api/auth/test-login`, and the branch in the callback
+3. [ ] Screens (the authentication page, the connection dialog, the test sign-in popup) and their text
+4. [ ] `docs/auth.md`, `docs/configuration.md`, `.env.example`, README, CLAUDE.md
+5. [ ] On real instances of mock-oauth2-server and Keycloak, enable it from personal mode using only the screen, and check everything through emergency disabling

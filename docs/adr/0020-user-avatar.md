@@ -1,76 +1,76 @@
-# ADR-0020: ユーザーのアバター画像(アップロードと生成画像からの選択)
+# ADR-0020: User avatars (upload, or choose from generated images)
 
 **Status:** Proposed
 **Date:** 2026-09-27
 
 ## Context
 
-ADR-0019 で OIDC ログインを入れ、右上のユーザーメニューには名前の頭文字だけを出している。画像生成のツールなのに、自分のアバターを自分の生成画像から選べないのは味気ない、という利用者の要望があった。IdP(Google など)の `picture` クレームを使う案もあるが、IdP ごとに有無が違い、生成画像を使いたいという要望には応えられない。
+ADR-0019 added OIDC sign-in, and the user menu at the top right shows only the initial of the name. A user asked for more: this is an image generation tool, so it is dull that you cannot choose your avatar from your own generated images. We could use the `picture` claim from the IdP (such as Google), but whether it exists differs by IdP, and it does not answer the request to use generated images.
 
 ## Decision
 
-### 1. 範囲
+### 1. Scope
 
-- アバターは **oidc モードだけ** の機能。個人モード(`AUTH_MODE=none`)にはユーザーが無いので、設定画面にも出さない。
-- 自分のアバターだけを変えられる。管理者が他人のアバターを変える機能は作らない。
-- 画像の出所は2つ: **ファイルのアップロード**(PNG / JPEG / WebP、20MB 以下)と、**ストックの画像(既存の Asset)からの選択**。どちらも同じ処理で正方形に整える。
+- Avatars are a feature of **oidc mode only**. Personal mode (`AUTH_MODE=none`) has no users, so the settings screen does not show it either.
+- You can change only your own avatar. We do not build a way for admins to change someone else's avatar.
+- An image can come from two places: **uploading a file** (PNG / JPEG / WebP, up to 20 MB) and **choosing an image from the stock (an existing Asset)**. Both go through the same processing that makes it square.
 
-### 2. 保存
+### 2. Storage
 
-- アバターは **Asset にしない。** 作品(生成物・入力)ではなく、ストックや系列グラフに出てはいけないし、差し替え・削除は証跡ではないので物理的に消してよい(ADR-0003 の追記のみの規則の対象外)。
-- 保存先は `DATA_DIR/avatars/{user_id}.webp`。利用者が選んだ範囲(5章)を正方形に切り出して 256×256 の WebP にする(サーバー側で Pillow)。範囲の指定が無ければ中央の正方形。
-- `app_user.avatar_sha256`(NULL 可)に内容のハッシュを持ち、URL のキャッシュ破り(`?v=`)と `ETag` に使う。
-- Asset から選んだ場合は、その時点の原本から作った複製を保存する。元の Asset を後から削除してもアバターは残る(参照は持たない)。
+- An avatar is **not an Asset.** It is not a work (a result or an input), it must not appear in the stock or the lineage graph, and replacing or deleting it may physically erase it because it is not part of the audit trail (outside the append-only rule of ADR-0003).
+- It is saved at `DATA_DIR/avatars/{user_id}.webp`. The area the user chose (section 5) is cropped to a square and made into a 256×256 WebP (with Pillow on the server). If no area is given, the central square is used.
+- `app_user.avatar_sha256` (nullable) holds the hash of the content, used for cache busting in the URL (`?v=`) and for the `ETag`.
+- When chosen from an Asset, a copy made from the original at that point is saved. The avatar remains even if the source Asset is deleted later (no reference is kept).
 
 ### 3. API
 
-| メソッド | パス | 内容 |
+| Method | Path | Content |
 |---|---|---|
-| `POST` | `/api/users/me/avatar` | multipart `file` をアップロードして自分のアバターにする。任意の form 項目 `crop`(JSON 文字列 `{x, y, width, height}`。元画像のピクセル座標)で切り出す範囲を指定できる |
-| `POST` | `/api/users/me/avatar/from-asset` | `{ "asset_id", "crop"? }` の Asset(削除済みでないもの)からアバターを作る。`crop` は原本のピクセル座標 |
-| `DELETE` | `/api/users/me/avatar` | アバターを消す(頭文字の表示に戻る) |
-| `GET` | `/api/users/{user_id}/avatar` | `image/webp`。ログインしていれば誰のものでも見られる(履歴に出すため)。無ければ 404。`Cache-Control: private, max-age=31536000, immutable`(URL に `?v=<sha256 の先頭8桁>` を付けるので不変扱いでよい) |
+| `POST` | `/api/users/me/avatar` | Uploads multipart `file` and makes it your avatar. The optional form field `crop` (a JSON string `{x, y, width, height}` in pixel coordinates of the source image) sets the area to crop |
+| `POST` | `/api/users/me/avatar/from-asset` | Makes an avatar from the Asset (not deleted) in `{ "asset_id", "crop"? }`. `crop` is in pixel coordinates of the original |
+| `DELETE` | `/api/users/me/avatar` | Removes the avatar (the display goes back to the initial) |
+| `GET` | `/api/users/{user_id}/avatar` | `image/webp`. Anyone signed in can see anyone's (it is shown in the history). 404 if there is none. `Cache-Control: private, max-age=31536000, immutable` (the URL carries `?v=<first 8 characters of sha256>`, so it can be treated as immutable) |
 
-- `AuthUser` と `CreatedBy` に `avatar_url: string | null` を足す(`/api/users/{id}/avatar?v=…`。無ければ null)。画面は URL の有無だけを見る。
-- 個人モードでは `/api/users/me/avatar*` は 404(`t("auth.disabled")` と同じ扱い)。
-- 画像の検証は既存のアップロード(`domain/sizes.py`、`ingest_upload`)と同じ方針: Pillow でデコードできること、`Image.MAX_IMAGE_PIXELS` の上限、拡張子ではなく中身で判定。アニメーションは最初のフレームだけ使う。
+- Add `avatar_url: string | null` to `AuthUser` and `CreatedBy` (`/api/users/{id}/avatar?v=…`, or null if there is none). The screen looks only at whether the URL exists.
+- In personal mode, `/api/users/me/avatar*` is 404 (handled the same as `t("auth.disabled")`).
+- Image validation follows the same policy as existing uploads (`domain/sizes.py`, `ingest_upload`): Pillow must be able to decode it, the `Image.MAX_IMAGE_PIXELS` limit applies, and the type is judged by the content, not the extension. For animations, only the first frame is used.
 
-### 4. 画面
+### 4. Screens
 
-- **設定 → ユーザー設定 → 「プロフィール」**(oidc モードのときだけ): 現在のアバター(無ければ頭文字)、「画像をアップロード」「ストックから選ぶ」「削除」。ストックの選択は、入力画像の追加ダイアログ(ADR-0009 1章、`AddInputImagesDialog`)のサムネイル一覧を共通部品に切り出して、1枚だけ選ぶモードで使う。どちらも選んだ後にトリミングのダイアログ(5章)を経て確定する。
-- ユーザーメニューのアバターは枠線を付けない(2026-09-27 の確認で「枠は不要」)。
-- ユーザーメニュー(右上)はアバターがあればそれを、無ければ頭文字を出す。
-- 履歴カードと Run 詳細の実行者名の横に、小さなアバター(16〜20px)を出す。
+- **Settings → User settings → "Profile"** (oidc mode only): the current avatar (or the initial if there is none), "Upload image", "Choose from stock", and "Remove". For choosing from the stock, the thumbnail list in the dialog for adding input images (ADR-0009 section 1, `AddInputImagesDialog`) is extracted into a shared component and used in a mode that picks a single image. Either way, after choosing, the cropping dialog (section 5) comes before confirming.
+- The avatar in the user menu has no border (from the review on 2026-09-27: "no frame needed").
+- The user menu (top right) shows the avatar if there is one, otherwise the initial.
+- A small avatar (16 to 20px) is shown next to the name of the person who ran it on history cards and in the run details.
 
-### 5. トリミング(共通部品。2026-09-27 追記)
+### 5. Cropping (shared component. Added 2026-09-27)
 
-- 中央固定では顔が端にある画像を使えない、という確認結果を受けて、**切り出す範囲を選ぶダイアログ**を作る。アバター専用にせず、他の用途(将来の入力画像の一部切り出しなど)でも使える共通部品にする。
-- 画面側: `features/crop/` に、画像と縦横比(`1` で正方形、`null` で自由)を受け取り、**元画像のピクセル座標の矩形**を返す `CropEditor`(枠のドラッグ移動と四隅のハンドルで大きさを変える。縦横比を指定したときは固定)と、それをモーダルに載せた `ImageCropDialog`。座標変換と縦横比の維持は純粋関数(`cropMath.ts`)に置いてテストする。
-- サーバー側: 切り出しはサーバーで行う(ブラウザで再エンコードしない。ストックの画像は原本をブラウザに送らずに済む)。範囲は元画像のピクセル座標で受け取り、画像の外にはみ出す・空の矩形は 422。用途ごとの後処理(アバターなら正方形化と 256px への縮小)はその用途の関数が行う。
-- 拡大・回転・自由な形の切り出しは作らない(ADR-0001 の非ゴール「高機能な画像編集」)。
+- The review showed that with fixed central cropping, an image with the face near the edge cannot be used. So we build **a dialog for choosing the area to crop**. It is a shared component, not only for avatars, so that it can serve other uses (such as cropping part of an input image in the future).
+- Screen side: in `features/crop/`, a `CropEditor` takes an image and an aspect ratio (`1` for square, `null` for free) and returns **a rectangle in pixel coordinates of the source image** (drag the frame to move it, and use the four corner handles to resize it; the ratio is locked when one is given). An `ImageCropDialog` puts it in a modal. Coordinate conversion and keeping the aspect ratio live in pure functions (`cropMath.ts`) and are tested.
+- Server side: the server does the cropping (no re-encoding in the browser, and originals of stock images do not have to be sent to the browser). The area is received in pixel coordinates of the source image. A rectangle that extends outside the image or is empty is a 422. Post-processing specific to a use (for avatars, making it square and shrinking it to 256px) is done by the function for that use.
+- We do not build zoom, rotation, or free-form cropping (the "advanced image editing" non-goal in ADR-0001).
 
-### 作らないもの
+### What we do not build
 
-- 拡大率・回転を選ぶ UI、複数のアバターの保管、IdP の `picture` クレームの利用、個人モードでのアバター、管理者による他人のアバターの変更。
+- UI for choosing a zoom level or rotation, keeping several avatars, use of the IdP's `picture` claim, avatars in personal mode, and admins changing other people's avatars.
 
 ## Options Considered
 
-| 保存の方法 | 評価 |
+| How to store it | Assessment |
 |---|---|
-| A: `DATA_DIR/avatars/` に WebP を1枚(採用) | 単純。ストックや系列に混ざらない。削除が物理削除でよい |
-| B: Asset として保存し `app_user.avatar_asset_id` で参照 | 既存の配信経路が使えるが、ストックに出る・削除できない(追記のみ)・派生の生成が要る、と辻褄合わせが多い |
-| C: IdP の `picture` クレーム | 実装は最小だが、IdP に依存し、生成画像を使えない |
+| A: One WebP in `DATA_DIR/avatars/` (adopted) | Simple. Does not mix with the stock or lineage. Deletion can be physical |
+| B: Save it as an Asset and reference it with `app_user.avatar_asset_id` | Can use the existing delivery path, but needs many workarounds: it appears in the stock, cannot be deleted (append-only), and needs derived images |
+| C: The IdP's `picture` claim | The smallest implementation, but it depends on the IdP and cannot use generated images |
 
 ## Consequences
 
-- `app_user` に列が1つ、API が4つ、設定画面にセクションが1つ増える。
-- `DATA_DIR/avatars/` がバックアップの対象に加わる(README の `DATA_DIR` の説明はそのまま当てはまる)。
-- アバターは他の利用者にも見える(履歴の実行者)。公序良俗に反する画像への対処は運用(管理者が本人に依頼)に任せる。
+- This adds one column to `app_user`, four API endpoints, and one section in the settings screen.
+- `DATA_DIR/avatars/` is added to what needs backing up (the README's description of `DATA_DIR` still applies as is).
+- Avatars are visible to other users (as the person who ran something in the history). Dealing with offensive images is left to operations (an admin asks the person).
 
 ## Action Items
 
-1. [x] `app_user.avatar_sha256` のマイグレーション、`domain/avatars.py`(正方形化・保存・削除)、`api/users.py`
-5. [x] トリミングの共通部品(`features/crop/`)と、`crop` の受け付け(5章)
-2. [x] `AuthUser` / `CreatedBy` の `avatar_url`
-3. [x] 設定画面の「プロフィール」、ストック選択の共通部品化、ユーザーメニュー・履歴・Run 詳細のアバター表示(日本語と英語)
-4. [x] `docs/adr/README.md` に追加
+1. [x] Migration for `app_user.avatar_sha256`, `domain/avatars.py` (squaring, saving, deleting), `api/users.py`
+5. [x] The shared cropping component (`features/crop/`) and accepting `crop` (section 5)
+2. [x] `avatar_url` in `AuthUser` / `CreatedBy`
+3. [x] "Profile" in the settings screen, turning the stock picker into a shared component, and showing avatars in the user menu, history, and run details (Japanese and English)
+4. [x] Add it to `docs/adr/README.md`

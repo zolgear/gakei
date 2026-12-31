@@ -1,78 +1,78 @@
-# ADR-0062: SVG の出力(GPT Image 2.6)
+# ADR-0062: SVG output (GPT Image 2.6)
 
 **Status:** Proposed
 **Date:** 2026-11-05
 
-2026-11-05 に、ユーザーが GPT Image 2.6 の SVG の出力に対応すると決めた(#233 段4)。アイコンやロゴのような、小さく単純な図柄に向く。API はスクリプトを含まない文書を返すので、スクリプトは除いてよいとした。
+On 2026-11-05, the user decided to support SVG output from GPT Image 2.6 (#233 stage 4). It suits small, simple artwork such as icons and logos. The API returns documents without scripts, so the user agreed that scripts may be removed.
 
 ## Context
 
-- GPT Image 2.6(Sunburst / Flare)は、Generate で `output_format: "svg"` を受ける。API はまず参照用の画像を描き、別のテキストのモデル(書き手)がそれを見て SVG を書く。2.5 は 400 を返す。Edit は SVG を出力も入力もできない。
-- 2026-11-05 に実機(`quality=low`)で次のことを確かめた。
-  - このアカウントでは、書き手のモデルを `svg.model` で指定する必要があった(無いと 400 `SVG generation requires 'svg.model'`)。SDK の説明では、書き手の選択(SVG model selection)が使えるアカウントは `svg.model` を送り、使えないアカウントは `svg` を送らない。gpt-6 系・gpt-5.6 系など、テキストのモデルを受ける。存在しないモデルは 404。
-  - `svg.reasoning.effort` は none〜max。受ける値は書き手のモデルによって違う(gpt-5-mini は minimal〜high、gpt-5.5 は none〜xhigh)。
-  - `n` は 1 だけ(2 は 400)。ストリーミング、途中経過画像、`output_compression`、`prompt_rewriter` は使えない。
-  - 応答の `data[0].b64_json` は UTF-8 の XML。1024x1024 のコーヒーカップのアイコンで 1.5KB、`path`・`g`・`ellipse`・`title`・`desc` だけで、スクリプトや外部の参照は無かった。`width` / `height` は `size` と同じ。背景は透過。
-  - 料金は、参照の画像の分(`usage`。2.6 の low で 824 トークン)に、書き手のトークンの分(`svg_usage`。gpt-5.6-luna で入力 1,556、出力 931、うち思考 170)が加わる。
-- 今の GAKEI は、原本を Pillow で開ける画像に限っている(取り込み、派生、焦点、埋め込み、自動タグ)。派生は WebP。配信は同じオリジンから行う(ADR-0004)。SVG はスクリプトや外部の参照を持てる形式なので、そのまま同じオリジンから配信すると、開いた人のブラウザで動く物の入口になりうる。
+- GPT Image 2.6 (Sunburst / Flare) accepts `output_format: "svg"` for Generate. The API first draws a reference image, and a separate text model (the author) looks at it and writes the SVG. 2.5 returns 400. Edit can neither output SVG nor take it as input.
+- The following was confirmed with the real API (`quality=low`) on 2026-11-05.
+  - On this account, the author model had to be specified with `svg.model` (without it, 400 `SVG generation requires 'svg.model'`). According to the SDK's description, accounts that can choose the author (SVG model selection) send `svg.model`, and accounts that cannot do not send `svg`. It accepts text models such as the gpt-6 and gpt-5.6 families. A model that does not exist returns 404.
+  - `svg.reasoning.effort` ranges from none to max. The accepted values depend on the author model (minimal to high for gpt-5-mini, none to xhigh for gpt-5.5).
+  - `n` can only be 1 (2 returns 400). Streaming, partial images, `output_compression`, and `prompt_rewriter` are not available.
+  - `data[0].b64_json` in the response is UTF-8 XML. A 1024x1024 coffee cup icon was 1.5KB and used only `path`, `g`, `ellipse`, `title`, and `desc`, with no scripts or external references. `width` / `height` match `size`. The background is transparent.
+  - The cost is the part for the reference image (`usage`; 824 tokens at low on 2.6) plus the part for the author's tokens (`svg_usage`; with gpt-5.6-luna, 1,556 input and 931 output, of which 170 were reasoning).
+- GAKEI currently limits originals to images that Pillow can open (ingestion, derived images, focal points, embeddings, automatic tags). Derived images are WebP. Images are served from the same origin (ADR-0004). SVG is a format that can hold scripts and external references, so serving it as is from the same origin could open a way for something to run in the browser of whoever opens it.
 
 ## Decision
 
-1. **項目。** 2.6 の Generate の「ファイル形式」に SVG を足す。SVG のときだけ「SVG の思考」(`svg_effort`。なし〜max、未指定なら書き手のモデルの既定)を出し、枚数・途中経過・圧縮率は出さない(`conditional_params`)。
-2. **書き手のモデル。** 管理者設定の OpenAI の画面で、モデルの名前を入れて決める(`generation.svg_author_model`。フォームには出さない)。モデルは増えていく(2026-11-05 時点で gpt-6 系が出ている)ので、選択肢に固定しない。未設定なら組み込みの既定(`gpt-5.6-luna`)を使う(LLM を使う他の機能と同じ。2026-11-05 にユーザーの指示で揃えた。既定の見直しとモデル名の設定の集約は #238)。
-3. **送り方。** Run の確定で、設定のモデルを `svg_model` として `run.params` に入れる(送った値として記録する)。プロバイダーが `svg_model` / `svg_effort` を API の `svg: {model, reasoning: {effort}}` に組み立てる(ADR-0003 の「送った値をそのまま」の例外。中身は同じ)。
-4. **原本。** 生成の結果に限って SVG を原本にする。アップロードでは受けない。
-   - 取り込みで無害化する。許す要素(図形、文字、グラデーション、パターン、クリップ、マスク、フィルター、`style`)と属性だけを残し、`script`・`foreignObject`・`image`・`a`・アニメーションなど、それ以外の要素は子ごと除く。`on*` の属性、文書の外を指す `href`、外部を参照する CSS(`url(` の先が `#` でないもの、`@import`)も除く。DTD(実体の定義)を持つ文書と、SVG の名前空間でない文書は断る。保存する原本は無害化した後の文書で、sha256 もそれで取る。
-   - 大きさは文書の `width` / `height`(px)か `viewBox` から決める。読めなければ 1024×1024。
-5. **派生と画素を読む処理。** SVG を resvg(MIT)で透過の画像に描き、そこから WebP の派生を作る(長辺 2048 まで。小さい SVG は拡大しない)。焦点、埋め込み、自動タグなど、画素を読む処理は、これまでどおり派生か、同じ描き方の画像を使う。依存に `resvg-py` を足す(ADR-0021 の表記に載る)。
-6. **料金。** 参考価格は出さず、理由を出す(書き手のトークンは書いてみるまで分からない)。実行後の料金は、`usage` の画像の分に、`usage.svg_usage` の書き手の分(書き手のモデルの単価。gpt-6 系と gpt-5.6 系を持つ)を足す。単価の分からない書き手なら合計を出さない。
-7. **表示と配信。**
-   - ビューアは SVG のときだけ、最初から原本を出す(拡大しても粗くならない)。一覧は派生。
-   - 原本の応答に `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox` と `X-Content-Type-Options: nosniff` を付ける。無害化したうえで、直接開かれても何も動かないようにする。
-   - ダウンロードの名前の拡張子は `.svg`。
-8. **入力にしない。** SVG は Run の入力(参照画像を含む)にできない(API の Edit が受けない)。サーバーは 422 で断り、フォームは送る前に止め、「入力に使う」も無効にする(GIF と同じ。ADR-0061 6章)。
-9. **系列の ZIP。** 書き出しと取り込みで SVG を扱う。取り込みでも同じ無害化を通す(無害化した文書をもう一度無害化しても変わらないので、sha256 は変わらない)。
+1. **Fields.** Add SVG to "File format" for Generate on 2.6. Only when SVG is selected, show "SVG reasoning" (`svg_effort`; none to max, the author model's default when unset), and hide the count, partial images, and compression level (`conditional_params`).
+2. **Author model.** An admin sets it by entering a model name on the OpenAI page of the admin settings (`generation.svg_author_model`; it does not appear in the form). New models keep appearing (the gpt-6 family is already out as of 2026-11-05), so it is not a fixed list of choices. When unset, the built-in default (`gpt-5.6-luna`) is used. (This matches the other features that use an LLM, and was aligned at the user's instruction on 2026-11-05. Reviewing the defaults and bringing the model name settings together is #238.)
+3. **Sending.** When a Run is finalized, the model from the settings goes into `run.params` as `svg_model` (recorded as a sent value). The provider builds the API's `svg: {model, reasoning: {effort}}` from `svg_model` / `svg_effort`. (This is an exception to "the values as sent" in ADR-0003. The content is the same.)
+4. **Original.** SVG becomes an original only for generated results. SVG uploads are not accepted.
+   - It is sanitized on ingestion. Only allowed elements (shapes, text, gradients, patterns, clips, masks, filters, `style`) and attributes are kept. All other elements, such as `script`, `foreignObject`, `image`, `a`, and animations, are removed together with their children. `on*` attributes, `href` that points outside the document, and CSS with external references (`url(` whose target is not a `#`, and `@import`) are removed too. Documents with a DTD (entity definitions) and documents not in the SVG namespace are rejected. The stored original is the document after sanitizing, and the sha256 is taken from that.
+   - The size is taken from the document's `width` / `height` (px) or `viewBox`. If neither can be read, it is 1024×1024.
+5. **Derived images and processing that reads pixels.** Render the SVG to a transparent image with resvg (MIT), and make the WebP derived images from that (up to 2048 on the long edge; small SVGs are not enlarged). Processing that reads pixels, such as focal points, embeddings, and automatic tags, uses the derived images as before, or an image rendered the same way. Add `resvg-py` to the dependencies (it is listed in the notices of ADR-0021).
+6. **Cost.** Show no estimated cost, and show the reason instead (the author's tokens are not known until it writes). The cost after execution adds the author's part from `usage.svg_usage` (at the author model's prices; GAKEI has those of the gpt-6 and gpt-5.6 families) to the image part of `usage`. If the author's prices are not known, no total is shown.
+7. **Display and serving.**
+   - Only for SVG, the viewer shows the original from the start (it stays sharp when zoomed in). Lists use derived images.
+   - Responses with the original carry `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox` and `X-Content-Type-Options: nosniff`. On top of sanitizing, this makes sure nothing runs even if the file is opened directly.
+   - The file name extension for downloads is `.svg`.
+8. **Not usable as input.** SVG cannot be an input to a Run, including reference images (Edit in the API does not accept it). The server rejects it with 422, the form stops it before sending, and "Use as input" is disabled (the same as GIF; ADR-0061 section 6).
+9. **Lineage ZIP.** Export and import handle SVG. Import applies the same sanitizing (sanitizing a sanitized document again changes nothing, so the sha256 stays the same).
 
 ## Options Considered
 
-### 書き手のモデルの選び方
+### Choosing the author model
 
-> 2026-11-06 注記(ADR-0063): 未設定のときの書き手は、既定の送り先の外部の組のモデル名になった(その接続先が組み込みの「OpenAI の設定」のとき。そうでなければ `gpt-6-luna`)。
+> Note, 2026-11-06 (ADR-0063): when unset, the author is now the model name in the external set of the default targets (when its connection is the built-in "OpenAI settings"; otherwise `gpt-6-luna`).
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: 管理者設定で名前を入れる。未設定なら組み込みの既定(採用) | 新しいモデルにすぐ合わせられる。組織で1つに決められる。単価を知らないモデルは料金を出せない。最初は未設定なら API に任せる(`svg` を送らない)ことにしたが、書き手の指定が要るアカウントでは 400 になったので、他の機能に合わせて既定を持たせた |
-| B: フォームで決まった選択肢から選ぶ | 料金は出せるが、選択肢が古くなる(最初は GPT-5.6 の3つにしていたが、gpt-6 系がすでに出ていた) |
-| C: 固定する | 単純だが、モデルが変わるたびに作り直しになる |
+| A: Enter a name in the admin settings; when unset, use the built-in default (chosen) | Can follow new models right away. An organization can settle on one. The cost cannot be shown for models whose prices are not known. At first, leaving it unset meant leaving the choice to the API (not sending `svg`), but accounts that must specify the author got 400, so it was given a default like the other features |
+| B: Choose from fixed options in the form | The cost can be shown, but the options become outdated (at first there were three GPT-5.6 models, but the gpt-6 family was already out) |
+| C: Fix one model | Simple, but has to be rebuilt every time the models change |
 
-### 無害化
+### Sanitizing
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: 許す要素と属性だけを残す(採用) | API の出力は静的な図形だけなので、困らない。知らない要素は残さない |
-| B: 危ないものだけを除く(拒否リスト) | 書き漏れがそのまま穴になる |
-| C: 無害化せず、配信のヘッダーだけで守る | ダウンロードした先や、別のツールで開いたときに守れない |
+| A: Keep only allowed elements and attributes (chosen) | The API outputs only static shapes, so nothing is lost. Unknown elements are not kept |
+| B: Remove only dangerous things (a deny list) | Anything missing from the list becomes a hole |
+| C: Do not sanitize; protect only with response headers | Gives no protection once the file is downloaded or opened in another tool |
 
-### 派生の作り方
+### Making the derived images
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: resvg で描く(採用) | Rust 製で、Windows・Linux(arm64 / x86_64)・macOS のビルド済みの wheel がある。スクリプトを動かさない |
-| B: CairoSVG | Cairo のライブラリが要り、Windows で入れにくい |
-| C: 派生を作らず、どこでも原本の SVG を出す | 焦点・埋め込み・自動タグが画素を読めない。一覧で大きな SVG を何枚も描くことになる |
+| A: Render with resvg (chosen) | Written in Rust, with prebuilt wheels for Windows, Linux (arm64 / x86_64), and macOS. Does not run scripts |
+| B: CairoSVG | Needs the Cairo library, which is hard to install on Windows |
+| C: Make no derived images and show the original SVG everywhere | Focal points, embeddings, and automatic tags cannot read pixels. Lists would render many large SVGs |
 
 ## Trade-off Analysis
 
-無害化した文書を原本にするので、API が返したバイト列そのものは残らない。API の出力は許す要素だけで書かれていたので、実際には同じ中身になる見込みが高く、残すことより安全を取った。書き手のトークンの料金は前もって出せないが、実行後の記録で確かめられる。
+The sanitized document becomes the original, so the exact bytes the API returned are not kept. The API's output was written using only allowed elements, so in practice the content is likely to be the same, and safety was put ahead of keeping the bytes. The cost of the author's tokens cannot be shown in advance, but it can be checked in the record after execution.
 
 ## Consequences
 
-- 原本の形式に SVG が増える。Pillow で開く処理は、`derivatives.open_raster` を通す。
-- 依存に `resvg-py`(MIT)が増える。メタデータにライセンスの記載が無いので、第三者ライセンス表記では同梱の LICENSE で確かめた種類を出す。
-- ADR-0001 の非ゴール「高機能な画像編集」に、SVG のパスや色の編集はしないと注記する。ADR-0004 に SVG の原本を注記する。
+- SVG is added to the original formats. Code that opens images with Pillow goes through `derivatives.open_raster`.
+- `resvg-py` (MIT) is added to the dependencies. Its metadata does not state a license, so the third-party license notices show the type confirmed from the bundled LICENSE.
+- Add a note to the non-goal "advanced image editing" in ADR-0001 that SVG paths and colors are not edited. Add a note about SVG originals to ADR-0004.
 
 ## Action Items
 
-1. [x] 項目、送り方、無害化、派生、料金、配信のヘッダー、入力の断り
-2. [x] 系列の ZIP で SVG を扱う
-3. [ ] 実機(`quality=low`、書き手は gpt-6-luna)で、画面から生成して、表示とダウンロードを確かめる
+1. [x] Fields, sending, sanitizing, derived images, cost, response headers, and rejection as input
+2. [x] Handle SVG in the lineage ZIP
+3. [ ] With the real API (`quality=low`, author gpt-6-luna), generate from the UI and check display and download

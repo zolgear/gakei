@@ -1,78 +1,78 @@
-# ADR-0040: パラメーターセット(生成の設定一式を名前を付けて保存し、フォームに読み込む)
+# ADR-0040: Parameter sets (save a full set of generation settings by name and load it into the form)
 
 **Status:** Proposed
 **Date:** 2026-10-10
 
 ## Context
 
-SD WebUI(ADR-0038)では、チェックポイント、サンプラー、ステップ数、CFG、サイズ、Clip skip、高解像度補助、Dynamic Prompts など、毎回そろえたい設定が多い。WebUI 自身は、画像に埋め込んだ生成情報から設定を戻せるが(ADR-0038 9章)、Dynamic Prompts を使った画像には展開後の文しか埋め込まれず、`{a|b}` の選択肢(テンプレート)が残らない(Forge で確認)。そのため、画像から設定を戻しても、元のテンプレートは戻らない。
+SD WebUI (ADR-0038) has many settings that users want to keep the same every time: checkpoint, sampler, steps, CFG, size, Clip skip, hires fix, Dynamic Prompts, and more. WebUI itself can restore settings from the generation information embedded in an image (ADR-0038 section 9), but an image made with Dynamic Prompts has only the expanded text embedded, and the choices in `{a|b}` (the template) are not kept (confirmed with Forge). So restoring settings from the image does not bring back the original template.
 
-プロンプトセット(ADR-0009 2章)はプロンプトの文字列だけを持ち、「範囲が膨らむリスクは、パラメーターとテンプレートを持たせないことで抑える」と決めている。2026-10-10 にユーザーから、プロンプトセットに近い形で、パラメーターも含めた設定一式を保存したいと要望があった。
+Prompt sets (ADR-0009 section 2) hold only the prompt string, and it was decided that "the risk of growing scope is contained by not giving them parameters or templates". On 2026-10-10, the user asked to save a full set of settings including parameters, in a form close to prompt sets.
 
-GAKEI の Run には実行時のプロンプト(テンプレートのまま)とパラメーターが残り、「同じ設定で開く」で戻せる。ただし、Run を探して開く必要があり、名前を付けて使い回す用途には向かない。
+Runs in GAKEI keep the prompt (still as a template) and parameters from execution time, and "open with the same settings" restores them. However, users have to find and open the run, which does not suit naming settings and reusing them.
 
 ## Decision
 
-### 1. 範囲
+### 1. Scope
 
-- **パラメーターセット** を新しく足す。名前を付けた「生成のフォームの設定一式」で、プロンプトセットとは別のものにする(プロンプトセットの決定は変えない)。
-- 持つもの: 名前、プロバイダー、モデル(任意)、パラメーター(フォームの値。ネガティブプロンプトを含む)、プロンプト(任意)。
-- 持たないもの: 入力画像とマスク、グループ、Run との結び付き。
-- プロバイダーに依らない(OpenAI、ComfyUI、SD WebUI のどれでも保存・読み込みできる)。主な用途は SD WebUI。
+- Add **parameter sets**. A parameter set is a named "full set of settings of the generation form", and is separate from prompt sets (the decision on prompt sets does not change).
+- What it holds: name, provider, model (optional), parameters (the values of the form, including the negative prompt), and prompt (optional).
+- What it does not hold: input images and masks, groups, or links to runs.
+- It does not depend on the provider (it can be saved and loaded with any of OpenAI, ComfyUI, and SD WebUI). The main use is SD WebUI.
 
-### 2. データ(`parameter_set` テーブル)
+### 2. Data (`parameter_set` table)
 
 ```
 parameter_set(
   id UUID PK,
   name TEXT NOT NULL,
   provider VARCHAR(32) NOT NULL,
-  model TEXT NULL,               -- 保存しなければ null(読み込み時は今のモデルのまま)
-  prompt TEXT NULL,              -- 保存しなければ null(読み込み時は今のプロンプトのまま)
-  params JSON NOT NULL,          -- フォームの値。サーバーだけが書く項目(`comfyui_*`、`sdwebui_*`)は入れない
+  model TEXT NULL,               -- null if not saved (loading keeps the current model)
+  prompt TEXT NULL,              -- null if not saved (loading keeps the current prompt)
+  params JSON NOT NULL,          -- form values. Fields only the server writes (`comfyui_*`, `sdwebui_*`) are left out
   created_by_user_id UUID NULL FK app_user.id,
   created_at, updated_at, deleted_at
 )
 ```
 
-- **証跡ではない。** プロンプトセットと同じく、名前と中身を更新でき、削除は論理削除。Run とは外部キーを張らない。Run には実行時の値がこれまでどおり残る(ADR-0003)。
-- 見えるのは作った本人だけ(ADR-0025)。
+- **Not provenance.** As with prompt sets, the name and contents can be updated, and deletion is a soft delete. There is no foreign key to runs. Runs keep the values from execution time as before (ADR-0003).
+- Only the person who created it can see it (ADR-0025).
 
-### 3. 保存
+### 3. Saving
 
-- **生成のフォームから:** 「設定を保存」で、今のプロバイダー・モデル・パラメーター・プロンプトを保存する。保存の画面で、名前と、含めるもの(モデル、プロンプト、seed)を選ぶ。既定は、モデルとプロンプトは含め、seed は含めない(使い回すときは毎回変えることが多いため)。既存のセットへの上書きもできる。
-- **Run の詳細から:** 「パラメーターセットに保存」で、その Run のプロバイダー・モデル・パラメーター(利用者が指定した値。サーバーが足した項目は除く)・プロンプトを保存する。Dynamic Prompts の Run なら、プロンプトは展開前のテンプレートになる。
-- 名前は必須。同じ名前は許す(プロンプトセットと同じ扱い)。
+- **From the generation form:** "Save settings" saves the current provider, model, parameters, and prompt. In the save dialog, the user chooses a name and what to include (model, prompt, seed). By default, the model and prompt are included and the seed is not (because it is often changed every time when reusing settings). An existing set can also be overwritten.
+- **From the run details:** "Save as parameter set" saves that run's provider, model, parameters (the values the user specified, without the fields the server added), and prompt. For a run with Dynamic Prompts, the prompt is the template before expansion.
+- A name is required. Duplicate names are allowed (the same as for prompt sets).
 
-### 4. 読み込み
+### 4. Loading
 
-- 生成のフォームの「設定を読み込む」から一覧(検索つき)で選ぶ。サイドバーのアイコンレールにもパネルを足す(プロンプトセットと並べる)。
-- 読み込むと、プロバイダーとモデル(保存していれば)を切り替え、パラメーターを置き換え、プロンプト(保存していれば)を置き換える。入力画像は変えない。今のプロンプトが空でなく、セットにプロンプトがあるときは確かめてから置き換える(ADR-0038 9章の読み込みと同じ確認)。
-- **今の環境と合わないとき:** プロバイダーが有効でなければ読み込まない(理由を示す)。モデルが見つからなければ今のモデルのまま注意を出す。今の capabilities に無いパラメーターや範囲外の値は入れず、「読み込めなかった項目」として見せる(ADR-0038 9章の通知と同じ部品)。
-- seed を含めたセットは、seed を固定にして入れる。含めていなければ、今の seed の設定のまま。
+- Choose from a list (with search) opened with "Load settings" on the generation form. A panel is also added to the sidebar's icon rail (next to prompt sets).
+- Loading switches the provider and model (if saved), replaces the parameters, and replaces the prompt (if saved). Input images do not change. When the current prompt is not empty and the set has a prompt, the user is asked before it is replaced (the same confirmation as loading in ADR-0038 section 9).
+- **When it does not fit the current environment:** If the provider is not enabled, the set is not loaded (the reason is shown). If the model is not found, the current model is kept and a notice is shown. Parameters that are not in the current capabilities and values out of range are not applied, and are shown as "Items not loaded" (the same component as the notice in ADR-0038 section 9).
+- A set that includes a seed applies it with the seed set to fixed. If it does not include one, the current seed setting is kept.
 
-### 5. 画面とその他
+### 5. UI and other points
 
-- 狭い幅(768px 未満)でも保存と読み込みができること(ADR-0009)。一覧は全画面のシートで開く。
-- グローバル検索(ADR-0009 6章)と MCP(ADR-0023)には、今は載せない。
-- 書き出し・取り込み(ADR-0037)の対象にもしない。
+- Saving and loading must also work at narrow widths (under 768px) (ADR-0009). The list opens as a full-screen sheet.
+- Parameter sets are not included in global search (ADR-0009 section 6) or MCP (ADR-0023) for now.
+- They are not covered by export and import (ADR-0037) either.
 
 ## Options Considered
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A: パラメーターセットを別に作る(採用) | プロンプトセットの単純さを保てる。プロンプトの使い回しとは別の用途として分けられる。テーブルと画面が増える |
-| B: プロンプトセットの項目にパラメーターを持たせる | 画面は増えないが、ADR-0009 の「パラメーターを持たせない」を崩し、文字列を挿入するだけのプロンプトセットの操作(`@` での呼び出しなど)と意味が混ざる |
-| C: 作らず、Run の「同じ設定で開く」で済ませる | 追加は無いが、名前が付かず、Run を探す手間が残る |
+| A: Make parameter sets separate (adopted) | Keeps prompt sets simple. Can be separated as a different use from reusing prompts. Adds a table and screens |
+| B: Give prompt set items parameters | Adds no screens, but breaks "no parameters" in ADR-0009, and mixes meanings with the operations of prompt sets, which only insert strings (such as calling with `@`) |
+| C: Build nothing, and make do with "open with the same settings" on a run | Nothing to add, but there is no name, and the effort of finding the run remains |
 
 ## Consequences
 
-- SD WebUI で、テンプレートを含む設定一式を名前で呼び出せる。
-- ADR-0001 のゴールに「パラメーターセット」を足す(プロンプトセットの行に並べる)。
-- 新しいテーブルとマイグレーションが要る。証跡のモデルには触れない。
+- With SD WebUI, a full set of settings including a template can be called up by name.
+- "Parameter sets" is added to the goals of ADR-0001 (next to the prompt sets row).
+- A new table and a migration are needed. The provenance model is not touched.
 
 ## Action Items
 
-1. [x] ADR-0001 のゴールに追記する
-2. [x] マイグレーション、API、テスト(マイグレーション 0028、`/api/parameter-sets`。2026-10-10)
-3. [x] フォームの保存・読み込み、Run の詳細からの保存、サイドバーのパネル(2026-10-10)
+1. [x] Add a note to the goals of ADR-0001
+2. [x] Migration, API, tests (migration 0028, `/api/parameter-sets`. 2026-10-10)
+3. [x] Saving and loading on the form, saving from the run details, the sidebar panel (2026-10-10)

@@ -1,174 +1,174 @@
-# ADR-0009: スタジオの画面構成、プロンプトセット、系列グラフの前倒し
+# ADR-0009: Studio layout, prompt sets, and bringing the lineage graph forward
 
 **Status:** Proposed
 **Date:** 2026-09-21
 
 ## Context
 
-ローカルMVP(ADR-0008)の最初の画面は、左にフォーム、中央に状態、右に履歴の3ペインだった。実際に触った結果、次の点が分かった。
+The first screen of the local MVP (ADR-0008) had 3 panes: the form on the left, the status in the center, and the history on the right. Using it showed the following.
 
-- 履歴が主役であるべきなのに、右端の細い列に押し込められている。
-- 元画像や過去の生成物(ストック)を置く場所がない。
-- 同じ系統のプロンプトを何度も打ち直している。
-- 「何から何が生まれたか」を一覧から辿れない。
+- The history should be the main subject, but it is squeezed into a narrow column at the right edge.
+- There is no place for source images and past results (the stock).
+- Prompts of the same kind are typed again and again.
+- "What was made from what" cannot be traced from the list.
 
-これを受けて、画面構成のデザインを作成した(App バー、リソース用のサイドバー、カード形式の履歴)。デザインには、ADR-0001 のゴールにない「プロンプトセット」と、当初の計画で Phase 2 としていた「世代ツリー表示」が含まれる。CLAUDE.md の作業ルールに従い、実装の前にここで決定を記録する。
+In response, a design for the screen layout was made (an app bar, a sidebar for resources, and a history of cards). The design includes "prompt sets", which are not among the goals of ADR-0001, and the "generation tree view", which the original plan placed in Phase 2. Following the working rules in CLAUDE.md, the decisions are recorded here before implementation.
 
 ## Decision
 
-### 1. 画面構成
+### 1. Screen layout
 
-- **App バー:** ロゴ、ワークスペースのタブ(履歴 / スタジオ)、キューの状態、「新規作成」。(当初は使用中のプロバイダーも表示していたが、ADR-0013 で Run ごとにモデル選択でプロバイダーを選ぶ形になり、フォームの表示と重複するため外した。)2026-10-04 追記(ADR-0033、ユーザーの指示): タブは「生成」「履歴」「マップ」の順にした。マップは埋め込みが使えるときだけ出す。
-- **メイン領域:** タブで切り替える。履歴はカード形式の一覧。スタジオにフォームと実行状態の表示を置く。
-- **生成画面はメイン領域を上下に分ける(2026-09-22 承認)。** 上段は結果エリアで、直近の実行結果を大きく表示し、「プレビュー / 系列」を切り替えられる。出力のサムネイル列から画像を選び「入力に使う」と、そのまま下段で Edit を続けられる。下段は入力エリアで、入力画像のチップ行、プロンプト欄、設定のグリッド(モデル、サイズ、画質、枚数、形式、背景。その他は畳む)を横に展開し、スクロールなしで全体を把握できる幅では横並び、狭い幅では縦積みにする。説明文は置かず、ツールチップに移す。実行は Ctrl+Enter でも行える。左フォーム・右進捗の3ペインはやめる。
-  - **結果エリアに「詳細」タブ(2026-10-15 追記):** 結果エリアの切り替えを「プレビュー / 詳細 / 系列」の3つにする。「詳細」には、表示中の Asset について、ビューアの情報欄と同じ内容(タイトル、レーティング、タグ、生成元、埋め込み情報、グループ、似た画像など)を出す。生成画面から Asset の詳細を見るには、これまで 系列 → ノード → 「詳細ページで開く」と画面を離れる必要があり、アップロードした画像には Run が無いので結果エリアの「Generated 詳細」(i アイコン)も出なかった。情報欄の中身は1つのコンポーネントにまとめ、ビューア・詳細タブ・系列インスペクター(Asset を選んだとき)で同じものを使う。Generated 詳細への入口は、ヘッダーの i アイコンをやめて詳細タブの生成元の節に置く。節を出すかどうか(無効な機能など)もビューアと同じにする。カードのバッジなどに詳細を開く役割は持たせない。
-  - **入力画像の追加はダイアログから(2026-09-26 追加):** 「+ 追加」を押すと、ファイル選択にいきなり進まず、アプリ内のモーダルで「ファイルを選ぶ」と「ストックから選ぶ」(kind で絞り込めるサムネイルの一覧。複数選択して追加)を出す。ドラッグ&ドロップと貼り付けはこれまでどおり直接追加する。ストックパネルの「+」(入力に使う)もそのまま残す。
-  - **入力欄の配置を選べる(2026-09-26 追記):** 入力エリアは「左のサイドバー」(既定。2026-09-27 に下段から変更)と「下段」のどちらにも置ける。サイドバー配置では、モデル → 入力画像(正方形のサムネイルのタイル。「+ 追加」と「スケッチ」もタイルにする。番号・マスク・「マスクを描く」「描き込む」「外す」・プレビュー表示はチップ行と同じ)→ プロンプト(セット・保存・文字数)→ サイズと主なパラメーター → その他(畳む)の順に上から下へ並べ、参考価格と生成ボタンは列の下端に固定する。列は縦にスクロールし、幅はドラッグで変えられる(localStorage `gakei:studio-input-width`)。配置は設定画面の「表示」で選び、結果エリアの右上のボタンでも切り替えられる(localStorage `gakei:studio-layout`。既定はサイドバー。2026-09-27 に下段から変更)。フォームの部品(プロンプト欄、モデル選択、パラメーター、送信)は両配置で同じコンポーネントを使い、状態も1か所に持つ(切り替えても入力中の内容は変わらない)。狭い幅(768px 未満)では設定に関わらず従来どおり結果 → 入力の縦積みにする(5章)。2026-09-22 の上下分割は選択肢として残す(2026-09-27 まで既定だった)。
-  - **プロンプト欄の操作列(2026-11-01 追記):** プロンプト欄の下には「テキスト / タグ」の切り替えと、アイコンレールと同じアイコンのボタンを2つだけ置く。プロンプトセットのアイコンは「プロンプトをセットに保存」、パラメーターセットのアイコンは小さなメニュー(「設定を保存」「設定を読み込む」「画像から設定を読み込む」。ADR-0038、ADR-0040)を開く。文字数はプロンプト欄の右下に重ねる。文字のボタンが並んで折り返し、文字数が欄から離れていたため。
-  - **生成画面の見直し(2026-12-22 改訂。サイドバー配置の並び、参考価格の位置、入力の道具のタイル、文字数の表示を置き換える):** 入力画像が無いときに追加・スケッチ・領域・配置の点線のタイルが列の上を占めて、プロンプトと設定が下へ押されていた。サイドバー配置では同じ Run の他の出力を見比べられなかった。次のように改める。
-    - **入力の枠:** サイドバー配置では、入力画像、プロンプト、道具(画像を追加・スケッチ・領域・配置と、上の「プロンプト欄の操作列」)を1つの枠にまとめて列の先頭に置く。道具は小さなボタンにし、入力画像が無ければタイルの場所を取らない。並びは 入力の枠 → モデル → サイズ → 主なパラメーター → グループ → その他。
-    - **サイズ:** 縦横比のボタンで選ぶ。押すと、その比率のプリセットのうち今の総画素数にいちばん近いものにする。細かいサイズは見出しの右の一覧から選び、幅×高さの欄は「任意の幅 × 高さ」のときだけ出す。
-    - **パラメーター:** 画質は選択肢を並べ、枚数と繰り返しには増減のボタンを付ける。ファイル形式、背景の透過、計画の深さ、グループは「名前と今の値」の1行にする。畳んだ「その他」には、既定から変えた数を出す。これらは下段配置と狭い幅でも同じ部品を使う。
-    - **強調は1つ:** アクセント色の塗りは「生成」だけに使い、App バーの「新規生成」は枠線にする。サイドバー配置では参考価格を生成ボタンの中に入れる。プロンプトが空なだけのときは赤字を出さず、ボタンを押せなくしてツールチップで示す。文字数は上限の8割を超えたら出す。
-    - **結果エリア:** サイドバー配置では画像の下に、操作(入力に使う、編集前と比較、お気に入り、ダウンロード、削除)と、2枚以上あるときは同じ Run の出力を並べる。プレビューではヘッダーに同じ操作を重ねて置かない。ヘッダーの Run の ID と「成功」の表示はやめる(ID は詳細タブで分かる)。
-    - **空の状態:** 最近の生成画像を6枚まで並べ、押すと結果エリアに出す。狭い幅では従来どおり畳む。
-    - **面:** App バーとアイコンレールは地の色にそろえ、結果エリアを角丸の面として載せて、列の間の線を減らす。キューの件数は、実行中・待機中が無ければ隠す。画像の表示の市松模様は、枠全体ではなく画像の下だけに敷く(透過の部分だけに見える。ビューアと共有のページも同じ)。
-    - **入力列の続き(2026-12-23 追加):** サイドバー配置で入力列が画面の高さに収まらないとき、列の境界のスクロールバーは出さず、次の3つで続きがあることを示す。全体が収まる高さではどれも出さない。
-      - 下に隠れた設定を、生成ボタンの上に今の値で1行に並べる。見えてきた項目は並びから消え、押すとその項目へ移る。1行に入らない分は「ほか N」にまとめる。隠れた設定を見ないまま生成することを防ぐ。
-      - 続きがある側の端を、地の色へのグラデーションでぼかす。
-      - 続きがある側の画面端に、向きを示す小さな印(横線2本と三角1枚)をアクセント色で置く。動かさない。押す対象ではなく、面積も小さいので、上の「強調は1つ」の例外とする。
-    - 下段配置と狭い幅の並びは変えない。
-  - **モデルの切り替え(2026-12-22 追記):** 切り替えた先で使えない設定は、エラーで止めずに使える値へ合わせ、変えたことをトーストで短く知らせる。続けて元のモデルに戻せば、元の設定がそのまま戻る。
-    - **合わせ方:** 画質のような段階は近い段階(下を優先)、ほかの選択肢は初期値、数は範囲の端にする。使えないサイズは、縦横比を保って既定のサイズと同じくらいの総画素数にする。元のモデルに無い項目はフォームの初期値にする。受けない入力画像(上限を超えた分)、マスク、領域の指示は外す。
-    - **戻し方:** 切り替える前の設定をブラウザに覚え(localStorage)、切り替えのたびにそこから作り直す(A → B → C と切り替えても補正を重ねない)。画面の移動やリロードの後でも戻せる。生成するか、設定・入力画像・領域の指示を変えたら捨て、その時点の設定を元にする。プロンプト、グループ、繰り返しは切り替えで変えないので、変えても捨てない。
-    - **止めるもの:** 足りない入力画像やマスクなど、合わせようのない条件は、従来どおり生成ボタンの近くに理由を出す。
-- **ブラウザのダイアログ(`window.confirm` / `alert` / `prompt`)は使わない。** 確認はインラインかアプリ内のモーダルで行う。
-- **生成と編集を UI で区別しない。** フォームは1つで、入力画像は任意の欄とする。入力画像が1枚もなければ Generate API、1枚以上あれば Edit API を呼ぶ。利用者が操作の種類を選ぶ場面は作らない。
-  - どちらの API を呼んだかは、これまでどおり `run.operation` に記録する(証跡として必要)。画面では、入力画像の有無と枚数として見せれば足り、操作名を前面に出さない。
-  - API ごとに使えるパラメーターが違う場合は、入力画像の有無に応じてフォームの項目を出し分ける。使えなくなった項目の値は送らない。`moderation`(Generate のみ)はフォームに出さず、サーバー側の設定値を Run 作成時に `params` へ入れる(2026-09-22)。設定値は設定画面で `auto` / `low` から選べる(2026-09-24)。優先順は ComfyUI の接続先(ADR-0013 7章)と同じで、画面で保存した値(`app_setting`)、環境変数 `MODERATION`、既定の `low` の順。変更は再起動なしで次の Run から反映し、実行中・待機中の Run の `params` は変えない。
-  - **参考価格(2026-09-22):** 生成ボタンの左に、現在の設定で1回実行したときの参考価格(USD)を出す。出力トークン数は、画像生成ガイドの「Calculating costs」にある公式の計算機(https://developers.openai.com/api/docs/guides/image-generation#calculating-costs)と同じ式で計算する(サイズと画質から決まる。こちらの実績 `run.usage.output_tokens` と一致することを確認済み)。入力画像のトークンは公式には未公開なので、vision ガイドの 32px パッチ式(予算 1536 パッチ)で推定する(Edit の実績と一致)。`quality=auto` / `size=auto` は計算できないので「参考なし」。単価表(料金ページ https://developers.openai.com/api/docs/pricing)はサーバー側 `providers/openai_pricing.py` に確認日付きで持ち、API は `GET /api/pricing/estimate`。成功した Run には `usage` × 単価の実コスト(`cost_usd`)も添える。いずれも請求額ではなく参考値(途中経過画像とマスクは含まない)。
-  - **送信後のフォーム(2026-09-24 改訂。2026-09-22・09-23 の決定を置き換える):** Stable Diffusion(Gradio)などと使い勝手を合わせ、送信してもフォームは何も変えない。プロンプト、入力画像(マスク含む)、モデル、パラメーターはそのまま残り、編集可能で、保存(localStorage)にも残る。出力を入力画像に自動で追加することもしない(利用者が「入力に使う」で明示的に追加する)。フォームを空にするのは「新規生成」だけで、プロンプト、入力画像(マスク含む)、モデル、パラメーターをすべて初期値(capabilities の既定)に戻す。
-  - **「新規生成」のショートカット(2026-09-24):** Alt+N(Mac は Option+N)。ブラウザが予約している Ctrl/Cmd+N・Ctrl/Cmd+Shift+N は避ける。入力中の内容があるときはボタンと同じく確認ダイアログを出す。
-  - **生成中の Run を開き直す(2026-09-23):** 生成画面は `/studio?run=<id>` で、その Run の進捗(完了後は結果)を表示する。送信時にも URL をこの形にする(リロードで進捗表示に戻れる)。履歴で実行中・待機中のカードの画像部分を押すと、Run 詳細ではなくここへ移る。ほかの画面に移ってからスタジオのタブやサイドバーで戻ったときも、その Run が実行中・待機中なら、この画面に戻す(2026-09-24)。
-- **サイドバー:** リソースとデータの置き場所。アイコンレールで ストック / プロンプトセット / 系列グラフ を切り替える。
-  - **右側に置き、スタジオ内で参照する(2026-09-26 改訂):** サイドバー(アイコンレール + パネル)はメイン領域の右側に置く。入力欄を左に置くサイドバー配置と合わせ、「左: 入力 / 中央: 結果 / 右: リソース」の並びにする。スタジオ(`/studio`)にいる間は、パネルで選んだもの(ストックの画像、系列のノード、Run 詳細内の入出力)をページを離れず結果エリアに表示する(画像は `?asset=`、完了済みの Run は `?run=` で Run 詳細の中身を結果エリアに埋め込む。結果エリアの「Generated 詳細」も同じ)。スタジオ以外ではこれまでどおりビューアと Run 詳細ページへ移動する。
-  - **履歴と検索のパネル(2026-09-26 追加):** アイコンレールに 履歴 / 検索 を足す。履歴パネルは直近の Run を縦一列(サムネイル、プロンプトの抜粋、状態、日時)で並べ、検索パネルはグローバル検索(6章)と同じ API を使って 実行 / 画像 / プロンプトセット の結果を縦に並べる。どちらも、スタジオでは選んだものを結果エリアに表示し、プロンプトセットの項目はプロンプト欄に読み込む。履歴ページと検索ページはそのまま残す(パネルはその圧縮版で、一覧の削除や絞り込みは持たない)。アイコンレールのボタンは常にパネルを開閉する(以前は系列ページで「系列」を押してもパネルを開かなかったが、押せるのに反応しないほうが分かりにくく、開いても壊れるものは無いのでやめた。メインと同じ内容が二重に見えるだけ。系列ページを開いた瞬間に系列パネルを自動で畳む挙動は残す)。
-- 雰囲気は ComfyUI に寄せる(ダークなグラファイト、ドットグリッド、ノードと配線、等幅のメタ情報)が、ノードエディタは作らない(ADR-0001 の非ゴールのまま)。
-- 主な対象は PC のブラウザ。ただし **最低限のモバイル対応** を行う(下記 5)。
+- **App bar:** the logo, the workspace tabs (History / Studio), the queue status, and "New". (At first it also showed the provider in use. ADR-0013 changed this so that the provider is chosen per Run through the model selection, which made it a duplicate of the form, so it was removed.) Added 2026-10-04 (ADR-0033, at the user's direction): the tabs are now in the order "Studio", "History", "Map". Map appears only when embeddings are available.
+- **Main area:** switched by the tabs. The history is a list of cards. The studio holds the form and the run status.
+- **The studio splits the main area into top and bottom (approved 2026-09-22).** The top is the result area. It shows the latest result large and can switch between "Preview / Lineage". Choosing an image from the row of output thumbnails and pressing "Use as input" continues straight into an Edit in the bottom part. The bottom is the input area. It lays out the row of input image chips, the prompt field, and the settings grid (model, size, quality, count, format, background; the rest is collapsed) horizontally. They sit side by side at widths where everything can be seen without scrolling, and stack vertically at narrow widths. There is no explanatory text; it moves to tooltips. Ctrl+Enter also runs. The 3-pane layout with the form on the left and progress on the right is dropped.
+  - **A "Details" tab in the result area (added 2026-10-15):** the result area switches between three views: "Preview / Details / Lineage". "Details" shows, for the displayed Asset, the same content as the viewer's information panel (title, rating, tags, source, embedded information, group, similar images, and so on). Until now, seeing an Asset's details from the studio meant leaving the screen through Lineage → node → "Open detail page", and an uploaded image has no Run, so the result area's "Generated details" (the i icon) did not appear for it either. The content of the information panel becomes one component, used in the viewer, the details tab, and the lineage inspector (when an Asset is selected). The entry to the Generated details moves from the i icon in the header to the source section of the details tab. Whether a section is shown (disabled features and so on) also follows the viewer. Card badges and the like do not get the role of opening the details.
+  - **Input images are added from a dialog (added 2026-09-26):** pressing "+ Add" does not go straight to the file picker. An in-app modal offers "Choose files" and "Pick from stock" (a list of thumbnails that can be filtered by kind; select several and add them). Drag and drop and pasting still add images directly. The "+" (use as input) in the stock panel also stays.
+  - **The position of the input pane can be chosen (added 2026-09-26):** the input area can be placed either in the "left sidebar" (the default; changed from the bottom on 2026-09-27) or at the "bottom". In the sidebar layout, items run from top to bottom in this order: model → input images (square thumbnail tiles; "+ Add" and "Sketch" are tiles too; numbers, masks, "Draw mask", "Draw on this image", "Remove", and the preview work as in the chip row) → prompt (sets, save, character count) → size and main parameters → other (collapsed). The estimated cost and the generate button are fixed at the bottom of the column. The column scrolls vertically, and its width can be changed by dragging (localStorage `gakei:studio-input-width`). The layout is chosen under "Display" in the settings, and can also be switched with a button at the top right of the result area (localStorage `gakei:studio-layout`; the default is the sidebar, changed from the bottom on 2026-09-27). Both layouts use the same components for the parts of the form (prompt field, model selection, parameters, submit), and the state is held in one place (switching does not change what has been entered). At narrow widths (under 768px), the result → input vertical stack is used as before, regardless of the setting (section 5). The top/bottom split of 2026-09-22 stays as an option (it was the default until 2026-09-27).
+  - **The row of actions under the prompt field (added 2026-11-01):** below the prompt field there is only the "Text / Tags" switch and two buttons with the same icons as the icon rail. The prompt set icon is "Save prompt to a set". The parameter set icon opens a small menu ("Save settings", "Load settings", "Load settings from image"; ADR-0038, ADR-0040). The character count is overlaid at the bottom right of the prompt field. The reason: the row of text buttons wrapped, and the character count was far from the field.
+  - **Rework of the studio (amended 2026-12-22; replaces the order in the sidebar layout, the position of the estimated cost, the tiles for the input tools, and the display of the character count):** with no input images, the dashed tiles for add, sketch, regions, and arrange took up the top of the column and pushed the prompt and the settings down. In the sidebar layout, the other outputs of the same Run could not be compared. These are changed as follows.
+    - **Input box:** in the sidebar layout, the input images, the prompt, and the tools (add image, sketch, regions, and arrange, plus "the row of actions under the prompt field" above) are combined into one box at the top of the column. The tools are small buttons, and when there are no input images, no tile space is taken. The order is input box → model → size → main parameters → group → other.
+    - **Size:** chosen with aspect ratio buttons. Pressing one picks, among the presets of that ratio, the one closest to the current total number of pixels. Finer sizes are chosen from the list to the right of the heading, and the width × height fields appear only for "Custom width × height".
+    - **Parameters:** quality shows its options side by side, and count and repeat get increment and decrement buttons. File format, transparent background, planning depth, and group become one line each, "name and current value". The collapsed "Other" shows the number of settings changed from the default. The bottom layout and narrow widths use the same components for these.
+    - **One emphasis:** the accent color fill is used only for "Generate", and "New" in the app bar becomes outlined. In the sidebar layout, the estimated cost goes inside the generate button. When the only problem is an empty prompt, no red text is shown; the button is disabled and a tooltip explains why. The character count appears once it passes 80% of the limit.
+    - **Result area:** in the sidebar layout, the actions (use as input, compare with original, favorite, download, delete) are placed below the image, along with the outputs of the same Run when there are two or more. In the preview, the same actions are not repeated in the header. The Run ID and the "Succeeded" label in the header are dropped (the ID can be found in the details tab).
+    - **Empty state:** shows up to 6 recent generated images; pressing one shows it in the result area. At narrow widths it is collapsed as before.
+    - **Surfaces:** the app bar and the icon rail take the background color, and the result area sits on it as a rounded surface, so there are fewer lines between columns. The queue count is hidden when nothing is running or waiting. The checkerboard behind an image is laid only under the image, not the whole frame (it is visible only through the transparent parts; the same applies to the viewer and the share page).
+    - **More below in the input column (added 2026-12-23):** in the sidebar layout, when the input column does not fit the height of the screen, no scrollbar is shown at the column boundary. Instead, the following three things show that there is more. None of them appears at heights where everything fits.
+      - Settings hidden below are listed in one line above the generate button with their current values. An item leaves the line when it comes into view, and pressing an item moves to it. Items that do not fit in one line are combined into "N more". This prevents generating without having seen the hidden settings.
+      - The edge on the side with more content fades out with a gradient to the background color.
+      - A small mark that shows the direction (two horizontal lines and one triangle) is placed in the accent color at the screen edge on the side with more content. It does not move. It is not something to press and its area is small, so it is an exception to "One emphasis" above.
+    - The order in the bottom layout and at narrow widths does not change.
+  - **Switching models (added 2026-12-22):** settings that cannot be used in the new model are adjusted to usable values instead of stopping with an error, and a toast briefly says what changed. Switching straight back to the original model restores the original settings as they were.
+    - **How values are adjusted:** a graded setting such as quality goes to the nearest grade (preferring the lower one), other choices go to the initial value, and numbers go to the end of the range. An unusable size keeps its aspect ratio and is set to about the same total number of pixels as the default size. Items the original model did not have take the form's initial values. Input images that are not accepted (those over the limit), masks, and region instructions are removed.
+    - **How values are restored:** the settings before the switch are remembered in the browser (localStorage), and every switch is computed again from them (switching A → B → C does not stack adjustments). They can be restored even after moving between screens or reloading. They are discarded when you generate or change the settings, input images, or region instructions, and the settings at that point become the new starting point. The prompt, group, and repeat count are not changed by a switch, so changing them does not discard anything.
+    - **What still blocks:** conditions that cannot be adjusted, such as a missing input image or mask, show a reason near the generate button as before.
+- **Browser dialogs (`window.confirm` / `alert` / `prompt`) are not used.** Confirmation is done inline or in an in-app modal.
+- **The UI does not distinguish generating from editing.** There is one form, and input images are an optional field. With no input images it calls the Generate API; with one or more it calls the Edit API. The user is never asked to choose the type of operation.
+  - Which API was called is still recorded in `run.operation` (needed for the record). On screen it is enough to show whether there are input images and how many; the operation name is not put forward.
+  - Where the usable parameters differ between the APIs, the form shows different items depending on whether there are input images. Values of items that became unusable are not sent. `moderation` (Generate only) is not shown in the form; the server's configured value is put into `params` when the Run is created (2026-09-22). The value can be chosen from `auto` / `low` in the settings (2026-09-24). The precedence is the same as for the ComfyUI endpoint (ADR-0013 section 7): the value saved on screen (`app_setting`), the environment variable `MODERATION`, then the default `low`. A change takes effect from the next Run without a restart, and the `params` of running and waiting Runs do not change.
+  - **Estimated cost (2026-09-22):** to the left of the generate button, show the estimated cost (USD) of one run with the current settings. The number of output tokens is computed with the same formula as the official calculator under "Calculating costs" in the image generation guide (https://developers.openai.com/api/docs/guides/image-generation#calculating-costs). It is determined by the size and quality, and has been confirmed to match our actual `run.usage.output_tokens`. Tokens for input images are not officially published, so they are estimated with the 32px patch formula of the vision guide (a budget of 1536 patches), which matches our actual Edits. `quality=auto` / `size=auto` cannot be computed, so they show "No estimate". The price table (pricing page https://developers.openai.com/api/docs/pricing) is kept on the server in `providers/openai_pricing.py` with the date it was checked, and the API is `GET /api/pricing/estimate`. Succeeded Runs also carry the actual cost, `usage` × unit price (`cost_usd`). All of these are reference values, not billed amounts (they do not include partial images or masks).
+  - **The form after submitting (amended 2026-09-24; replaces the decisions of 2026-09-22 and 09-23):** to match the feel of Stable Diffusion (Gradio) and similar tools, submitting changes nothing in the form. The prompt, input images (including masks), model, and parameters stay as they are, remain editable, and stay in the saved state (localStorage). Outputs are not added to the input images automatically either (the user adds them explicitly with "Use as input"). Only "New" empties the form. It returns the prompt, input images (including masks), model, and parameters all to their initial values (the defaults in capabilities).
+  - **Shortcut for "New" (2026-09-24):** Alt+N (Option+N on a Mac). Ctrl/Cmd+N and Ctrl/Cmd+Shift+N are reserved by browsers and are avoided. If something has been entered, it shows the confirmation dialog, as the button does.
+  - **Reopening a Run in progress (2026-09-23):** the studio at `/studio?run=<id>` shows the progress of that Run (its results once finished). Submitting also changes the URL to this form (so a reload returns to the progress view). In the history, pressing the image part of a running or waiting card goes here instead of the Run details. After moving to another screen and returning through the studio tab or the sidebar, this view is also restored if that Run is still running or waiting (2026-09-24).
+- **Sidebar:** the place for resources and data. The icon rail switches between stock / prompt sets / lineage graph.
+  - **Placed on the right and used within the studio (amended 2026-09-26):** the sidebar (icon rail + panel) goes to the right of the main area. Together with the sidebar layout that puts the input pane on the left, the order becomes "left: input / center: result / right: resources". While in the studio (`/studio`), what is chosen in the panel (a stock image, a lineage node, an input or output in the Run details) is shown in the result area without leaving the page (`?asset=` for images; for finished Runs, `?run=` embeds the content of the Run details in the result area; the same goes for "Generated details" in the result area). Outside the studio, it goes to the viewer or the Run details page as before.
+  - **History and search panels (added 2026-09-26):** History / Search are added to the icon rail. The history panel lists recent Runs in one column (thumbnail, prompt excerpt, status, date and time). The search panel uses the same API as the global search (section 6) and lists Runs / images / prompt sets vertically. In the studio, both show the chosen item in the result area, and a prompt set item is loaded into the prompt field. The history page and the search page stay as they are (the panels are compact versions without deleting or filtering the list). The buttons in the icon rail always open and close the panel. (Previously, pressing "Lineage" on the lineage page did not open the panel. A button that can be pressed but does not respond is harder to understand, and opening the panel breaks nothing, so this was dropped; the only effect is that the same content as the main area appears twice. The behavior of collapsing the lineage panel automatically at the moment the lineage page opens stays.)
+- The atmosphere leans toward ComfyUI (dark graphite, a dot grid, nodes and wires, monospaced metadata), but no node editor is built (it remains a non-goal of ADR-0001).
+- The main target is PC browsers. However, there is **minimum mobile support** (section 5 below).
 
-### 2. プロンプトセット(新規。ADR-0001 のゴールに追加)
+### 2. Prompt sets (new; added to the goals of ADR-0001)
 
-名前を付けたプロンプトの集まり。選ぶとフォームのプロンプト欄に読み込む。
+A named collection of prompts. Choosing one loads it into the prompt field of the form.
 
-| テーブル | 主な列 | 備考 |
+| Table | Main columns | Notes |
 |---|---|---|
 | `prompt_set` | id, name, created_at, updated_at, deleted_at | |
-| `prompt_set_item` | id, prompt_set_id, label(null可), text, position, created_at, updated_at, deleted_at | |
+| `prompt_set_item` | id, prompt_set_id, label (nullable), text, position, created_at, updated_at, deleted_at | |
 
-- **証跡ではない。** `asset_mark` やタグと同じ扱いで、更新と論理削除ができる。
-- **Run との間に外部キーを張らない。** `run.prompt` には実行時の文字列をそのまま保存する(ADR-0003 のとおり)。プロンプトセットを後から書き換えても消しても、Run の記録は変わらない。
-- パラメーターは持たせない。プロンプトの文字列だけを扱う。パラメーターの再利用は Run 詳細の「同じ設定で再実行」で足りている。
-- **組み合わせて使う(2026-09-23 追加):** セットの項目は「置き換え」ではなく **プロンプトの末尾に追加** する(サイドバーから選んだとき。確認ダイアログは出さない)。加えて、プロンプト欄で `@` に続けて文字を打つと、セット名・項目のラベル・本文で絞り込んだ候補が出て、選ぶと `@…` の位置に本文が挿入される(メンション風の呼び出し)。置き換えたいときは全選択して打ち直せば足りる。
-- 変数の埋め込み(テンプレート)、共有、バージョン管理は作らない。
+- **Not provenance.** Treated like `asset_mark` and tags: it can be updated and soft-deleted.
+- **No foreign key to or from Runs.** `run.prompt` stores the string at the time of the run as it is (as in ADR-0003). Rewriting or deleting a prompt set later does not change the record of a Run.
+- Sets hold no parameters, only prompt strings. For reusing parameters, "Re-run with same settings" in the Run details is enough.
+- **Used in combination (added 2026-09-23):** an item of a set is not a "replacement"; it is **appended to the end of the prompt** (when chosen from the sidebar; no confirmation dialog). In addition, typing `@` followed by text in the prompt field shows candidates filtered by set name, item label, and body, and choosing one inserts the body at the position of `@…` (like a mention). To replace the prompt, selecting all and typing again is enough.
+- Variable substitution (templates), sharing, and version control are not built.
 
-### 3. 系列グラフ(Phase 2 からの前倒し)
+### 3. Lineage graph (brought forward from Phase 2)
 
-- ある Asset を起点に、祖先(その Asset を生んだ Run と入力)と子孫(その Asset を入力に使った Run と出力)を、Asset と Run の二部グラフとして表示する。読み取り専用。
-- API は `GET /api/assets/{id}/lineage`。ノード(asset / run)とエッジ(role, position, 主たる親かどうか)を返す。深さに上限を設ける。深さの上限と祖先方向の既定値は 255 ホップ、ノードの上限は 1000 件(2026-09-24 改訂、ADR-0014 6章)。子孫方向の既定値も 255 ホップにした(2026-10-07 改訂)。
-- ADR-0003 のルール5(ツリー表示は position 0 の親だけを辿る)は次のように扱う。主たる親のエッジを実線で強調し、その他の入力は参照として破線で描く。失敗した Run も破線で表示する。
-- 描画は ADR-0002 で候補に挙げた React Flow を使う。レイアウトは深さごとの単純な段組みで、自動レイアウトのライブラリは追加しない。
-- 開いたとき(と枠の大きさが変わったとき)の自動の表示は、全体が読める倍率(0.75 倍。ノードの 11px の文字が約 8px)で収まれば全体を収め、収まらなければ 0.75 倍で止めて、開いている画像・選んだノード(無ければ起点)を中央に置く。サイドバーの系列パネルなど小さい表示(枠の高さ約 340px)は、小さい系列の全体が見えることを優先して下限を 0.5 倍にする(ユーザーが選択)。「全体を表示」と手動のズームアウトは 0.05 倍まで下げられる。共有のページの系列グラフも同じ(2026-10-07 追記)。
-- 兄弟比較(2枚並べ)、グラフ上での編集、グラフからの実行は作らない。
+- Starting from an Asset, show its ancestors (the Run that produced it and that Run's inputs) and its descendants (the Runs that used it as input and their outputs) as a bipartite graph of Assets and Runs. Read-only.
+- The API is `GET /api/assets/{id}/lineage`. It returns nodes (asset / run) and edges (role, position, whether it is the primary parent). The depth has a limit. The depth limit and the default for the ancestor direction are 255 hops, and the node limit is 1000 (amended 2026-09-24, ADR-0014 section 6). The default for the descendant direction is also 255 hops (amended 2026-10-07).
+- Rule 5 of ADR-0003 (the tree view follows only the parent at position 0) is handled as follows. The edge of the primary parent is emphasized with a solid line, and the other inputs are drawn with dashed lines as references. Failed Runs are also shown with dashed lines.
+- Drawing uses React Flow, a candidate named in ADR-0002. The layout is a simple arrangement in columns by depth, and no auto-layout library is added.
+- The automatic view on opening (and when the frame changes size) fits the whole graph if it fits at a readable scale (0.75x, where the 11px text of a node is about 8px). If it does not fit, it stops at 0.75x and centers the open image or selected node (or the starting point if there is none). For small displays such as the lineage panel in the sidebar (a frame about 340px high), the lower limit is 0.5x, giving priority to seeing the whole of a small lineage (the user's choice). "Fit to view" and manual zooming out can go down to 0.05x. The lineage graph on the share page is the same (added 2026-10-07).
+- Sibling comparison (two side by side), editing on the graph, and running from the graph are not built.
 
-### 4. ストック
+### 4. Stock
 
-- 既存の `GET /api/assets`(kind で絞り込み)と `POST /api/assets` をそのまま使う。新しいテーブルは作らない。
-- 検索は作らない(Phase 2 のまま)。
+- Uses the existing `GET /api/assets` (filtered by kind) and `POST /api/assets` as they are. No new table.
+- Search is not built (it stays in Phase 2).
 
-### 5. 最低限のモバイル対応(ADR-0001 の非ゴールを一部緩和)
+### 5. Minimum mobile support (partly relaxes a non-goal of ADR-0001)
 
-開発中はスマートフォンから確認する場面がある。確認作業が止まらないよう、スマートフォンの幅でも一通り操作できる状態にする。「最適化」はしない。
+During development there are times when checking is done from a smartphone. So that this work does not stall, everything should be operable at smartphone width. It is not "optimized".
 
-- 狭い幅では1カラムにする。サイドバーはドロワー(開閉式)にし、履歴カードは1〜2列にする。
-- 横スクロールが出ない。文字と入力欄が拡大なしで読める(iOS の自動ズームを避けるため、入力欄は 16px 以上)。タップ対象は 44px 以上。
-- 生成、編集(入力の追加、並べ替え)、履歴、Run 詳細、ビューア(ピンチでの拡大縮小)、ストック、プロンプトセット、系列グラフが、タッチで操作できる。
-- マスクの描画は指で描ける(Pointer Events、`touch-action: none`)。細かい描き心地の調整はしない。
-- 作らないもの: モバイル専用の画面やナビゲーション、PWA、オフライン対応、端末ごとの作り込み、モバイルでの性能調整。
+- Narrow widths use one column. The sidebar becomes a drawer (opened and closed), and the history cards use 1 or 2 columns.
+- No horizontal scrolling. Text and input fields are readable without zooming (input fields are 16px or larger to avoid iOS auto-zoom). Tap targets are 44px or larger.
+- Generating, editing (adding and reordering inputs), the history, Run details, the viewer (pinch to zoom), the stock, prompt sets, and the lineage graph can be operated by touch.
+- Masks can be drawn with a finger (Pointer Events, `touch-action: none`). The drawing feel is not finely tuned.
+- Not built: mobile-only screens or navigation, PWA, offline support, per-device refinement, and performance tuning for mobile.
 
-### 6. グローバル検索(2026-09-22 追加。Phase 2 の「プロンプト検索」の前倒し)
+### 6. Global search (added 2026-09-22; brings forward "prompt search" from Phase 2)
 
-- App バーに検索欄を置き、1つの入力で **実行(Run)、画像(Asset)、プロンプトセット** を横断して検索する。
-- 対象はテキストだけ。Run は `prompt`、Asset は「それを生んだ Run の prompt」、プロンプトセットは名前と項目の本文。部分一致(大文字小文字を区別しない)。
-- アップロードした画像はテキストを持たないため、今は見つからない。画像の埋め込み(embedding)による検索は将来の拡張とし、API の形(`GET /api/search?q=`)はそのまま使えるようにしておく。類似画像検索は Phase 3 のまま(ADR-0001)。
-- 全文検索インデックス(FTS)や形態素解析は入れない。件数が増えて遅くなったら検討する。
-- 削除済みの Run / Asset は結果に含めない。
-- **検索の入力と結果はサイドバーの検索パネルに一本化する(2026-09-26 改訂):** App バーの検索欄とポップオーバーはやめ、App バーには虫眼鏡のボタンだけを置く。押す(または `/` キー)とサイドバーの検索パネル(1章)を開いて入力欄にフォーカスする。結果の表示先を画面ごとに分ける実装(スタジオでは結果エリア、それ以外はページ遷移)をパネルと App バーの両方で持たないため。検索ページ(`/search`)は「すべての結果を見る」から開く。
+- A search field in the app bar searches across **Runs, images (Assets), and prompt sets** with one input.
+- Only text is searched. For Runs, the `prompt`; for Assets, "the prompt of the Run that produced it"; for prompt sets, the name and the body of the items. Partial match (case-insensitive).
+- Uploaded images have no text, so for now they are not found. Search by image embeddings is a future extension, and the shape of the API (`GET /api/search?q=`) is kept so that it can be used as is. Similar image search stays in Phase 3 (ADR-0001).
+- No full-text search index (FTS) or morphological analysis. They will be considered if the number of items grows and search becomes slow.
+- Deleted Runs / Assets are not included in the results.
+- **Search input and results are unified in the sidebar's search panel (amended 2026-09-26):** the search field and popover in the app bar are dropped, and the app bar has only a magnifier button. Pressing it (or the `/` key) opens the search panel in the sidebar (section 1) and focuses its input. The reason is to avoid having both the panel and the app bar implement the choice of where results are shown per screen (the result area in the studio, a page transition elsewhere). The search page (`/search`) opens from "View all results".
 
-### 7. 編集前との比較(2026-09-23 追加)
+### 7. Comparison with the image before editing (added 2026-09-23)
 
-- Edit で生成した画像について、入力画像(編集前)と出力画像(編集後)を並べて見比べる **比較ビュー** を置く。Generate の出力(入力が無い)には出さない。
-- 入口: Asset ビューアと Generated(Run 詳細)の「元になった画像: 表示する」の横に「編集前と比較する」。
-- 表示モードは2つで、切り替えられる。
-  - **並べて表示:** 左に入力、右に出力。パン(掴んでのスクロール)とズームは左右で同期する。スマートフォンの幅では使わず、下のスライダーにする。
-  - **スライダー:** 2枚を重ね、縦の分割バーを左右にドラッグして、左側に入力、右側に出力を見せる。パンとズームは2枚で共通。
-- 比較中は左のサイドバーを畳み、画像の表示領域を広げる。閉じると元に戻す。
-- 入力画像が複数ある Run、出力が複数ある Run では、比較する入力と出力をそれぞれ選べる。既定は主たる親(position 0 の `image`)と、開いた出力(Run 詳細から開いた場合は先頭の出力)。マスクは選択肢に含めない。
-- 入力と出力で縦横の寸法が違う場合は、両方を同じ表示枠に contain で収め、枠の中の同じ相対位置を同期させる。
-- 差分の強調表示、オニオンスキン(半透明の重ね合わせ)、3枚以上の同時比較は作らない。
+- For images generated with Edit, there is a **compare view** that puts the input image (before) and the output image (after) side by side. It is not offered for Generate outputs (which have no input).
+- Entry points: "Compare with original", next to "Source image: View" in the Asset viewer and in Generated (the Run details).
+- There are two display modes, which can be switched.
+  - **Side by side:** the input on the left and the output on the right. Panning (scrolling by grabbing) and zooming are synchronized between the two. It is not used at smartphone width, where the slider below is used instead.
+  - **Slider:** the two images are overlaid, and dragging a vertical divider left and right shows the input on the left side and the output on the right side. Panning and zooming are shared by both.
+- While comparing, the left sidebar is collapsed to widen the image area. Closing the view restores it.
+- For a Run with several input images or several outputs, the input and the output to compare can each be chosen. The defaults are the primary parent (the `image` at position 0) and the output that was opened (the first output when opened from the Run details). Masks are not among the choices.
+- When the input and the output have different dimensions, both are fitted into the same frame with contain, and the same relative position within the frame is synchronized.
+- Highlighting differences, onion skinning (semi-transparent overlay), and comparing three or more images at once are not built.
 
-### 8. ブラウザのタブで進捗を示す(2026-09-26 追加)
+### 8. Showing progress in the browser tab (added 2026-09-26)
 
-生成を待つ間は別のタブで作業することが多く、GAKEI のタブに戻らないと状態が分からない。ComfyUI がタブの favicon で進捗を出すのと同じように、GAKEI も favicon で Run の状態を示す。**App バーのロゴも同じ状態を同じ動きで表示する**(遊び心。favicon の動きの意味を画面内で学べる)。ロゴの「田」の4マスを **1マス単位** で使い、通常時の図形は変えない。
+People often work in another tab while waiting for a generation, and cannot tell the status without returning to the GAKEI tab. Just as ComfyUI shows progress in the tab's favicon, GAKEI also shows the status of Runs in the favicon. **The logo in the app bar shows the same status with the same motion** (a playful touch; it lets people learn within the screen what the favicon's motion means). It uses the four cells of the "田" shape (a square divided into four) in the logo **one cell at a time**, and does not change the normal shape.
 
-- **表現。** 素材は `docs/assets/favicon-progress/`(`demo.html` で全パターンを確認できる)。
-  - 待機中: 蓋(上辺)を外した空の箱。
-  - 実行中で進捗が取れるとき: 左下 → 右下 → 左上 → 右上 の順に1マスずつ埋まる(素材の 4b)。埋めるのは3マスまでで、4マス目は成功時にだけ点ける。進捗は ComfyUI のステップ進捗(`value / max`。ADR-0013)と、OpenAI の途中経過画像(届いた枚数を「出力枚数 × `partial_images`」で割る)から求める。ComfyUI はサンプラーのノードごとに値が戻るので、マス数は Run の中で減らさない。ステップが多いとマスが長く増えず止まって見えるので、埋まったマスの色をランプに沿って1マスずつ流し、次に埋まるマスを薄く明滅させる(25% 刻みは変えない。2026-09-26)。
-  - 実行中で進捗が取れないとき: 蓋を外したまま、光るタイルが時計回りに移る(素材の 2a と 4c)。4コマ。
-  - 成功: 4マス満杯の箱に蓋が閉まる(0.7秒)→ 通常ロゴ。タブが非表示なら右上に通知ドットを出し、表示に戻ったら消す。
-  - 失敗: 右下のマスだけ赤。表示に戻ったら通常ロゴ。キャンセルは通常ロゴに戻すだけ(待機中しか取り消せないので専用の表現は要らない)。
-  - 成功と失敗の演出は、実行中・待機中だったのをそのタブで見た Run にだけ出す。完了済みの Run を開き直しただけ(リロード、履歴から開く)では出さない。
-- **App バーのロゴ。** favicon と同じ描画関数から同じ状態を受け取り、1つの情報源で両方を動かす(favicon だけ、ロゴだけの状態を作らない)。枠線の色は今までどおり親要素の文字色を継承し、マスの色は素材のランプ(左上 Violet → 右下 Pink)を使う。ロゴの使用ルール「タイルの色の入れ替えはしない」の例外は、この進捗表示だけ。キューの状態のバッジ(件数)はそのまま残す。ロゴは件数を表さないので重複しない。
-- **信号。** 生成画面で開いている Run の SSE(`status` / `progress` / `partial`)を優先し、無ければ App バーのキュー件数(4秒ごとのポーリング)から決める。見ていない Run が実行中なら回転で示し、件数は出さない。SSE が切れたら進捗不明として回転に落とす。
-- **実装。** フロントだけで完結し、バックエンドと API は変えない。SVG を JS で組み立てて `data:` URL で `<link rel="icon">` を差し替える(SVG の中のアニメーションは Chrome の favicon で再生されない)。Safari は SVG の favicon を表示しないので、canvas で 64px の PNG に変換して差し替える(ブラウザで切り替え。枠線の色はそのときの配色に合わせる)。非表示タブではタイマーが1秒に1回まで間引かれるため、回転はコマが飛んでも読める4コマにする。
-- **設定(2026-09-26 追加)。** タブのアイコンの動きが気になる人向けに、設定画面に「タブのアイコンで進捗を示す」の切り替えを置く(既定はオン)。オフにするとタブのアイコンは通常の favicon のまま変えず、App バーのロゴの動きはそのまま残す。ブラウザごとの好みなので保存先は localStorage(表示言語と同じ扱い)で、サーバーの設定にはしない。
-- **作らないもの。** タブのタイトルへの `[42%]` の付与、OS の通知(Notification API)、音、上記以外の設定項目(速さ、パターンの選択など)、素材の他のパターン(点灯、水位、外周、残像)。必要になったら素材から足す。
+- **Expression.** The artwork is in `docs/assets/favicon-progress/` (`demo.html` shows every pattern).
+  - Waiting: an empty box with its lid (the top edge) removed.
+  - Running, when progress is available: the cells fill one at a time in the order bottom left → bottom right → top left → top right (4b in the artwork). At most 3 cells are filled; the 4th lights up only on success. Progress is computed from ComfyUI's step progress (`value / max`; ADR-0013) and OpenAI's partial images (the number received divided by "number of outputs × `partial_images`"). ComfyUI's value starts over at each sampler node, so the number of cells never decreases within a Run. With many steps, the cells do not increase for a long time and look frozen, so the colors of the filled cells flow one cell at a time along the ramp, and the next cell to be filled blinks faintly (the 25% steps do not change; 2026-09-26).
+  - Running, when progress is not available: with the lid still off, a glowing tile moves clockwise (2a and 4c in the artwork). 4 frames.
+  - Succeeded: the lid closes on the box filled with 4 cells (0.7 seconds) → the normal logo. If the tab is hidden, a notification dot appears at the top right and is cleared when the tab is shown again.
+  - Failed: only the bottom right cell is red. It returns to the normal logo when the tab is shown again. Canceling simply returns to the normal logo (only waiting Runs can be canceled, so no special expression is needed).
+  - The success and failure effects appear only for Runs that were seen running or waiting in that tab. They do not appear when a finished Run is just reopened (by reloading or from the history).
+- **The logo in the app bar.** It receives the same status from the same drawing function as the favicon, so one source of information drives both (no state exists only in the favicon or only in the logo). The outline color inherits the parent element's text color as before, and the cells use the ramp of the artwork (top left Violet → bottom right Pink). This progress display is the only exception to the logo usage rule "do not swap the tile colors". The badge with the queue status (count) stays. The logo does not show a count, so they do not duplicate each other.
+- **Signals.** The SSE of the Run open in the studio (`status` / `progress` / `partial`) takes priority; without it, the status is decided from the queue count in the app bar (polled every 4 seconds). If a Run that is not being viewed is running, it is shown by the rotation, without a count. If SSE disconnects, progress counts as unknown and the display falls back to the rotation.
+- **Implementation.** It is done entirely in the frontend; the backend and the API do not change. JS builds the SVG and replaces `<link rel="icon">` with a `data:` URL (animations inside an SVG do not play in Chrome's favicon). Safari does not display SVG favicons, so the image is converted to a 64px PNG with a canvas and replaced (switched by browser; the outline color matches the color scheme at that time). In hidden tabs, timers are throttled to once per second, so the rotation uses 4 frames, which can be read even when frames are skipped.
+- **Setting (added 2026-09-26).** For people who are bothered by the motion of the tab icon, the settings have a "Show progress in the tab icon" switch (on by default). When it is off, the tab icon stays the normal favicon, and the motion of the app bar logo stays as it is. It is a per-browser preference, so it is stored in localStorage (treated like the display language) and is not a server setting.
+- **Not built.** Adding `[42%]` to the tab title, OS notifications (Notification API), sounds, settings other than the above (speed, choice of pattern, and so on), and the other patterns in the artwork (lighting up, water level, perimeter, afterimage). If they become necessary, they are added from the artwork.
 
-### 9. ダイアログのフォーカス(2026-10-11 追加)
+### 9. Focus in dialogs (added 2026-10-11)
 
-画面の上に重ねるダイアログ(確認、モーダル、エディターなど、裏の画面を操作させない重ね表示)は、すべて次のとおりにする。
+Every dialog laid over the screen (confirmations, modals, editors, and other overlays that block the screen behind) works as follows.
 
-- 開いたら、フォーカスをダイアログの中へ移す。
-- Tab / Shift+Tab はダイアログの中で回し、裏の画面へ出さない。
-- Esc で閉じる(閉じてよいダイアログだけ。作業中のエディターは、今の閉じ方の確認に従う)。
-- 閉じたら、開く前にフォーカスがあった要素へ戻す。
-- 削除など取り消せない操作の確認では、最初のフォーカスを「キャンセル」に置く。Enter を続けて押しても実行しない。
-- 共通の部品(`Modal`、`ConfirmDialog`)に入れ、個別に作ったダイアログも同じ規則(`components/modalFocus.ts`)を使う。ポップオーバーや候補の一覧のように、裏の画面を操作できたままの表示は対象外。
+- On opening, focus moves into the dialog.
+- Tab / Shift+Tab cycle within the dialog and do not go out to the screen behind.
+- Esc closes it (only dialogs that may be closed; an editor with work in progress follows its current confirmation on closing).
+- On closing, focus returns to the element that had it before opening.
+- In a confirmation for an operation that cannot be undone, such as deletion, the initial focus is on "Cancel". Pressing Enter repeatedly does not execute it.
+- This goes into the shared components (`Modal`, `ConfirmDialog`), and dialogs built individually use the same rules (`components/modalFocus.ts`). Displays that leave the screen behind operable, such as popovers and suggestion lists, are out of scope.
 
 ## Options Considered
 
-| 案 | 評価 |
+| Option | Evaluation |
 |---|---|
-| A: 3ペインのまま、見た目だけ整える | 変更は最小だが、履歴とリソースの置き場所の問題が残る |
-| B: 画面構成を変え、サイドバーはストックだけ作る | ADR の変更が不要。プロンプトの打ち直しと系列の辿りにくさが残る |
-| C: 画面構成を変え、3つとも作る(採用) | 作業量は大きいが、試行錯誤の管理(動機の3番目)に直接効く。データモデルの追加は証跡に影響しない2テーブルだけ |
+| A: Keep the 3 panes and only improve the look | The smallest change, but the problem of where to put the history and the resources remains |
+| B: Change the layout, and build only the stock in the sidebar | Needs no ADR change. Retyping prompts and the difficulty of tracing the lineage remain |
+| C: Change the layout and build all three (adopted) | More work, but it directly helps to manage trial and error (the third motivation). The only additions to the data model are two tables that do not affect provenance |
 
 ## Trade-off Analysis
 
-プロンプトセットは「迷ったら作らない」に反して見えるが、証跡のモデル(`run` / `run_input` / `asset`)に一切触れず、Run との結合も持たない。後から捨てても来歴データは無傷で残る。範囲が膨らむリスクは、パラメーターとテンプレートを持たせないことで抑える。
+Prompt sets may look like a violation of "when in doubt, don't build it", but they do not touch the provenance model (`run` / `run_input` / `asset`) at all and have no join with Runs. Even if they are discarded later, the provenance data stays intact. The risk of growing scope is contained by not giving them parameters or templates.
 
-系列グラフは、データと再帰の辿り方が ADR-0003 で既に決まっており、追加するのは読み取り API と表示だけである。Edit を繰り返す使い方では、グラフがないと「主たる親」の記録が活きない。
+For the lineage graph, the data and the way to recurse through it are already decided in ADR-0003, so only a read API and a display are added. When Edits are repeated, the record of the "primary parent" is of little use without a graph.
 
 ## Consequences
 
-- ADR-0001 のゴールに「プロンプトセット」を追加する。非ゴールのうち「モバイル最適化」は「最低限の表示と操作には対応する」に改める。それ以外の非ゴールは変えない。
-- 当初の計画で Phase 2 としていた「世代ツリー表示」は、この ADR で MVP に前倒しとなる。兄弟比較と一括生成は Phase 2 のまま。
-- フロントの依存に React Flow(`@xyflow/react`)が増える。
-- 本線(PostgreSQL)へ移るときは、`prompt_set` に `project_id` と `created_by` を足す。
+- "Prompt sets" is added to the goals of ADR-0001. Among the non-goals, "mobile optimization" is changed to "supports minimum display and operation". The other non-goals do not change.
+- The "generation tree view", which the original plan placed in Phase 2, is brought forward to the MVP by this ADR. Sibling comparison and batch generation stay in Phase 2.
+- The frontend gains a dependency on React Flow (`@xyflow/react`).
+- When moving to the main track (PostgreSQL), `project_id` and `created_by` are added to `prompt_set`.
 
 ## Action Items
 
-1. [ ] ADR-0001 のゴールにプロンプトセットを追記する
-2. [ ] `prompt_set` / `prompt_set_item` のマイグレーションと API を作る
-3. [ ] `GET /api/assets/{id}/lineage` を作る
-4. [ ] 画面構成を新デザインに置き換える
-5. [ ] タブの favicon と App バーのロゴで進捗を示す(8章)
+1. [ ] Add prompt sets to the goals of ADR-0001
+2. [ ] Create the migration and API for `prompt_set` / `prompt_set_item`
+3. [ ] Create `GET /api/assets/{id}/lineage`
+4. [ ] Replace the screen layout with the new design
+5. [ ] Show progress in the tab favicon and the app bar logo (section 8)

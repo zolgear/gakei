@@ -1,223 +1,223 @@
-# ADR-0047: マップを立体で見せ、マップの中で意味検索する
+# ADR-0047: Show the map in 3D and add semantic search inside the map
 
 **Status:** Proposed
 **Date:** 2026-10-11
 
 ## Context
 
-マップ(ADR-0033 8章)は2つのタブを持ち、どちらも平面である。「地図」は umap-js の2次元の配置、「ネットワーク」は d3-force の2次元の力学モデルで、canvas にサムネイルを並べる。
+The map (ADR-0033 section 8) has two tabs, and both are flat. "Map" is a two-dimensional umap-js layout, "Network" is a two-dimensional d3-force model, and both place thumbnails on a canvas.
 
-ADR-0044 で EmbeddingGemma 2(768 次元)を使えるようにしてから、検索の質は上がった一方で、地図の距離感が合わなくなった。確認用のインスタンス(画像 190 枚、k=15)で近傍の類似度を測ると、次のようになる。
+Since ADR-0044 made EmbeddingGemma 2 (768 dimensions) available, search quality has gone up, but distances on the map no longer feel right. Measuring the similarity of neighbors on a test instance (190 images, k=15) gives the following.
 
-| 指標 | 値 |
+| Metric | Value |
 |---|---|
-| 1位の類似度(中央値) | 0.957 |
-| 15位の類似度(中央値) | 0.859 |
-| 1位と15位の差(中央値) | 0.079 |
+| Similarity of the 1st neighbor (median) | 0.957 |
+| Similarity of the 15th neighbor (median) | 0.859 |
+| Difference between the 1st and the 15th (median) | 0.079 |
 
-距離(`1 − 類似度`)が 0.04〜0.14 の狭い帯に詰まっており、この状態で2次元に落とすと局所の構造が潰れて「近い・遠い」が読み取れない。高次元のベクトルほど、2次元の平面に収めるときの無理が大きい。
+Distances (`1 − similarity`) are packed into a narrow band of 0.04 to 0.14. Reducing this to two dimensions crushes the local structure, and "near" and "far" can no longer be read. The higher the dimension of the vectors, the greater the strain of fitting them onto a two-dimensional plane.
 
-マップの中で探せないことも分かってきた。今は絞り込み(グループ・タグ)しかなく、「この文章に近い画像がどこにあるか」を知るには一度検索ページへ出る必要がある。既存の `GET /api/search/semantic` は上限 50 件(`SEARCH_MAX_LIMIT`)で、マップのノード(最大 5,000)すべてに順位を付けられない。
+It also became clear that users cannot search inside the map. Today there are only filters (group and tags), so finding out "where are the images close to this text?" means leaving for the search page. The existing `GET /api/search/semantic` returns at most 50 results (`SEARCH_MAX_LIMIT`) and cannot rank all the nodes of the map (up to 5,000).
 
-2026-10-11 にユーザーが「ADR にとらわれず、手元の環境で出来るかどうか・イメージ通りかを試す」と決めた。実験ブランチで作り、確認用のインスタンス(画像 190 枚に EmbeddingGemma 2 のベクトルを付けたもの)で手触りと数値を確かめてから、この ADR に起こしている。
+On 2026-10-11, the user decided to "try whether it can be done in the local environment and whether it matches what I have in mind, without being bound by the ADRs". It was built on an experimental branch, and the feel and the figures were checked on a test instance (190 images with EmbeddingGemma 2 vectors) before being written up in this ADR.
 
 ## Decision
 
-### 1. 範囲
+### 1. Scope
 
-- マップに**立体の見せ方**を加える。地図とネットワークの両方を立体で見せ、既定を立体にする。
-- 平面の見せ方は**残す**。利用者が切り替えられるようにする(2章)。
-- マップの中に**意味検索**を置く。マップのノード全件に順位を付け、強調と移動に使う(7章)。
-- 地図の配置で使う**距離の取り方**を選べるようにする(6章)。
-- 埋め込みは証跡ではない。来歴の列(`run`、`run_input`、`asset`)には書かない(ADR-0033 1章と同じ)。
-- 次は今回作らない。
-  - VR・立体視(ADR-0001 の非ゴール「凝った 3D ビューア」に近い)。見るのは普通の画面だけにする。
-  - 立体の配置をサーバーで計算すること(ADR-0033 の「2D の配置」の判断と同じ理由。ブラウザで計算する)。
-  - 立体の配置の保存。ブラウザの中でだけ覚える(5章)。
-  - マップ内検索の結果を並べたリスト。並べて見るのは検索ページの仕事にする。
+- Add a **3D appearance** to the map. Both the map tab and the network are shown in 3D, and 3D is the default.
+- The flat appearance **stays**. Users can switch between them (section 2).
+- Add **semantic search** inside the map. It ranks all the nodes of the map, and the ranking is used for highlighting and navigation (section 7).
+- Make **how distance is computed** for the map layout selectable (section 6).
+- Embeddings are not provenance. Nothing is written to the provenance columns (`run`, `run_input`, `asset`) (same as ADR-0033 section 1).
+- The following are not built this time.
+  - VR and stereoscopic viewing (close to the ADR-0001 non-goal "elaborate 3D viewer"). The map is viewed only on an ordinary screen.
+  - Computing the 3D layout on the server (for the same reason as the decision on "2D layout" in ADR-0033. It is computed in the browser).
+  - Saving the 3D layout. It is remembered only in the browser (section 5).
+  - A list of the results of a search inside the map. Viewing results side by side is the job of the search page.
 
-### 2. タブと見せ方を分ける
+### 2. Separate tabs from appearance
 
-- **タブ = 何を並べるか**: 「ネットワーク」(類似度の辺でつないだ力学モデル)と「地図」(埋め込みの近さで並べた配置)。
-- **見せ方 = どう見せるか**: 「立体」と「平面」。タブと直交し、どちらのタブにも効く。既定は立体。
-- 見せ方は URL(`shape=flat`。既定の立体は URL に出さない)と、ブラウザの `gakei:map-prefs`(ADR-0033 8章の仕組み。項目を足すだけなので版は 1 のまま)に覚える。優先は URL > 覚えた値 > 既定。
-- 立体にしか意味の無い操作(座標のライン、表示をリセット)は、平面では出さない。
+- **Tab = what is laid out:** "Network" (a force model connected by similarity edges) and "Map" (a layout by closeness of the embeddings).
+- **Appearance = how it is shown:** "3D" and "Flat". This is orthogonal to the tabs and applies to both. The default is 3D.
+- The appearance is kept in the URL (`shape=flat`. The default, 3D, does not appear in the URL) and in `gakei:map-prefs` in the browser (the mechanism in ADR-0033 section 8. This only adds an item, so the version stays 1). The order of precedence is URL > remembered value > default.
+- Controls that mean something only in 3D (coordinate lines, "Reset view") are not shown in the flat appearance.
 
-### 3. 立体は canvas 2D の透視投影で描く(WebGL を使わない)
+### 3. Draw 3D as a perspective projection on canvas 2D (without WebGL)
 
-- 既存の canvas の描画(サムネイル、点、辺、選択、プレビュー)をそのまま使い、**点を透視投影してから奥行きの順に描く**。three.js などの WebGL のライブラリは入れない。
-- 奥に行くほど背景色に溶かす(フォグ)。奥行きは点の大きさと濃さで表す。
-- サムネイルは手前から 400 枚まで。それより奥と、小さくなったものは点にする(ADR-0033 の `THUMB_MIN_PX` の考え方を引き継ぐ)。
-- 辺は投影した画面の座標で描く。カメラの後ろに出た端点を持つ辺は描かない。
-- **ネットワークの辺は描く本数を 6,000 本に制限する**(`MAX_DRAWN_NETWORK_EDGES`)。類似度の高い順に、かつ「1つのノードにつき 6 本」を先に満たしてから、余りを類似度の高い順に埋める。濃い塊だけで上限を使い切らず、どのノードにも辺が残るようにするため。**力学モデルには間引く前のすべての辺を渡す**ので、配置は変わらない。
+- The existing canvas drawing (thumbnails, points, edges, selection, preview) is used as it is. **Points are projected in perspective and then drawn in depth order.** WebGL libraries such as three.js are not added.
+- The farther away something is, the more it blends into the background color (fog). Depth is expressed by the size and strength of the points.
+- Up to 400 thumbnails are drawn, starting from the nearest. Anything beyond that, or that has become too small, is drawn as a point (carrying over the idea of `THUMB_MIN_PX` from ADR-0033).
+- Edges are drawn in projected screen coordinates. Edges with an endpoint behind the camera are not drawn.
+- **The number of network edges drawn is limited to 6,000** (`MAX_DRAWN_NETWORK_EDGES`). Edges are taken in descending order of similarity, first filling "6 per node" and then using the remainder in descending order of similarity. This keeps dense clusters from using up the limit and leaves edges on every node. **The force model receives all the edges before thinning**, so the layout does not change.
 
-### 4. カメラと操作
+### 4. Camera and controls
 
-- 注視点を中心に回る軌道カメラ(方位角・仰角・距離)。
-- ドラッグで回転(離すと慣性)、ホイールとピンチで拡大縮小、**中ボタン・右ボタン・Shift+ドラッグ・2本指で平行移動**(掴んだ点が指に付いてくるよう、注視点の奥行きで換算する)。クリックとタップで選択。
-- **開いたときに一度だけ回す。** 120°(`INTRO_SPIN_ANGLE`)を 5.6 秒(`INTRO_SPIN_DURATION_MS`)かけて、動き出しと終わりを滑らかにして止まる。立体であることを伝えるための動きで、**常時の自動回転はしない**(動き続けると狙った画像へ行きにくい)。
-  - 回すのは「そのビューを開いて配置が初めて出たとき」と「表示をリセットのボタン」だけ。配置の途中経過が何度届いても回し直さない。
-  - 利用者の操作(カメラを動かす、選ぶ)と**画面の設定の変更**で即座に止め、戻さない。設定を変えたあとは回し直さない。
-- ボタンは「表示をリセット」(向き・距離・注視点を開いた直後に戻す。立体だけ)、「全体を表示」(今の向きのまま収める)、拡大、縮小、座標のライン。
-- **座標のライン**(既定はオフ、ブラウザに覚える): 原点で交わる X・Y・Z の軸と、X-Y 平面の薄い格子。格子の間隔はデータの広がりから 1・2・5 × 10ⁿ に丸め、1方向の線が 21 本を超えるときは間隔を倍にする。向きと距離感の手がかりにする。
-- 狭い幅(768px 未満)でも、回転・平行移動・拡大縮小・選択ができること(ADR-0009)。
+- An orbit camera that revolves around a target point (azimuth, elevation, distance).
+- Drag to rotate (with inertia on release), wheel and pinch to zoom, and **middle button, right button, Shift+drag, or two fingers to pan** (converted at the depth of the target point, so that the grabbed point follows the finger). Click or tap to select.
+- **It rotates once when opened.** It turns 120° (`INTRO_SPIN_ANGLE`) over 5.6 seconds (`INTRO_SPIN_DURATION_MS`), with a smooth start and end, and stops. The motion is there to convey that the view is 3D. **There is no continuous auto-rotation** (constant motion makes it hard to get to the image you want).
+  - It rotates only "when the view is opened and the layout first appears" and on "the Reset view button". It does not rotate again no matter how many intermediate layouts arrive.
+  - User actions (moving the camera, selecting) and **changes to the on-screen settings** stop it immediately, and it does not resume. It does not rotate again after a setting is changed.
+- The buttons are "Reset view" (returns the angle, distance, and target point to how they were right after opening. 3D only), "Fit to view" (fits everything while keeping the current angle), zoom in, zoom out, and coordinate lines.
+- **Coordinate lines** (off by default, remembered in the browser): X, Y, and Z axes that cross at the origin, and a faint grid on the X-Y plane. The grid spacing is rounded to 1, 2, or 5 × 10ⁿ based on the spread of the data, and is doubled when there would be more than 21 lines in one direction. They give a sense of direction and distance.
+- Rotation, panning, zooming, and selection must also work on narrow screens (under 768px) (ADR-0009).
 
-### 5. 配置
+### 5. Layout
 
-- **地図:** umap-js を 3 成分で回す。入力(k 近傍を `setPrecomputedKNN` で渡す)と種のつけ方は ADR-0033 のまま。
-- **ネットワーク:** `d3-force-3d` で 3 軸の力学モデルにする。反発・リンクの距離・乱数の種は平面と同じで、同じデータ・同じしきい値なら同じ配置になる。
-- 配置はブラウザの中でだけ覚える。平面と立体、地図とネットワークで別の鍵にして混ざらないようにする。
-- 配置が別のものに入れ替わったら、表示を全体に合わせ直す。
+- **Map:** Run umap-js with 3 components. The input (passing the k nearest neighbors with `setPrecomputedKNN`) and the seeding stay as in ADR-0033.
+- **Network:** Use `d3-force-3d` for a force model on 3 axes. Repulsion, link distance, and the random seed are the same as in the flat version, and the same data with the same threshold gives the same layout.
+- Layouts are remembered only in the browser. Flat and 3D, and map and network, use separate keys so that they do not mix.
+- When the layout is replaced by a different one, the view is fitted to the whole again.
 
-### 6. 距離の取り方を選べるようにする(地図)
+### 6. Make how distance is computed selectable (map)
 
-Context のとおり、近傍の距離が狭い帯に詰まる。UMAP に渡す距離の作り方を3つから選べるようにする(既定は従来どおり)。
+As described in Context, the distances of neighbors are packed into a narrow band. The way the distances passed to UMAP are made can be chosen from three (the default is as before).
 
-| 取り方 | 距離 |
+| Method | Distance |
 |---|---|
-| 類似度(既定) | `1 − 類似度`(従来) |
-| 行ごとに正規化 | 各行(ある画像の近傍)の距離を、その行の最小〜最大で 0〜1 に伸ばす |
-| 順位 | 近傍の順位を 0〜1 に正規化する(等間隔) |
+| Similarity (default) | `1 − similarity` (as before) |
+| Normalised per row | Stretches the distances of each row (the neighbors of one image) to 0 to 1, from the row's minimum to its maximum |
+| Rank | Normalizes the rank of the neighbors to 0 to 1 (evenly spaced) |
 
-- どの取り方でも、`toUmapInput` の性質(先頭は自分自身で距離 0、昇順、行の長さをそろえる)は保つ。
-- 選択は URL(`dist=`)とブラウザに覚える。取り方ごとに別の配置として覚える。
-- ネットワークには効かない(しきい値で辺を作るため)ので、地図のときだけ出す。
+- Every method keeps the properties of `toUmapInput` (the first entry is the image itself at distance 0, ascending order, and rows of equal length).
+- The choice is kept in the URL (`dist=`) and in the browser. Each method is remembered as a separate layout.
+- It has no effect on the network (which makes edges by threshold), so it is shown only for the map.
 
-### 7. マップの中の意味検索
+### 7. Semantic search inside the map
 
-- マップの上部に文章の入力欄を置く。入れるとマップと同じ絞り込み(グループ・タグ・上限)で、**ノード全件の類似度**を取る。
-- **絶対値のしきい値は使わない。** 使うモデルによって類似度の帯が狭く(確認用のインスタンスでは文章との類似度が 0.50〜0.67 に収まる)、固定の値では意味を持たないため。
-  - **一致は順位で決める**(上位 10 / 25 / 50 / 100 件から選ぶ。既定 25)。
-  - 濃淡は、返ってきた範囲(最小〜最大)で正規化して使う。
-- 一致したノードを強調し、ほかを薄くする。1位は分かるようにする。一致した範囲に表示を合わせ、`n` / `p` で順位の高いほうから巡れる。
-- 検索の文章は URL(`q=`)に置く。ブラウザには覚えない(次に開いたときに勝手に絞り込まれないように)。
-- 検索の結果は前の文章の結果を残さない(別の一致を一瞬強調してしまうため)。
+- Put a text field at the top of the map. Entering text gets **the similarity of all nodes** with the same filters as the map (group, tags, limit).
+- **No absolute threshold is used.** With some models the similarity band is narrow (on the test instance, similarity to text falls within 0.50 to 0.67), and a fixed value has no meaning.
+  - **Matches are decided by rank** (choose from the top 10 / 25 / 50 / 100. The default is 25).
+  - Shading uses values normalized over the returned range (minimum to maximum).
+- Matching nodes are highlighted and the others are dimmed. The top match is made easy to recognize. The view is fitted to the matches, and `n` / `p` step through them from the highest rank.
+- The search text is kept in the URL (`q=`). It is not remembered in the browser (so that the map is not narrowed down unexpectedly the next time it is opened).
+- Results for the previous search text are not kept (because that would briefly highlight the wrong matches).
 
 ### 8. API
 
-マップのノード全件にスコアを付けるため、`GET /api/embeddings/graph/scores` を足す。
+Add `GET /api/embeddings/graph/scores` to give a score to all the nodes of the map.
 
-- クエリは `q`(必須)、`limit`、`group_id`、`tag`(繰り返しで AND)。`GET /api/embeddings/graph` と同じ既定・同じ上限。2026-11-01 に抽出方法の `sampling` を足した(ADR-0057。同じ値なら並びが一致する)。
-- 応答は `model_key`、`query`、`ids`、`scores`(コサイン類似度、小数4桁)、`total`、`truncated`。**同じ引数なら `ids[i]` は `graph` の `nodes[i].id` と一致する**(同じ `candidate_ids` → `index.subset` を通るため)。画面は ID で突き合わせる。
-- 対象は画像だけ。指示(プロンプト。ADR-0045)は対象外。
-- `GET /api/search/semantic` の上限(50 件)は変えない。利用者に見せる検索の意味を変えないため。
+- The query parameters are `q` (required), `limit`, `group_id`, and `tag` (repeat for AND), with the same defaults and the same maximums as `GET /api/embeddings/graph`. On 2026-11-01, `sampling`, the sampling method, was added (ADR-0057. With the same value, the order matches).
+- The response has `model_key`, `query`, `ids`, `scores` (cosine similarity, 4 decimal places), `total`, and `truncated`. **With the same arguments, `ids[i]` matches `nodes[i].id` of `graph`** (because both go through the same `candidate_ids` → `index.subset`). The UI matches them by ID.
+- Only images are covered. Instructions (prompts. ADR-0045) are not.
+- The limit of `GET /api/search/semantic` (50) does not change, so that the meaning of the search shown to users stays the same.
 
-### 9. 画面
+### 9. UI
 
-- マップの上部は**1段**にする: 見出し / タブ(ネットワーク・地図)/ 見せ方(立体・平面)/ 文章で探す / 「絞り込み」/「表示」。
-  - **絞り込み**(どのデータを並べるか): グループ、タグ、上限、近傍の数。ボタンのバッジは**グループとタグの数だけ**を数える(上限と近傍の数は常に値を持つ規模の調整で、覚えた値のせいで既定のつもりの画面にバッジが残るため)。
-  - **表示**(どう見せるか): 類似度のしきい値と系列の辺(ネットワーク)、距離の取り方(地図)、一致の件数(検索中)。
-  - どちらも canvas に**重ねて**開く(表示エリアの高さを奪わない)。`aria-expanded` / `aria-controls`、Esc で閉じてボタンに焦点を戻す、外側を押しても閉じる(このときは焦点を戻さない。押した先の操作を奪わないため)。
-  - 現在の値はボタンに添える(「表示 · 0.80」など)。
-- 「辺 N 本」「一致 N 件」「上限で切った旨」は canvas の隅に薄く重ねる。
-- 狭い幅(768px 未満)では見出しを省いて2段にし、パネルは下からのシートにする。
-- ADR-0033 8章の、選択カード・プレビューパネル・サイドバーの扱い・覚える値の規則は、そのまま引き継ぐ。
+- The top of the map becomes **one row**: heading / tabs (Network, Map) / appearance (3D, Flat) / search by description / "Filters" / "View".
+  - **Filters** (which data to lay out): group, tags, limit, number of neighbors. The badge on the button counts **only the groups and tags** (the limit and the number of neighbors adjust the scale and always have a value, so counting them would leave a badge, due to remembered values, on a screen the user thinks is at its defaults).
+  - **View** (how to show it): similarity threshold and lineage edges (network), how distance is computed (map), number of matches (while searching).
+  - Both open **on top of** the canvas (so that they do not take height from the display area). They use `aria-expanded` / `aria-controls`. Esc closes them and returns focus to the button. Pressing outside also closes them (focus is not returned in this case, so that the action on whatever was pressed is not lost).
+  - The current value is shown on the button (such as "View · 0.80").
+- "N edges", "N matches", and the notice that the limit cut off results are overlaid faintly in a corner of the canvas.
+- On narrow screens (under 768px), the heading is dropped and the top becomes two rows, and the panels become sheets from the bottom.
+- The rules in ADR-0033 section 8 for the selection card, the preview panel, the sidebar, and remembered values carry over as they are.
 
-### 10. 依存
+### 10. Dependencies
 
-- フロント: `d3-force-3d`(MIT)を足す。`d3-force`(ISC)は平面で使い続ける。`umap-js` はそのまま(成分の数を変えるだけ)。
-- 第三者ライセンス表記(ADR-0021)は既存の仕組みで自動的に入る。
-- バックエンドの依存は増えない(スコアの計算は既存の numpy / pgvector の経路)。
+- Frontend: Add `d3-force-3d` (MIT). `d3-force` (ISC) is still used for the flat appearance. `umap-js` stays as it is (only the number of components changes).
+- The third-party license notices (ADR-0021) pick it up automatically through the existing mechanism.
+- Backend dependencies do not increase (scores are computed on the existing numpy / pgvector path).
 
-### 11. 実機での確認(2026-10-11)
+### 11. Checks on real hardware (2026-10-11)
 
-**近傍の保持**(元の空間での上位近傍が、配置でも上位近傍に残る割合。確認用のインスタンス、190 枚、k=15)
+**Neighbor preservation** (the share of top neighbors in the original space that remain top neighbors in the layout. Test instance, 190 images, k=15)
 
-| 距離の取り方 | 2D(K=5 / K=10) | 3D(K=5 / K=10) |
+| How distance is computed | 2D (K=5 / K=10) | 3D (K=5 / K=10) |
 |---|---|---|
-| 類似度 | 57.1% / 64.6% | 62.2% / 67.1% |
-| 行ごとに正規化 | 58.1% / 64.7% | 63.4% / 66.9% |
-| 順位 | 63.1% / 66.9% | 65.7% / 70.0% |
+| Similarity | 57.1% / 64.6% | 62.2% / 67.1% |
+| Normalised per row | 58.1% / 64.7% | 63.4% / 66.9% |
+| Rank | 63.1% / 66.9% | 65.7% / 70.0% |
 
-**点数による差**(合成データ。256 次元、塊あり、K=10)
+**Difference by number of points** (synthetic data, 256 dimensions, with clusters, K=10)
 
-| 点数 | 2D | 3D |
+| Points | 2D | 3D |
 |---|---|---|
 | 300 | 17.8% | 26.1% |
 | 1,000 | 6.7% | 12.4% |
 | 2,500 | 2.5% | 5.0% |
 
-点が増えるほど平面の混雑が効き、立体は約2倍の近傍を保つ。
+The more points there are, the more crowding affects the flat layout, and 3D keeps about twice as many neighbors.
 
-**辺の描画**(ソフトウェア描画のヘッドレスの Chrome、1600×900、点 4,000 個、1フレーム)
+**Drawing edges** (headless Chrome with software rendering, 1600×900, 4,000 points, one frame)
 
-| 辺の本数 | 1フレーム |
+| Edges | One frame |
 |---|---|
 | 2,000 | 8.8ms |
 | 6,000 | 9.6ms |
 | 20,000 | 14.8ms |
 | 40,000 | 22.7ms |
 
-点と消去だけで 8ms ほどかかるので、辺そのものの代価は 6,000 本で約 1ms。60fps(16.7ms)に収まる限界は 2 万本あたりで、余裕を見て既定を 6,000 本にした。
+Points and clearing alone take about 8ms, so the edges themselves cost about 1ms at 6,000. The limit for staying within 60fps (16.7ms) is around 20,000 edges, and the default was set to 6,000 to leave a margin.
 
-**表示エリア**(上部を1段にまとめた効果): 1920×1080 で 812px → 956px、768 幅で 756px → 862px。
+**Display area** (the effect of putting the top into one row): 812px → 956px at 1920×1080, and 756px → 862px at a width of 768.
 
 ## Options Considered
 
-### 立体の描画
+### Drawing in 3D
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. canvas 2D の透視投影(採用) | 新しい依存が要らない。既存の描画(サムネイル、辺、選択、プレビュー)をそのまま使える。実測で 4,000 点 + 6,000 辺が 1フレーム 10ms 弱に収まる |
-| B. three.js(WebGL) | 点が数万でも滑らかで、見た目の演出もしやすい。一方で依存が大きく、サムネイルをテクスチャに載せる仕組みを作り直すことになる。今の規模(上限 5,000 点)では必要ない |
-| C. 立体にせず、距離の取り方だけ直す | 最も安いが、改善は限定的(2D で 57% → 63%)。点が増えるほど平面の混雑が効く(11章) |
+| A. Perspective projection on canvas 2D (adopted) | No new dependency. The existing drawing (thumbnails, edges, selection, preview) can be used as it is. Measured at just under 10ms per frame for 4,000 points + 6,000 edges |
+| B. three.js (WebGL) | Smooth even with tens of thousands of points, and visual effects are easier. On the other hand, the dependency is large, and the mechanism for putting thumbnails on textures would have to be rebuilt. Not needed at the current scale (limit of 5,000 points) |
+| C. No 3D, only fix how distance is computed | The cheapest, but the improvement is limited (57% → 63% in 2D). The more points there are, the more crowding affects the flat layout (section 11) |
 
-B は、点の上限を大きく上げたくなったときに改めて検討する。
+B will be considered again if there is a wish to raise the limit on points substantially.
 
-### 次元削減
+### Dimensionality reduction
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. UMAP を 3 成分で(採用) | 入力(k 近傍)も種のつけ方も今のまま。計算時間もほぼ変わらない |
-| B. PCA の 3 成分 | 依存は無いが、塊が分かれにくい(ADR-0033 の判断と同じ) |
-| C. ベクトルの次元を落として直接使う | 768 → 3 は情報が落ちすぎる。MRL の 256 次元でも地図にはならない |
+| A. UMAP with 3 components (adopted) | The input (k nearest neighbors) and the seeding stay as they are. The computation time also hardly changes |
+| B. PCA with 3 components | No dependency, but clusters do not separate well (the same judgment as ADR-0033) |
+| C. Reduce the dimensions of the vectors and use them directly | 768 → 3 loses too much information. Even the 256 dimensions of MRL do not make a map |
 
-### マップの中の検索のスコア
+### Scores for search inside the map
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. 全件にスコアを返す API を足す(採用) | マップのノードすべてに順位が付く。並びが `graph` と一致するので突き合わせが軽い |
-| B. `GET /api/search/semantic` の上限を上げる | 利用者に見せる検索の意味(上位 N 件を並べる)が変わる。マップのためだけに上限を 5,000 にするのは筋が悪い |
-| C. ブラウザで検索のベクトルを作る | 文章側のモデルをブラウザに持つことになる。重く、モデルの管理も二重になる |
+| A. Add an API that returns a score for every node (adopted) | Every node on the map gets a rank. The order matches `graph`, so matching them up is light |
+| B. Raise the limit of `GET /api/search/semantic` | Changes the meaning of the search shown to users (listing the top N). Raising the limit to 5,000 only for the map is not a sound approach |
+| C. Compute the search vector in the browser | The browser would have to hold the text side of the model. That is heavy, and the models would have to be managed in two places |
 
-### 一致の決め方
+### How matches are decided
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. 順位(上位 N 件)(採用) | モデルによらず意味が同じ。帯が狭いモデルでも効く |
-| B. 絶対値のしきい値 | モデルごとに適切な値が違い、EmbeddingGemma 2 では 0.50〜0.67 に収まるため、利用者が決められない |
+| A. Rank (top N) (adopted) | Means the same thing for every model. Works even for models with a narrow band |
+| B. An absolute threshold | The right value differs by model, and with EmbeddingGemma 2 values fall within 0.50 to 0.67, so users could not decide on one |
 
-### ネットワークの立体化
+### Making the network 3D
 
-| 案 | 評価 |
+| Option | Assessment |
 |---|---|
-| A. `d3-force-3d`(採用) | MIT。API が d3-force とほぼ同じで、変更は 40 行程度。依存は d3 系の小さなものだけ |
-| B. 自前の3次元の力学モデル | 作る意味が無い |
-| C. ネットワークは平面のままにする | 見せ方の切り替えが片方にしか効かず、分かりにくい。立体の canvas は共通なので、平面のままにしても削れるコードは無い |
+| A. `d3-force-3d` (adopted) | MIT. Its API is almost the same as d3-force, and the change is about 40 lines. Its dependencies are only small d3-family packages |
+| B. Our own three-dimensional force model | No point in building one |
+| C. Leave the network flat | The appearance switch would work on only one tab, which is confusing. The 3D canvas is shared, so leaving the network flat would not remove any code |
 
 ## Trade-off Analysis
 
-- **立体は読み取りやすさと引き換えに操作が要る。** 静止画(スクリーンショットや資料)では奥行きが伝わらず、平面のほうが分かりやすい。だから平面を残し、切り替えられるようにした。
-- **常時の自動回転はしない。** 立体感は伝わるが、狙った画像へ行くのが難しくなる。開いたときの一度だけにして、操作で即座に止める。
-- **canvas 2D のままにしたので、点と辺の数に上限が要る。** 辺は 6,000 本、サムネイルは手前 400 枚で間引く。上限はどれも名前付きの定数にして、後から調整できるようにした。
-- **距離の取り方を増やすと、配置の再現性の説明が増える。** 取り方ごとに別の配置として覚え、画面にも選択を出すことで、「同じ条件なら同じ配置」を保つ。
-- **マップ内の検索のための API が1つ増える。** 既存の検索 API の意味を変えずに済む代わりに、絞り込みの引数を二重に持つ(呼ぶ側が揃える責任を持つ)。
+- **3D is easier to read, but it needs interaction.** In a still image (a screenshot or a document) depth does not come across, and flat is clearer. That is why the flat appearance stays and users can switch.
+- **No continuous auto-rotation.** It would convey the sense of depth, but make it harder to get to the image you want. The map rotates only once when opened, and any action stops it immediately.
+- **Staying on canvas 2D means limits are needed on the number of points and edges.** Edges are thinned to 6,000, and thumbnails to the nearest 400. All the limits are named constants, so they can be adjusted later.
+- **More ways to compute distance means more to explain about the reproducibility of layouts.** Each method is remembered as a separate layout and the choice is shown on screen, which keeps "the same conditions give the same layout".
+- **There is one more API, for search inside the map.** In exchange for not changing the meaning of the existing search API, the filter arguments exist in two places (the caller is responsible for keeping them the same).
 
 ## Consequences
 
-- マップの見せ方は、この ADR が ADR-0033 8章のマップの記述を置き換える(ADR-0033 のそれ以外の決定はそのまま)。
-- 画面に新しい依存(`d3-force-3d`)が1つ増える。第三者ライセンス表記に載る。
-- 平面と立体の描画が1つの canvas に統合され、見せ方の違いは投影の実装(平面 / 立体)に閉じる。マップに機能を足すときは1か所で済む。
-- 2次元の地図のビュー(`UmapView`)は、見せ方の「平面」で使い続ける。
-- `docs/embeddings.md` のマップの説明を書き直す必要がある。
+- For how the map is shown, this ADR replaces the description of the map in ADR-0033 section 8 (the other decisions in ADR-0033 stand).
+- The frontend gains one new dependency (`d3-force-3d`). It appears in the third-party license notices.
+- Flat and 3D drawing are merged into one canvas, and the difference in appearance is confined to the projection implementation (flat / 3D). Adding a feature to the map means changing one place.
+- The two-dimensional map view (`UmapView`) stays in use for the "Flat" appearance.
+- The description of the map in `docs/embeddings.md` has to be rewritten.
 
 ## Action Items
 
-- [x] 立体の見せ方(投影、カメラ、フォグ、奥行き順の描画、座標のライン)
-- [x] 地図を UMAP の3成分に、ネットワークを `d3-force-3d` に
-- [x] 距離の取り方(類似度 / 行ごとに正規化 / 順位)
-- [x] `GET /api/embeddings/graph/scores` と、マップの中の意味検索
-- [x] 平面と立体の canvas の統合、見せ方の切り替え
-- [x] マップ上部を1段にまとめ、絞り込みと表示をパネルにする
-- [x] `docs/embeddings.md` のマップの説明を書き直す
-- [ ] 大きなデータ(2,000〜5,000 点)での手触りの確認(確認は 190 点と合成データで行った)
+- [x] 3D appearance (projection, camera, fog, drawing in depth order, coordinate lines)
+- [x] Map with 3 UMAP components, network with `d3-force-3d`
+- [x] How distance is computed (Similarity / Normalised per row / Rank)
+- [x] `GET /api/embeddings/graph/scores` and semantic search inside the map
+- [x] Merge the flat and 3D canvases, and the appearance switch
+- [x] Put the top of the map into one row, and turn filters and view into panels
+- [x] Rewrite the description of the map in `docs/embeddings.md`
+- [ ] Check the feel with large data (2,000 to 5,000 points) (checking was done with 190 points and synthetic data)

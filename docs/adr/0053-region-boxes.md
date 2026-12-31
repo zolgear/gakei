@@ -1,226 +1,226 @@
-# ADR-0053: 領域の指示(入力画像に四角を描き、四角ごとに指示を書く。四角の検出は VLM)
+# ADR-0053: Region instructions (draw boxes on the input image and write an instruction for each; boxes are detected by a VLM)
 
 **Status:** Accepted
 **Date:** 2026-10-20
 
-2026-10-20 に、ユーザーが次のように指示した。
+On 2026-10-20, the user gave the following instructions.
 
-- 入力画像の上に四角(バウンディングボックス)を描き、四角ごとに指示を書く機能を作る。
-- 四角の指示を学習した画像生成モデルが出てきている。API に専用の項目が無くても、指示の形が決まっていれば、ほかのモデルにも同じ画面とデータで使える。
-- 四角の検出は VLM で行う。手元で動かしたい場合も、手元の VLM を LLM の接続先として使う(検出の専用モデルは入れない)。
-- 画像の生成と同じく、まず OpenAI で作り切る。ComfyUI と手元の VLM は、その後に足す。
+- Build a feature to draw boxes (bounding boxes) on an input image and write an instruction for each box.
+- Image generation models trained on box instructions are starting to appear. Even if an API has no dedicated field, as long as the form of the instructions is settled, the same screen and data can be used with other models too.
+- Boxes are detected by a VLM. To run it locally as well, a local VLM is used as an LLM connection (no dedicated detection model is added).
+- As with image generation, finish it with OpenAI first. ComfyUI and a local VLM are added after that.
 
 ## Context
 
-- 2026-10 に、四角での指示を受けるモデルが続けて出た。どれも渡し方が違う。
-  - **FLUX 3 Image(API)と FLUX.3 Image Klein(重みを公開):** プロンプトの文の後ろに、四角の JSON の配列を付ける。四角は `[上, 左, 下, 右]` で 0〜1000 に正規化する。要素ごとに、元の画像のどこにあるか(`src_bbox`)とどこに置くか(`tgt_bbox`)を持つ。これで移動、置き換え、足す、消す、そのまま残す(アンカー)を表す。四角は配置と大きさの目安で、マスクのような厳密な範囲ではない。
-  - **MOSS-Image(重みを公開、Apache-2.0):** プロンプトを JSON にし、要素ごとに種類・説明・描く文字・四角を持つ。四角は画面の中心を原点にしたピクセルの `[y0, x0, y1, x1]`。生成のみで、入力画像を受ける編集はできない。
-  - **Krea 3(API、ベータ):** 局所の編集(`regional_edit`)はあるが、四角を渡す項目は公開されていない。
-  - **ComfyUI:** 本体に、四角を描くノード(Create Bounding Boxes)が入った。出力は、ピクセルの四角の一覧(`BOUNDING_BOXES`)、説明文の配列、プレビューの画像。外から四角を受ける入力(`bboxes`)もある。モデルごとの形には、別の変換ノード(FLUX.3 Layout Prompt、MOSS-Image Layout Prompt、Ideogram の JSON)で直す。
-- 共通に使えるのは、四角と指示のデータと、それを描く画面である。モデルへの渡し方は、モデルごとに変換する必要がある。ComfyUI もこの作りになっている。
-- 今の GAKEI は、場所の指示をマスク(ADR-0004 の Edit の入力)とスケッチ(ADR-0010)と配置(ADR-0050)で伝える。四角ごとに別々の指示を付ける手段は無い。
-- OpenAI の画像の API は、四角を受ける項目を持たない。番号付きの四角を描いた画像と、番号を使った文の指示で伝えることはできる(効き方はモデル任せ)。
-- 画像を見て物の位置を答える処理は、今の GAKEI には無い。サムネイルの焦点(ADR-0043)は顔の検出の中心だけを使い、四角は捨てている。モデルも OpenCV のカスケードで、一般の物は見つけられない。
-- 2026-10-20 に、OpenAI の VLM(`gpt-5.6-luna`)で、アニメ調のイラスト 4 枚の四角を検出して確かめた(画像は `detail: high`、応答は JSON のスキーマ、座標は 0〜1000)。
-  - 人物、動物、大きな物は 4 枚とも正しい位置だった。カップ、鳥、壁の写真立て、数十ピクセルのキーホルダーなど、小さな物もおおむね取れた。
-  - 言葉での指定(「髪のリボン」「猫のしっぽ」「風船の紐」など)も、おおむね正しい位置で返した。
-  - 縦に長い物は、下の端が短くなりがちだった(鉢植えの鉢、風船の紐の下半分)。
-  - 物の多い絵では、一度に 28 個を挙げた。細かすぎる候補も混じる。
-  - 1 枚に 7〜16 秒。入力は 1024px の画像で約 1,400 トークン、出力は 500〜1,600 トークン。
-  - 座標をピクセルで答えさせても精度はほぼ同じだった。
-- Qwen3-VL と Qwen3.5(小さい版は Apache-2.0)は、四角を JSON(`bbox_2d`、0〜1000)で答えるように学習されている。手元の VLM のサーバー(OpenAI 互換の API)で動かせる。
-- 手元で動かす検出の専用モデル(YOLO 系など)は、イラスト向けに配布されている重みの多くが、学習の仕組みの AGPL-3.0 の主張を受ける。ライセンスの緩い仕組みで学習した、イラスト向けの重みは見つからなかった(Options Considered の F〜H)。
+- In October 2026, several models that accept box instructions came out one after another. Each takes them in a different way.
+  - **FLUX 3 Image (API) and FLUX.3 Image Klein (open weights):** a JSON array of boxes is appended to the prompt text. A box is `[top, left, bottom, right]`, normalized to 0 to 1000. Each element holds where it is in the original image (`src_bbox`) and where to put it (`tgt_bbox`). This expresses moving, replacing, adding, removing, and keeping as is (anchors). Boxes are a guide to placement and size, not an exact area like a mask.
+  - **MOSS-Image (open weights, Apache-2.0):** the prompt is JSON, and each element has a kind, a description, text to draw, and a box. A box is `[y0, x0, y1, x1]` in pixels, with the origin at the center of the image. It only generates; it cannot edit an input image.
+  - **Krea 3 (API, beta):** it has local editing (`regional_edit`), but no field for passing boxes has been published.
+  - **ComfyUI:** a node for drawing boxes (Create Bounding Boxes) was added to the core. Its outputs are a list of boxes in pixels (`BOUNDING_BOXES`), an array of descriptions, and a preview image. It also has an input that takes boxes from outside (`bboxes`). Separate conversion nodes (FLUX.3 Layout Prompt, MOSS-Image Layout Prompt, and Ideogram's JSON) turn them into the form of each model.
+- What can be shared is the data of boxes and instructions, and the screen for drawing them. How they are passed to a model has to be converted for each model. ComfyUI is built this way too.
+- GAKEI currently conveys instructions about places through masks (the Edit input in ADR-0004), sketches (ADR-0010), and arranging images (ADR-0050). There is no way to give a separate instruction for each box.
+- The OpenAI image API has no field that accepts boxes. They can be conveyed with an image that has numbered boxes drawn on it and text instructions that use the numbers (how well this works is up to the model).
+- GAKEI currently has no processing that looks at an image and answers where objects are. The thumbnail focal point (ADR-0043) uses only the center of a detected face and discards the box. The model is also an OpenCV cascade, which cannot find general objects.
+- On 2026-10-20, we tested detecting boxes on 4 anime-style illustrations with an OpenAI VLM (`gpt-5.6-luna`) (image sent with `detail: high`, response as a JSON schema, coordinates from 0 to 1000).
+  - People, animals, and large objects were in the correct position in all 4 images. Small objects such as a cup, a bird, a photo frame on a wall, and a key ring a few dozen pixels in size were mostly found too.
+  - When specified in words ("the ribbon in the hair", "the cat's tail", "the string of the balloon", and so on), it also returned mostly correct positions.
+  - For tall objects, the bottom edge tended to be too short (the pot of a potted plant, the lower half of a balloon string).
+  - In a picture with many objects, it listed 28 at once. Some candidates were too fine-grained.
+  - 7 to 16 seconds per image. Input was about 1,400 tokens for a 1024px image, and output was 500 to 1,600 tokens.
+  - Asking for coordinates in pixels gave about the same accuracy.
+- Qwen3-VL and Qwen3.5 (the small versions are Apache-2.0) are trained to answer with boxes in JSON (`bbox_2d`, 0 to 1000). They can run on a local VLM server (with an OpenAI-compatible API).
+- For dedicated detection models that run locally (the YOLO family and so on), many of the weights distributed for illustrations are subject to the AGPL-3.0 claims of the training framework. We found no weights for illustrations trained with a permissively licensed framework (F to H in Options Considered).
 
 ## Decision
 
-### 1. 範囲
+### 1. Scope
 
-画面の名前は「領域」(英語は Regions)。マスク・スケッチ・配置と並ぶ、入力画像に付ける道具の1つにする。
+The name on screen is "Regions" (領域 in Japanese). It is one of the tools applied to input images, alongside masks, sketches, and arranging images.
 
-- 生成のフォームの入力の1枚目(主たる入力)の上に、四角を描く。最大 16 個。
-- 四角ごとに番号と色のバッジを付ける。画像の下(狭い幅では下の一覧)に、四角ごとの札を出す。
-- 札で決めること:
-  - **名前:** その四角が何かを表す短い言葉(「右手の白いカフス」など。任意)。検出の候補から札にしたときは、候補の名前を入れる(直せる)。
-  - **種類:** 変える(既定)/足す/そのまま残す/消す/動かす。
-  - **指示:** その四角で何をするかの文(任意)。
-  - **描く文字:** 看板などに描かせる文字(任意。指示とは分け、そのまま渡す)。
-  - **参照画像:** その四角に使う画像(任意。ストックか入力から選ぶ)。参照画像は Run の入力(`role = image`。利用者の入力の後ろに足す)にもなる。2026-10-20 に改めた: `role = reference` の入力はプロバイダーに送らない(表示のためだけの役割)ので、送る画像は `role = image` にする。入力にすでにある画像は、足さずにその画像を指す。
-- 「動かす」の四角は、元の位置と移す先の2つの四角を持つ。
-- 四角の定義(位置と名前)と指示は分ける(2026-10-21 にユーザーの指示で改めた。もとは「変える」「足す」の四角に指示・描く文字・参照画像のどれかを求めていた)。指示の無い四角も保存して送れる。指示の無い「変える」「足す」の四角は名前の付いた目印になり、足す文では場所と名前だけを示す。全体の指示から「四角 1」のような番号か名前で指せる。「そのまま残す」「消す」「動かす」は、指示が無くても種類の意味のとおりに伝える。
-- 四角の移動、大きさの変更、削除、番号の並べ替え、元に戻す・やり直す。
-- 四角は画像の座標で持つので、画像を拡大しても位置はずれない。
-- 狭い幅(ADR-0009)では、タッチで四角を描き、動かせること。
-- 全体の指示(今のプロンプト)はそのまま使う。四角の指示は、全体の指示に足す形で渡す。
-- **配置との併用(2026-10-24 にユーザーの指示で足した):** 領域と配置(ADR-0050)は、どちらかに限らず一緒に使える。どう組み合わせるかは利用者の工夫と受けるモデルの性能に任せ、GAKEI は片方の操作でもう片方を消さない。
-  - 役割の分け方: 配置は素材を一枚絵にまとめて入力にする使い方(保存すると入力は配置の結果1枚だけ。ADR-0050 5章)、領域は枠と入力画像を分けて入力にする使い方。配置の結果が1枚目なら、その上に四角を描く。
-  - 1枚目の入力が変わっても(配置やスケッチの保存で入れ替わる、別の画像に入れ替える、外して白紙になる)、四角は外さず、割合のまま新しい1枚目(または白紙)の上に移す。白紙の土台の四角は、入力画像を足しても白紙のまま(下の「四角の土台を選ぶ」)。外すのは、受ける側の capabilities で選べない種類・参照画像があるときだけ(白紙では「残す」「消す」「動かす」を選べない)。
-  - 配置の画面には、今の四角を枠と番号で重ねて見せる(表示だけ。書き出す画像には描かない。消して見ることもできる)。四角に合わせて素材を置けるようにするため。
-- **四角の土台を選ぶ(2026-10-24 にユーザーの指示で足した):** 四角を描く土台は「1枚目の入力画像」か「白紙(出力の大きさ)」かを、入力画像の有無と別に選べる。入力画像にキャラクターなどの参考を入れたまま、白紙で構図を指示するため(1枚目の上に描くと、参考の画像と四角が必ず重なる)。
-  - 土台は四角と一緒に持つ(`frame`: `input` / `output`)。入力画像の無い Run は白紙だけ。入力画像を足しても外しても、土台は変えない(白紙の四角は白紙のまま。1枚目の上の四角は、1枚目を外して白紙になったときだけ白紙に移る)。領域の編集画面で土台を切り替えられ、四角は割合のまま移る。新しく描き始めるときの既定は、入力画像があれば1枚目、無ければ白紙。
-  - 白紙の土台で入力画像があるとき(OpenAI の「画像と文」): 出力の大きさの白紙に四角を描いた配置図を、利用者の入力の後ろ(参照画像の前)に足して Edit で送る。主たる入力(`position = 0`)は利用者の1枚目のまま。足す文は白紙用で、「N枚目の画像は配置図。配置図のとおりに物を置いて新しい画像を描く。ほかの画像は参考に使う」と伝える。四角の参照画像に入力の画像を選べば、その画像の番号で指す(今の作り)。
-  - 白紙の土台で選べる種類は「変える」「足す」(入力画像の有無によらない)。
-  - ComfyUI は、白紙の土台なら入力画像があっても出力の大きさの割合として差し込む。
+- Boxes are drawn on the first image of the inputs in the generation form (the primary input). Up to 16.
+- Each box gets a badge with a number and a color. A card for each box is shown below the image (on narrow screens, in the list below).
+- What is set on a card:
+  - **Name:** a short phrase for what the box is (such as "the white cuff on the right hand". Optional). When a card is made from a detected candidate, the candidate's name is filled in (it can be edited).
+  - **Kind:** Change (default) / Add / Keep as is / Remove / Move.
+  - **Instruction:** text saying what to do in that box (optional).
+  - **Text to draw:** text to be drawn, such as on a sign (optional. Kept separate from the instruction and passed as is).
+  - **Reference image:** an image to use for that box (optional. Chosen from the stock or the inputs). A reference image also becomes an input of the Run (`role = image`, added after the user's inputs). Changed 2026-10-20: inputs with `role = reference` are not sent to the provider (the role is only for display), so images to be sent have `role = image`. An image already among the inputs is not added; that image is referred to instead.
+- A "Move" box has two boxes, the original position and the target.
+- The definition of a box (position and name) and its instruction are separate (changed 2026-10-21 by the user's instruction. Originally, "Change" and "Add" boxes required one of an instruction, text to draw, or a reference image). A box without an instruction can also be saved and sent. A "Change" or "Add" box without an instruction becomes a named marker, and the added text gives only its place and name. The overall instruction can refer to it by a number such as "Box 1" or by name. "Keep as is", "Remove", and "Move" are conveyed according to the meaning of the kind even without an instruction.
+- Moving, resizing, and deleting boxes, reordering the numbers, and undo and redo.
+- Boxes are held in image coordinates, so they stay in place when the image is zoomed.
+- On narrow screens (ADR-0009), boxes can be drawn and moved by touch.
+- The overall instruction (the current prompt) is used as is. Box instructions are passed as an addition to the overall instruction.
+- **Using it together with arranging images (added 2026-10-24 by the user's instruction):** regions and arranging images (ADR-0050) can be used together, not only one or the other. How to combine them is left to the user's ingenuity and the ability of the receiving model, and GAKEI does not remove one because of an operation on the other.
+  - How the roles divide: arranging images is for combining materials into a single picture and using it as the input (when saved, the arranged result becomes the only input; ADR-0050 section 5). Regions are for keeping the boxes and the input images separate as inputs. If the arranged result is the first image, boxes are drawn on top of it.
+  - When the first input changes (it is replaced by saving an arrangement or a sketch, swapped for another image, or removed so that the canvas becomes blank), the boxes are not removed. They move to the new first image (or the blank canvas) with the same relative positions. Boxes on a blank base stay on the blank canvas even when input images are added (see "Choose the base for boxes" below). Boxes are removed only when they have a kind or reference image that cannot be chosen under the capabilities of the receiving side (on a blank canvas, "Keep as is", "Remove", and "Move" cannot be chosen).
+  - The screen for arranging images shows the current boxes as overlaid outlines and numbers (display only. They are not drawn on the exported image, and they can be hidden). This is so that materials can be placed to match the boxes.
+- **Choose the base for boxes (added 2026-10-24 by the user's instruction):** the base on which boxes are drawn can be chosen between "the first input image" and "blank (the output size)", regardless of whether there are input images. This is for directing the composition on a blank canvas while keeping references such as a character in the input images (if boxes are drawn on the first image, the reference image and the boxes always overlap).
+  - The base is held together with the boxes (`frame`: `input` / `output`). A Run without input images can only be blank. Adding or removing input images does not change the base (blank boxes stay blank. Boxes on the first image move to a blank canvas only when the first image is removed and nothing is left). The base can be switched in the region editing screen, and the boxes move with the same relative positions. When starting to draw, the default is the first image if there are input images, and blank if not.
+  - When the base is blank and there are input images ("image and text" for OpenAI): a layout sketch with the boxes drawn on a blank canvas of the output size is added after the user's inputs (before the reference images) and sent through Edit. The primary input (`position = 0`) remains the user's first image. The added text is the version for a blank canvas, and says "image N is a layout sketch. Draw a new image with objects placed as in the layout sketch. Use the other images as references". If an input image is chosen as a box's reference image, it is referred to by the number of that image (as it works now).
+  - The kinds that can be chosen on a blank base are "Change" and "Add" (whether or not there are input images).
+  - For ComfyUI, if the base is blank, boxes are inserted as fractions of the output size even when there are input images.
 
-### 2. 作らないもの
+### 2. What is not built
 
-四角以外の形(多角形、自由な線、楕円)、四角の回転、四角の中だけのマスクの生成、四角を絵として描くこと(四角は指示であって、画像の編集ではない)、検出の専用モデルの同梱とダウンロード。形の細かい指定はマスクとスケッチで行う。
+Shapes other than boxes (polygons, free lines, ellipses), rotating boxes, generating a mask for only the inside of a box, drawing boxes as part of the picture (a box is an instruction, not image editing), and bundling or downloading a dedicated detection model. Precise shapes are specified with masks and sketches.
 
-### 3. データ(どのモデルにも依らない形)
+### 3. Data (a form that does not depend on any model)
 
-- 四角の座標は、主たる入力の画像に対する割合(0〜1)で、左上を原点にした `[x0, y0, x1, y1]` にする(入力画像の無い Run では出力の大きさに対する割合。6章)。モデルごとの形(0〜1000、中心を原点にしたピクセル、yx の順など)には、渡すときに変換する。
-- 1つの四角は次の値を持つ: 番号、種類、四角(「動かす」では移す先)、元の四角(「動かす」だけ)、名前(`label`。任意、100 文字まで、前後の空白を除き、空なら無し。制御文字は断る)、指示、描く文字、参照画像の Asset id。名前は四角の定義なので `run.regions` に入れ、再実行で戻す。
-- Run を作る要求(`RunCreateRequest`)に `regions` を足す。サーバーは、四角の数、座標の範囲、文字の長さ、参照画像が見える範囲にあるか(ADR-0025)を確かめる。
+- Box coordinates are fractions (0 to 1) of the primary input image, as `[x0, y0, x1, y1]` with the origin at the top left (for a Run without input images, fractions of the output size; section 6). They are converted to the form of each model (0 to 1000, pixels with the origin at the center, yx order, and so on) when they are passed.
+- One box has the following values: number, kind, box (the target, for "Move"), original box (only for "Move"), name (`label`. Optional, up to 100 characters, surrounding whitespace removed, none if empty. Control characters are rejected), instruction, text to draw, and the Asset ID of the reference image. The name is part of the definition of the box, so it goes in `run.regions` and is restored on re-run.
+- Add `regions` to the request that creates a Run (`RunCreateRequest`). The server checks the number of boxes, the range of the coordinates, the length of the text, and whether the reference images are within the visible scope (ADR-0025).
 
-### 4. 記録(ADR-0003 に足す)
+### 4. Records (an addition to ADR-0003)
 
-- **`run.regions`(JSON の列。追記のみ):** 利用者が付けた四角(3章の形)と、どの渡し方で送ったか(5章)と、変換の版。証跡なので、Run を作った後は変えない。再実行やパラメーターの読み込みでは、ここから四角を戻す。
-- **`run.params`:** 今までどおり、API に送った値そのもの(ADR-0003 4項)。四角を文に変えて送ったなら、その文を含んだプロンプトが入る。
-- **四角を描いた画像(5章の「画像と文」):** サーバーが描く。新しい Asset の種類 `regions` として保存し、Run の入力(`role = image`。利用者の入力の後ろ、参照画像の前)にする。2026-10-20 に改めた: `role = reference` の入力はプロバイダーに送らないので、送る画像は `role = image` にする。主たる入力(`position = 0`)は今までどおり利用者の1枚目。主たる入力の Asset を `source_asset_id` で指す(スケッチと同じ)。ストックには既定で出さない(ADR-0035。スケッチ・マスク・配置と同じ設定の対象にする)。
-- **四角の検出の結果(7章):** Asset ごとに、検出の履歴として保存する(新しい表 `asset_region_detection`。2026-10-20 にユーザーの指示で改めた。もとは保存しないとしていた)。証跡ではないので消せる。Run の記録になるのは、利用者が使うと決めた四角(`run.regions`)だけ。
+- **`run.regions` (a JSON column, append-only):** the boxes the user added (in the form of section 3), which delivery method was used to send them (section 5), and the version of the conversion. It is provenance, so it does not change after the Run is created. Re-running and loading parameters restore the boxes from here.
+- **`run.params`:** as before, the values sent to the API themselves (ADR-0003 item 4). If boxes were turned into text and sent, the prompt that includes that text goes here.
+- **The image with boxes drawn on it ("image and text" in section 5):** drawn by the server. It is saved as a new Asset kind, `regions`, and becomes an input of the Run (`role = image`, after the user's inputs and before the reference images). Changed 2026-10-20: inputs with `role = reference` are not sent to the provider, so images to be sent have `role = image`. The primary input (`position = 0`) is still the user's first image. `source_asset_id` points to the Asset of the primary input (same as sketches). By default it is not shown in the stock (ADR-0035. It is covered by the same setting as sketches, masks, and arranged images).
+- **Results of detecting boxes (section 7):** saved per Asset as a detection history (a new table, `asset_region_detection`. Changed 2026-10-20 by the user's instruction; originally, they were not to be saved). They are not provenance, so they can be deleted. Only the boxes the user decided to use (`run.regions`) become part of the record of a Run.
 
-### 5. モデルへの渡し方
+### 5. How boxes are passed to a model
 
-プロバイダーは `capabilities()` で、四角を受けられるかと、その渡し方を答える。受けられないプロバイダーでは、フォームに「領域」を出さない(ADR-0005 と同じく、フォームは `capabilities()` から組み立てる)。
+A provider answers in `capabilities()` whether it accepts boxes and by which delivery method. For providers that do not, the form does not show "Regions" (as in ADR-0005, the form is built from `capabilities()`).
 
-| 渡し方 | 使う先 | 中身 |
+| Delivery method | Used for | Content |
 |---|---|---|
-| **画像と文** | OpenAI(Edit。入力画像の無い Run も Edit で送る) | 番号と色の付いた四角を描いた画像を入力に足し(`role = image`)、プロンプトの後ろに番号ごとの指示を文で足す。四角を学習していないモデル向けの、効き方の保証が無い渡し方 |
-| **ComfyUI に差し込む**(後の段) | 四角の差し込み先を持つワークフロー(6章) | Create Bounding Boxes の `bboxes` 入力に、四角の要素の一覧(0〜1000 の座標。6章)を差し込む。モデルごとの形への変換は、ワークフローの中の変換ノードに任せる |
-| **モデルの形で渡す**(別の ADR) | 四角の形を公開しているプロバイダー | 各モデルの公開の形に変換する(FLUX 3 ならプロンプトの後ろの JSON)。プロバイダーごとの ADR で決める |
+| **Image and text** | OpenAI (Edit. Runs without input images are also sent through Edit) | Add an image with numbered, colored boxes to the inputs (`role = image`), and add an instruction for each number as text after the prompt. For models not trained on boxes, with no guarantee of how well it works |
+| **Insert into ComfyUI** (later stage) | Workflows with a binding for boxes (section 6) | Insert the list of box elements (coordinates from 0 to 1000; section 6) into the `bboxes` input of Create Bounding Boxes. Conversion to the form of each model is left to the conversion nodes in the workflow |
+| **Pass in the model's own form** (a separate ADR) | Providers that have published a form for boxes | Convert to the published form of each model (for FLUX 3, JSON after the prompt). Decided in an ADR per provider |
 
-- 最初に作るのは、OpenAI への**画像と文**だけ。四角の画面とデータと記録を、これで作り切る。
-- 「画像と文」で足す文は、利用者の言語に合わせて文言の JSON(ADR-0015)に置く。足した文は `run.params` のプロンプトに入るので、何を送ったかは Run から分かる。
-- 四角を描いた画像は、入力の画像の上に描くのではなく、主たる入力に四角と番号だけを重ねた別の画像にする(主たる入力は今までどおり1枚目に送る)。Edit の入力の枚数の上限(ADR-0004)に、この1枚も数える。上限を超えるときは Run を作らずに理由を返す。
-- 2026-10-20 に改めた: 四角を描いた画像と、四角の参照画像(入力に無いもの)は、`role = image` の入力として、利用者の入力の後ろに、四角を描いた画像、参照画像(番号の順)の順で足す。`role = reference` の入力はプロバイダーに送らないため。参照画像も入力の枚数の上限に数える。足す文では、画像を送る順の番号(「3枚目の画像」など)で指す。
-- 足した文は `run.regions` にも残す(`appended_text`)。再実行では、`run.prompt` の末尾からこの文を除いて、利用者が書いたプロンプトに戻す。
-- 「そのまま残す」の四角は、文で「変えない」と伝える。モデルの形がアンカーに対応していれば、そこではアンカーとして渡す。
-- 効きやすい描き方と文(線の太さ、番号の位置、文の順序)は、実装のときに `quality=low` で確かめて決め、`docs/regions.md` に書く。
-- **入力画像の無い Run(2026-10-24 にユーザーの指示で足した):** OpenAI でも、入力画像の無い Run(生成)で四角を使えるようにする。
-  - 出力の幅×高さの白紙に、四角と番号だけを描いた画像(配置図)を作り、Run の唯一の入力(`role = image`、`position = 0`)にして Edit の API で送る。OpenAI の生成の API は画像を受けないため。送る先が Edit なので、Run は `operation = edit` として記録する(`run.params` は送った値そのもの。ADR-0003)。フォームでは生成のまま四角を描き、サーバーが Edit に直す。
-  - 配置図は Asset の種類 `regions` で保存する(主たる入力が無いので `source_asset_id` は持たない)。座標は出力の大きさに対する割合で、`run.regions` の `frame` は `output`(6章と同じ)。再実行では、配置図を入力に戻さず、生成のフォームに四角を戻す。
-  - 白紙の大きさは、出力サイズの設定の幅×高さ。`auto` のときは 1024×1024 にする。
-  - 白紙に描いた四角は、後から入力画像を足すと、その画像の上に割合のまま移す(外さない。選べない種類があるときだけ外す)。2026-10-24 にユーザーの指示で改めた(もとは外していた)。 同日さらに改めた: 白紙の四角は入力画像を足しても白紙のまま(1章「四角の土台を選ぶ」)。
-  - 管理者の `moderation` の設定は生成の API だけの項目なので、Edit で送るこの Run には付けない(OpenAI の既定の判定になる)。`docs/regions.md` に書く。
-  - 白紙に描いた四角の種類の既定は「足す」(OpenAI の生成も ComfyUI の白紙も。入力画像の上では今までどおり「変える」)。
-  - 足す文は入力画像のある Run と分け、「1枚目の画像は白紙に四角を描いた配置図。配置図のとおりに物を置いて新しい画像を描く」「白地・四角・番号は描かず、画面全体を絵で埋める」と伝える。
-  - 2026-10-24 に `quality=low` で確かめた: 文の座標だけ(画像なし)では、「四角」の語に引かれて枠そのものを描くことがあった。配置図を添えると枠は描かれず、物はおおむね四角に入った(ずれは四角の幅の半分ほどまで)。縦に細長い四角では、物の一部(風船の紐など)だけが入ることがあり、「全体を四角に収める」と足しても変わらなかった。文字の四角(看板・ポスターの題字や案内文)は、日本語の文字も正しく、おおむね四角の位置に描けた。文言は日本語と英語で差が小さかった。
-- **印(markup)で送る(2026-11-05 にユーザーの指示で足した。#233 段2):** GPT Image 2.5 / 2.6 の Edit は、1枚目の入力に重ねる透過の PNG を `markup` の項目で受ける。2.5 / 2.6 の Edit では、四角を描いた画像を入力に足す代わりに、四角・番号・矢印を1枚目と同じ大きさの透過の PNG に描き、`markup` で送る(capabilities の `regions_delivery` は `markup`)。
-  - 2026-11-05 に `quality=low` で確かめた: 2.6 Flare と 2.5 Flare のどちらも、番号の四角ごとの指示(「1 の船をアヒルに」「2 の雲を虹に」)が四角の中だけに効き、四角と番号は出力に描かれなかった。
-  - API は `markup` と `mask` を同時に受けない。マスクのある Run と白紙の配置図(1枚目に重ねる物ではない)では、Run の作成で「画像と文」に戻す。スケッチの線を印で送る Run(ADR-0010、2026-11-05 追記)も、印は1つしか送れないので「画像と文」にする。`run.regions.delivery` に、実際に送った方を記録する。
-  - 印は Asset の種類 `regions`(主たる入力を `source_asset_id` で指す)で保存し、Run の入力の新しい役割 `markup` にする。位置は四角を描いた画像と同じ(利用者の入力の直後)にし、再実行では、そこから後ろのサーバーが足した入力(印と参照画像)を外す。印は画像の列に入らないので、入力の枚数の上限にも「何枚目の画像」の番号にも数えない。
-  - 足す文は、前置きを「1枚目の画像に印を重ねている」に変え、四角ごとの文は「画像と文」と同じにする。
-  - Mod の契約(ADR-0051)では、印を `reference` の役割の画像として渡す(契約の役割を増やさない)。
-- FLUX 3 や Krea 3 などの新しいプロバイダーは、この ADR では足さない。ADR-0001 の「他プロバイダー対応」を改める ADR を別に起こしてから足す。その ADR で「モデルの形で渡す」の変換を決める。
+- The first thing to build is only **image and text** for OpenAI. The screen, data, and records for boxes are completed with this.
+- The text added by "image and text" is placed in the string JSON files (ADR-0015) to match the user's language. The added text goes into the prompt in `run.params`, so what was sent can be seen from the Run.
+- The image with boxes is not drawn over the input image itself. It is a separate image with only the boxes and numbers overlaid on the primary input (the primary input is still sent first, as before). This image also counts toward the limit on the number of Edit inputs (ADR-0004). If the limit is exceeded, no Run is created and the reason is returned.
+- Changed 2026-10-20: the image with boxes and the reference images of boxes (those not among the inputs) are added as inputs with `role = image` after the user's inputs, in the order of the image with boxes, then the reference images (by number). This is because inputs with `role = reference` are not sent to the provider. Reference images also count toward the limit on the number of inputs. The added text refers to images by their number in the order they are sent (such as "image 3").
+- The added text is also kept in `run.regions` (`appended_text`). On re-run, this text is removed from the end of `run.prompt` to restore the prompt the user wrote.
+- "Keep as is" boxes are conveyed in the text as "do not change". Where a model's own form supports anchors, they are passed as anchors.
+- The drawing and wording that work well (line thickness, position of the numbers, order of the text) are decided at implementation time by testing with `quality=low`, and written in `docs/regions.md`.
+- **Runs without input images (added 2026-10-24 by the user's instruction):** make boxes usable with OpenAI also for Runs without input images (generation).
+  - Make an image with only the boxes and numbers on a blank canvas of the output width × height (a layout sketch), make it the only input of the Run (`role = image`, `position = 0`), and send it with the Edit API. This is because the OpenAI generation API does not accept images. It is sent to Edit, so the Run is recorded with `operation = edit` (`run.params` holds the values that were sent; ADR-0003). In the form, the user draws boxes while still in Generate, and the server changes it to Edit.
+  - The layout sketch is saved with the Asset kind `regions` (there is no primary input, so it has no `source_asset_id`). Coordinates are fractions of the output size, and `frame` in `run.regions` is `output` (same as section 6). On re-run, the layout sketch is not put back into the inputs; the boxes are restored to the generation form.
+  - The size of the blank canvas is the width × height of the output size setting. For `auto`, it is 1024×1024.
+  - When an input image is added later, boxes drawn on a blank canvas move onto that image with the same relative positions (they are not removed. They are removed only when they have a kind that cannot be chosen). Changed 2026-10-24 by the user's instruction (originally, they were removed). Changed again on the same day: blank boxes stay blank even when input images are added ("Choose the base for boxes" in section 1).
+  - The administrator's `moderation` setting is a field only of the generation API, so it is not added to these Runs, which are sent through Edit (OpenAI's default moderation applies). This is written in `docs/regions.md`.
+  - The default kind of boxes drawn on a blank canvas is "Add" (both for OpenAI generation and for a ComfyUI blank canvas. On an input image, it is still "Change").
+  - The added text is separate from that of Runs with input images. It says "image 1 is a layout sketch with boxes drawn on a blank canvas. Draw a new image with objects placed as in the layout sketch" and "do not draw the white background, boxes, or numbers; fill the whole frame with the picture".
+  - Tested 2026-10-24 with `quality=low`: with coordinates in the text only (no image), the word "box" sometimes led the model to draw the frames themselves. With the layout sketch attached, the frames were not drawn, and objects were mostly inside the boxes (off by up to about half the width of a box). With tall, thin boxes, only part of an object (such as the string of a balloon) sometimes fell inside, and adding "fit the whole object in the box" did not change this. For text boxes (titles and notices on signs and posters), Japanese text was also drawn correctly and mostly at the position of the box. There was little difference between the Japanese and English wording.
+- **Send as markup (added 2026-11-05 by the user's instruction. #233, stage 2):** Edit in GPT Image 2.5 / 2.6 accepts a transparent PNG overlaid on the first input, in the `markup` field. For Edit with 2.5 / 2.6, instead of adding an image with boxes to the inputs, draw the boxes, numbers, and arrows on a transparent PNG of the same size as the first image and send it as `markup` (`regions_delivery` in capabilities is `markup`).
+  - Tested 2026-11-05 with `quality=low`: with both 2.6 Flare and 2.5 Flare, the instruction for each numbered box ("turn the boat in 1 into a duck", "turn the cloud in 2 into a rainbow") took effect only inside its box, and the boxes and numbers were not drawn in the output.
+  - The API does not accept `markup` and `mask` together. For Runs with a mask, and for a layout sketch on a blank canvas (which is not something overlaid on the first image), Run creation goes back to "image and text". Runs that send sketch lines as markup (ADR-0010, added 2026-11-05) also use "image and text", because only one markup can be sent. `run.regions.delivery` records which one was actually sent.
+  - The markup is saved with the Asset kind `regions` (with `source_asset_id` pointing to the primary input), and has a new role for Run inputs, `markup`. Its position is the same as that of the image with boxes (right after the user's inputs), and on re-run, the inputs added by the server from there on (the markup and reference images) are removed. The markup is not part of the image list, so it counts neither toward the limit on the number of inputs nor in the "which image" numbering.
+  - In the added text, the introduction changes to "markup is overlaid on image 1", and the text for each box is the same as in "image and text".
+  - In the Mod contract (ADR-0051), the markup is passed as an image with the role `reference` (so that the contract gets no additional role).
+- New providers such as FLUX 3 and Krea 3 are not added in this ADR. They are added after a separate ADR that amends "Support for other providers" in ADR-0001. That ADR decides the conversion for "pass in the model's own form".
 
-### 6. ComfyUI(後の段。ADR-0052 に足す)
+### 6. ComfyUI (later stage; an addition to ADR-0052)
 
-OpenAI での「画像と文」が出来てから足す。2026-10-21 に、ComfyUI の本体のコード(`comfy_extras/nodes_bounding_boxes.py`、ノード `CreateBoundingBoxes`)を読み、ユーザーの選択で次のように決めた。実機での確認は後で行う(本体のコードとテンプレートの JSON で作る)。
+This is added after "image and text" for OpenAI is finished. On 2026-10-21, we read the ComfyUI core code (`comfy_extras/nodes_bounding_boxes.py`, node `CreateBoundingBoxes`), and decided the following with the user's choices. Checking against a real ComfyUI comes later (it is built from the core code and the template JSON).
 
-- **生成と編集の両方で使う。** 四角を使うモデル(レイアウトの変換ノードの先にあるもの)は主に生成で使うので、入力画像の無い Run でも四角を描けるようにする。
-  - 入力画像のある Run(編集など)は、今までどおり主たる入力の上に描く。座標は主たる入力に対する割合(3章)。
-  - 入力画像の無い Run は、出力の幅×高さの白紙の上に描く。座標は出力の大きさに対する割合。幅・高さを後から変えても割合のまま持つ(四角は伸び縮みする)。白紙では検出は使えない(画像が無い)。
-    - 2026-10-22 追記: 白紙の大きさは、capabilities の出力の大きさの決まり方(`output_size`)とフォームの今の値から計算する。幅・高さの差し込み先があればその値。無ければ四角のノードの `width` / `height` を辿り、定数、整数の Primitive への配線、ComfyUI 本体の Resolution Selector(出力 0 が幅、1 が高さ。比の表と丸めはノードと同じ)を扱う。途中の入力(Resolution Selector の `aspect_ratio` など)が公開パラメーターなら、その値で計算する。決められなければ今までどおり出力サイズの設定から。計算はサーバー(`comfy_output_size.py`)とフロントに同じ表・同じ丸めで持ち、両方にテストを置く。
-  - OpenAI の「画像と文」は、これまでどおり入力画像のある Run だけ。2026-10-24 に改めた: 入力画像の無い Run でも、白紙に描いた配置図を入力にして Edit で送る(5章)。
-- **差し込み先の種類に `bounding_boxes` を足す。** 差し込む先は `CreateBoundingBoxes` の `bboxes` 入力。ワークフローの読み取り(ADR-0052 の規則)でこのノードを見つけたら、差し込み先の候補にする。アシスタントの提案(ADR-0052 6章)の項目には足さない(規則で十分に見つかる)。
-- **差し込む値:** ノードが受ける「要素」の一覧を JSON の文字列にして `bboxes` に入れる。要素は `{"type": "obj" | "text", "bbox": [ymin, xmin, ymax, xmax], "desc": ..., "text": ...}` で、`bbox` は 0〜1000 の整数(ノードがピクセルに直す。ピクセルの格子はノードの `width` / `height` 入力で決まる)。並びは番号の順(ノードは背景を先、前景を後に置く想定)。
-  - **大きさが決まるとき:** 四角はキャンバスの値(`editor_state`)にだけピクセルで書き、`bboxes` と `last_incoming` は消す(`bboxes` の配線も外す)。ピクセルはノードの `width` / `height` で、ノードと同じ計算・同じ丸め。`width` / `height` は公開パラメーターを差し込んだ後のグラフから、定数、整数の Primitive への配線、Resolution Selector の出力への配線を辿って決める。ノードは上流の値が無ければキャンバスの値を使うので、実行の結果は `bboxes` に入れたときと同じ。こうするのは、送ったグラフがテンプレートと同じ形(四角はキャンバスの値にだけある)になるため(2026-10-22。同日、Resolution Selector を足し、四角の差し込みを公開パラメーターの差し込みの後に移した)。
-  - **大きさが決まらないとき:** 要素の JSON の文字列を `bboxes` に入れ、同じノードの `last_incoming` を空にする(API 形式では配列の値が配線とみなされるので、`{"__value__": []}` で包む。ComfyUI は実行時に包みを外す)。ノードは `last_incoming` と同じ値が来ると上流の値ではなくキャンバスの値を使うため。キャンバスの値は、古い四角を残さないよう空にする。
-  - **ComfyUI に読み込み直すとき(2026-10-22 訂正):** 出力 PNG では四角は戻らない。ComfyUI 本体の `execution.py` の `validate_inputs` は、包みを外した値を受け取ったグラフに書き戻す(`inputs[x] = val`)。実行履歴と出力 PNG の `prompt` チャンクにはこの書き換え後のグラフが入り、`editor_state` の配列が包みの無い形で残る。ComfyUI の画面は API 形式の読み込みで配列の値を配線とみなすので、PNG を読み込むと `editor_state` が捨てられ、キャンバスが空になる。GAKEI は画面の形式の `workflow` チャンクを付けられないので、GAKEI の側だけでは PNG での復元は直せない(ComfyUI に報告済み: https://github.com/Comfy-Org/ComfyUI/issues/17294)。一方、GAKEI が保存する `run.params.comfyui_prompt`(送ったグラフ。包みが残る)を API 形式の JSON として読み込むと、キャンバスに四角が戻る。戻したいときは、Run の詳細の「ComfyUI に送ったグラフ」から JSON をダウンロードして読み込む。#189 の時点では「`bboxes` や `last_incoming` が残っていると読み込み直しで四角が戻らない」「出力 PNG で四角が戻る」と書いたが、誤りだった。
-  - 四角が1つも無い Run では差し込まない(テンプレートのキャンバスの値がそのまま使われる)。
-  - `run.params` には差し込んだ値が入る。`run.regions` の渡し方は `comfyui_bboxes`(重ねた画像も足す文も無い)。`run.regions` には、四角を描いた台(`frame`: 主たる入力 `input` / 白紙 `output`。古い記録は `input`)も残し、再実行で戻す。
-- **種類と指示の渡し方(説明に寄せる):** `desc` には指示を入れ、指示が無ければ名前を入れる(どちらも無ければ空)。描く文字のある四角は `type: "text"` にして `text` に入れ、それ以外は `obj`。種類はノードに送らない。
-  - ComfyUI で選べる種類は「変える」と「足す」だけにする。「そのまま残す」「消す」はノードの形で表せず(送ると物を足す指示になる)、「動かす」は元の四角を持てないため。`capabilities()` で選べる種類を答え、フォームはそれ以外を出さない。
-  - 四角ごとの参照画像も ComfyUI では使えない(ノードに入口が無い)。`capabilities()` で答え、フォームに出さない。
-- **形が変わったら止める:** 実行の前に、ComfyUI の `object_info` で `CreateBoundingBoxes` があり、`bboxes` 入力が文字列を受けることを確かめる。無ければ、Run を失敗にして理由を示す(黙って違う形で送らない)。値の形は `docs/regions.md` に書く。
-- 差し込み先を持たないワークフローでは、フォームに「領域」を出さない。
+- **Used for both generation and editing.** Models that use boxes (those behind the layout conversion nodes) are mainly used for generation, so boxes can be drawn for Runs without input images too.
+  - For Runs with input images (editing and so on), boxes are drawn on the primary input, as before. Coordinates are fractions of the primary input (section 3).
+  - For Runs without input images, boxes are drawn on a blank canvas of the output width × height. Coordinates are fractions of the output size. They stay as fractions even if the width or height is changed later (the boxes stretch or shrink). Detection cannot be used on a blank canvas (there is no image).
+    - Added 2026-10-22: the size of the blank canvas is computed from how the output size is determined in capabilities (`output_size`) and the current values in the form. If there are bindings for width and height, those values are used. If not, the `width` / `height` of the box node are traced, handling constants, wires to integer Primitives, and wires to ComfyUI's built-in Resolution Selector (output 0 is the width, 1 is the height. The ratio table and rounding are the same as the node's). If an input along the way (such as `aspect_ratio` of the Resolution Selector) is a public parameter, its value is used in the computation. If the size cannot be determined, it comes from the output size setting, as before. The computation exists on both the server (`comfy_output_size.py`) and the frontend with the same table and the same rounding, and both have tests.
+  - "Image and text" for OpenAI is still only for Runs with input images. Changed 2026-10-24: Runs without input images are also sent through Edit, with a layout sketch drawn on a blank canvas as the input (section 5).
+- **Add `bounding_boxes` to the kinds of binding.** The target is the `bboxes` input of `CreateBoundingBoxes`. When reading a workflow (by the rules in ADR-0052) finds this node, it becomes a candidate for the binding. It is not added to the items of the assistant's suggestions (ADR-0052 section 6) (the rules are enough to find it).
+- **The value inserted:** the list of "elements" the node accepts, put into `bboxes` as a JSON string. An element is `{"type": "obj" | "text", "bbox": [ymin, xmin, ymax, xmax], "desc": ..., "text": ...}`, where `bbox` is integers from 0 to 1000 (the node converts them to pixels. The pixel grid is determined by the node's `width` / `height` inputs). They are in number order (the node expects the background first and the foreground later).
+  - **When the size can be determined:** boxes are written only in the canvas value (`editor_state`), in pixels, and `bboxes` and `last_incoming` are removed (the wire to `bboxes` is disconnected too). Pixels are computed from the node's `width` / `height` with the same calculation and rounding as the node. `width` / `height` are determined from the graph after public parameters are inserted, by tracing constants, wires to integer Primitives, and wires to the outputs of the Resolution Selector. The node uses the canvas value when there is no upstream value, so the result of execution is the same as when the value is put in `bboxes`. The reason for doing this is that the graph that is sent has the same form as the template (boxes exist only in the canvas value) (2026-10-22. On the same day, the Resolution Selector was added, and inserting boxes was moved after inserting public parameters).
+  - **When the size cannot be determined:** the JSON string of the elements is put into `bboxes`, and `last_incoming` of the same node is emptied (in the API format, an array value is taken as a wire, so it is wrapped as `{"__value__": []}`. ComfyUI removes the wrapper at execution). This is because the node uses the canvas value instead of the upstream value when it receives the same value as `last_incoming`. The canvas value is emptied so that no old boxes remain.
+  - **When loading back into ComfyUI (corrected 2026-10-22):** the output PNG does not restore the boxes. `validate_inputs` in `execution.py` of the ComfyUI core writes the unwrapped value back into the graph it received (`inputs[x] = val`). The execution history and the `prompt` chunk of the output PNG contain this rewritten graph, in which the `editor_state` array remains without the wrapper. When the ComfyUI screen loads the API format, it takes array values as wires, so loading the PNG discards `editor_state` and the canvas becomes empty. GAKEI cannot attach the `workflow` chunk in the screen's format, so restoring from the PNG cannot be fixed on GAKEI's side alone (reported to ComfyUI: https://github.com/Comfy-Org/ComfyUI/issues/17294). On the other hand, loading `run.params.comfyui_prompt`, which GAKEI saves (the graph that was sent, with the wrapper intact), as API-format JSON does restore the boxes on the canvas. To restore them, download the JSON from "Graph sent to ComfyUI" in the run details and load it. At the time of #189, we wrote that "boxes are not restored on loading if `bboxes` or `last_incoming` remains" and "the output PNG restores the boxes", but that was wrong.
+  - For Runs with no boxes, nothing is inserted (the canvas value of the template is used as is).
+  - `run.params` holds the inserted values. The delivery method in `run.regions` is `comfyui_bboxes` (there is neither an overlaid image nor added text). `run.regions` also keeps the base on which the boxes were drawn (`frame`: the primary input `input` / blank `output`. Old records are `input`), and it is restored on re-run.
+- **How kind and instruction are passed (folded into the description):** `desc` gets the instruction, or the name if there is no instruction (empty if there is neither). A box with text to draw is `type: "text"` with the text in `text`; the others are `obj`. The kind is not sent to the node.
+  - The kinds that can be chosen for ComfyUI are only "Change" and "Add". "Keep as is" and "Remove" cannot be expressed in the form of the node (sending them would become an instruction to add an object), and "Move" cannot hold the original box. `capabilities()` answers which kinds can be chosen, and the form does not show the others.
+  - Reference images per box cannot be used with ComfyUI either (the node has no input for them). `capabilities()` answers this, and the form does not show them.
+- **Stop if the form has changed:** before execution, check with ComfyUI's `object_info` that `CreateBoundingBoxes` exists and that its `bboxes` input accepts a string. If not, the Run fails and shows the reason (it is not silently sent in a different form). The form of the value is written in `docs/regions.md`.
+- For workflows without that binding, the form does not show "Regions".
 
-### 7. 四角の検出
+### 7. Detecting boxes
 
-> 2026-11-06 注記(ADR-0063): 検出の接続先とモデル名は任意の上書きになった。上書きが無ければ、検出する画像の区分(外部 / ローカル)に合う既定の送り先を使う。
+> Note 2026-11-06 (ADR-0063): the connection and model name for detection became an optional override. Without an override, the default target that matches the type (external / local) of the image to be detected is used.
 
-四角を自動で出す。出した四角は候補で、利用者が選ぶと札になる(候補の名前が札の名前に入る。指示は任意)。検出は VLM で行う。管理者が検出に使う接続を決めていなければ、検出のボタンを出さない(手で描くことはできる)。
+Boxes are produced automatically. They are candidates, and become cards when the user chooses them (the candidate's name goes into the name on the card. The instruction is optional). Detection is done by a VLM. If the administrator has not set a connection for detection, the detect button is not shown (boxes can still be drawn by hand).
 
-- LLM の接続先(ADR-0032)から、画像を受けられる接続を1つ選ぶ。使う側として `register_usage` で登録する(使用中の接続を消せないようにする)。
-- 最初は OpenAI(Responses API の構造化出力。生成のアシスタントと同じ作り)で作る。
-  - **2026-10-21 追記:** 構造化出力に対応するかは、接続先ごとに管理者が指定できる(自動 / 対応する / 対応しない。ADR-0032 の同日の追記)。「自動」(既定)は今までどおり OpenAI の公式の接続先だけを対応とみなす。OpenAI 互換のプロキシ経由で OpenAI のモデルにつなぐ構成では、ホストが公式でなくても構造化出力が使えるため。判定は `llm_connections.supports_structured_outputs` の1か所で、ComfyUI のワークフローの推定(ADR-0052 6章)と共通。
-  - 使えないときは、理由を1つに絞って管理者設定に出す(`GET /api/settings/region-detection` の `unusable_reason`: `disabled` / `connection_missing` / `api_key_missing` / `structured_outputs_unsupported`)。構造化出力のときは「LLM の接続先」で「対応する」にできることを案内する。指定を誤って、対応しない接続先にスキーマ付きで送ったときは、接続先のエラーをそのまま検出のエラーとして返す。
-- 言葉で探せる(「カップ」「左の人の服」など)。言葉が無ければ、主な物を一通り挙げさせる。そのときは挙げる数の上限(20 個)を指示に入れる。
-- 応答は JSON のスキーマで受ける。座標はモデルに 0〜1000 で答えさせ、3章の形に直す。範囲外の値と、空の四角は捨てる。画像は細部を見せる指定(OpenAI なら `detail: high`)で送る。
-- 縦に長い物の下の端が短くなりがちなので(Context の確かめ)、候補は手で直す前提にする。四角を自動で広げることはしない(どの方向にどれだけ足りないかが物によって違う)。
-- 外部の AI へ送る前の入口(ADR-0051)に、用途 `region_detection` を足す。接続先がローカル(ADR-0051 の接続先の区分)でも同じ入口を通す。
-- **手元の VLM(後の段):** 手元の VLM のサーバー(OpenAI 互換の API)を LLM の接続先にすれば使えるようにする。モデルによって座標の形が違う(Qwen は `bbox_2d` の `[x0, y0, x1, y1]`、ほかに `[y0, x0, y1, x1]` のものがある)。構造化出力に対応しない接続のために、接続ごとに座標の形を選べるようにし、応答の JSON を緩く読む。どの形を選べるようにするかは、その段で手元のモデルで確かめてから決める。
-  - **2026-10-24 に手元で確かめて決めた:** Qwen3-VL(8B、4bit 量子化)を llama.cpp のサーバー(OpenAI 互換)で動かし、今の指示とスキーマで検出させた。
-    - 座標は今の形(0〜1000、x が先)と同じで、位置もよく合った(はっきりした物で 1000 分の 10 未満のずれ)。縦に長い物の下の端が短くなる傾向は同じ。**座標の形の選択肢は足さない**(合わないモデルが出てから足す)。
-    - Chat Completions の口ではスキーマが守られた。Responses の口ではスキーマが黙って無視され、キー名まで変わった応答がエラーにならずに返った。**応答がスキーマの形(`objects` の配列)でなければ、「見つからない」ではなく検出のエラーにする。**
-    - スキーマを付けないと、囲み(```json)、配列だけの応答、キー名の揺れ(`box` / `bbox` / `bbox_2d`)、要素の複数行の整形が出た。同じ要素を繰り返して止まらないこともあった。**構造化出力に対応しない接続でも検出を使えるようにする:** スキーマを付けずに答えの形を指示文で示し、緩く読む(囲みを外す、配列だけも受ける、キー名の揺れを受ける)。出力のトークン数に上限を付ける(スキーマのあるときも)。管理者設定の `unusable_reason` から `structured_outputs_unsupported` を外す。
-    - 同じ名前と四角の要素が何度も並ぶことがある。重複は数の上限を数える前に除く(今の作り)。
-    - 小さい画像では、Qwen-VL は画像のトークンが少ないと位置が大きくずれた。llama.cpp では起動の引数 `--image-min-tokens 1024` で直る。つなぎ方(Chat Completions の口を選ぶこと、この引数)を `docs/regions.md` に書く。
-- API は `POST /api/assets/{id}/regions/detect`(`require_user`。見える Asset だけ)。入力は任意の言葉。応答は候補の四角の一覧(四角、名前)。
-- 検出は同期の要求で答える(10 秒を超えることがあるので、画面で待っていることを示し、取り消せるようにする)。
-- **検出の履歴(2026-10-20 にユーザーの指示で足した):** 検出の結果は、Asset ごとに保存する。領域の画面を開き直したときに、検出し直さなくても前の候補を出せるようにするため。
-  - 1回の検出を1行にする(探した言葉、接続先とモデル、候補の四角、日時、検出した利用者)。見つからなかった結果も残す。
-  - 1つの Asset に残すのは新しい方から 20 回まで。超えたら古いものから消す。
-  - 画面を開くと、最新の検出の候補を出す。履歴から前の検出に切り替えたり、消したりできる。検出のボタンは、いつも新しく検出する(前の結果を使い回さない)。
-  - 見える範囲は Asset と同じ(ADR-0025)。検出が無効になっても、履歴は見られる。消せるのは、検出した本人と管理者。
-  - 証跡ではない(ADR-0003 の来歴ではない)。系列の ZIP、共有リンク、Mod の `subject` には入れない。Asset を物理的に消すときは、一緒に消す。
-- API: `GET /api/assets/{id}/regions/detections`(履歴、新しい順)、`DELETE /api/assets/{id}/regions/detections/{detection_id}`。検出の `POST` は、保存した行も返す。
-- 画面では、候補を点線で出し、使う物をクリック(タッチ)で選ぶと札になる。
-- `FAKE_PROVIDER=1` では、ダミーの検出(決まった位置の四角を返す)にする。
+- Choose one connection that accepts images from the LLM connections (ADR-0032). Register as a consumer with `register_usage` (so that a connection in use cannot be deleted).
+- Build it first with OpenAI (structured outputs of the Responses API, the same construction as the generation assistant).
+  - **Added 2026-10-21:** administrators can set, per connection, whether structured outputs are supported (Auto / Supported / Not supported; the addition of the same day in ADR-0032). "Auto" (default) still treats only OpenAI's official endpoint as supporting them. This is because in setups that reach OpenAI models through an OpenAI-compatible proxy, structured outputs can be used even though the host is not the official one. The check is in one place, `llm_connections.supports_structured_outputs`, shared with the suggestions for ComfyUI workflows (ADR-0052 section 6).
+  - When detection cannot be used, the admin settings show a single reason (`unusable_reason` in `GET /api/settings/region-detection`: `disabled` / `connection_missing` / `api_key_missing` / `structured_outputs_unsupported`). For structured outputs, it explains that the setting can be changed to "Supported" in "LLM connections". If the setting is wrong and a request with a schema is sent to a connection that does not support it, the connection's error is returned as the detection error as is.
+- Objects can be searched for with words ("cup", "the clothes of the person on the left", and so on). Without words, the model is asked to list the main objects. In that case, the instruction includes a limit on how many to list (20).
+- The response is received with a JSON schema. The model is asked for coordinates from 0 to 1000, and they are converted to the form in section 3. Values out of range and empty boxes are discarded. The image is sent with the option that shows fine detail (`detail: high` for OpenAI).
+- The bottom edge of tall objects tends to be too short (see the test in Context), so candidates are assumed to be corrected by hand. Boxes are not widened automatically (which direction falls short, and by how much, differs by object).
+- Add the purpose `region_detection` to the entry points before sending to an external AI (ADR-0051). Even when the connection is local (the connection type in ADR-0051), it goes through the same entry point.
+- **Local VLM (later stage):** make it possible to use a local VLM server (with an OpenAI-compatible API) by setting it up as an LLM connection. The form of the coordinates differs by model (Qwen uses `[x0, y0, x1, y1]` in `bbox_2d`, and others use `[y0, x0, y1, x1]`). For connections that do not support structured outputs, make the form of the coordinates selectable per connection and read the JSON of the response leniently. Which forms can be selected is decided at that stage, after testing with a local model.
+  - **Tested locally and decided 2026-10-24:** we ran Qwen3-VL (8B, 4-bit quantized) on a llama.cpp server (OpenAI-compatible) and had it detect with the current instructions and schema.
+    - The coordinates had the same form as now (0 to 1000, x first), and the positions matched well (off by less than 10 out of 1000 for distinct objects). The tendency for the bottom edge of tall objects to be too short was the same. **No choice of coordinate form is added** (it will be added when a model that does not match appears).
+    - The Chat Completions endpoint followed the schema. The Responses endpoint silently ignored the schema, and a response with even the key names changed came back without an error. **If the response does not have the shape of the schema (an `objects` array), it is a detection error, not "nothing found".**
+    - Without a schema, there were fences (```json), responses that were only an array, variations in key names (`box` / `bbox` / `bbox_2d`), and elements formatted over several lines. The model sometimes repeated the same element without stopping. **Make detection usable also on connections that do not support structured outputs:** do not attach a schema, describe the shape of the answer in the instructions, and read it leniently (remove fences, accept a bare array, accept variations in key names). Set a limit on the number of output tokens (also when there is a schema). Remove `structured_outputs_unsupported` from `unusable_reason` in the admin settings.
+    - Elements with the same name and box sometimes appear many times. Duplicates are removed before counting toward the limit (as it works now).
+    - On small images, Qwen-VL gave positions that were far off when there were few image tokens. With llama.cpp, the startup argument `--image-min-tokens 1024` fixes this. How to connect (choosing the Chat Completions endpoint, and this argument) is written in `docs/regions.md`.
+- The API is `POST /api/assets/{id}/regions/detect` (`require_user`; only Assets the user can see). The input is optional words. The response is a list of candidate boxes (box and name).
+- Detection answers in a synchronous request (it can take more than 10 seconds, so the screen shows that it is waiting and lets the user cancel).
+- **Detection history (added 2026-10-20 by the user's instruction):** results of detection are saved per Asset, so that when the regions screen is reopened, the previous candidates can be shown without detecting again.
+  - One detection is one row (the words searched for, the connection and model, the candidate boxes, the time, and the user who ran it). Results where nothing was found are kept too.
+  - Each Asset keeps only the 20 most recent. Beyond that, the oldest are deleted.
+  - Opening the screen shows the candidates of the latest detection. The user can switch to an earlier detection from the history, or delete one. The detect button always runs a new detection (previous results are not reused).
+  - The visible scope is the same as the Asset (ADR-0025). The history can still be seen after detection is disabled. Only the person who ran the detection and administrators can delete it.
+  - It is not a record in the sense of provenance (ADR-0003). It is not included in the lineage ZIP, share links, or the `subject` for Mods. When an Asset is physically deleted, it is deleted with it.
+- API: `GET /api/assets/{id}/regions/detections` (history, newest first) and `DELETE /api/assets/{id}/regions/detections/{detection_id}`. The detection `POST` also returns the saved row.
+- On screen, candidates are shown with dashed lines, and clicking (touching) the ones to use turns them into cards.
+- With `FAKE_PROVIDER=1`, detection is a dummy (it returns boxes at fixed positions).
 
-### 8. ほかの機能での扱い
+### 8. Treatment in other features
 
-- **再実行・パラメーターセット(ADR-0040):** 再実行では `run.regions` から四角を戻す。パラメーターセットには四角を入れない(四角は画像ごとのもの)。
-- **MCP(ADR-0023):** Run を作るツールに `regions` を足す(REST と同じドメイン関数を通す)。検出のツールも足す。どちらも後の段でよい。
-- **系列(ADR-0003)と系列の ZIP(ADR-0037):** `run.regions` は Run の記録として持ち出す。種類 `regions` の Asset は、スケッチと同じ扱いで系列に入れる。
-- **Mod(ADR-0051):** `ai.before_send` の `subject` に、四角の数と指示(テキスト)を入れる(外へ送る中身なので、検査の対象にする)。四角の数は `region_count`、四角ごとの文は `text` の `region`(指示)と `region_text`(描く文字)。
-- **埋め込みと自動タイトル・タグ(ADR-0033、ADR-0024):** 種類 `regions` の Asset は、埋め込みと、取り込み時の自動タイトル・タグの対象にしない(主たる入力とほぼ同じ絵で、重複の候補とマップを汚し、推定の費用もかかる)。2026-10-20 に足した。
+- **Re-run and parameter sets (ADR-0040):** re-run restores the boxes from `run.regions`. Parameter sets do not include boxes (boxes belong to a particular image).
+- **MCP (ADR-0023):** add `regions` to the tool that creates Runs (it goes through the same domain functions as REST). Add a tool for detection too. Both can wait for a later stage.
+- **Lineage (ADR-0003) and the lineage ZIP (ADR-0037):** `run.regions` is exported as part of the record of the Run. Assets of the kind `regions` are included in the lineage in the same way as sketches.
+- **Mods (ADR-0051):** put the number of boxes and the instructions (text) in the `subject` of `ai.before_send` (they are content sent outside, so they are subject to inspection). The number of boxes is `region_count`, and the text of each box is `region` (instruction) and `region_text` (text to draw) in `text`.
+- **Embeddings and automatic titles and tags (ADR-0033, ADR-0024):** Assets of the kind `regions` are excluded from embeddings and from automatic titles and tags on import (they are almost the same picture as the primary input, so they would clutter duplicate candidates and the map, and suggestions would also cost money). Added 2026-10-20.
 
-### 9. ADR-0001 の扱い
+### 9. Treatment in ADR-0001
 
-- 非ゴール「高機能な画像編集」の但し書きに、「領域の指示の四角(ADR-0053)」を足す。四角は指示の範囲で、画像に描く図形ツールではない。
-- 非ゴール「承認ワークフロー、コメント」に、四角の指示は人どうしのコメントではない(Run の入力の指示である)ことを注記する。
+- Add "boxes for region instructions (ADR-0053)" to the proviso of the non-goal "Advanced image editing". A box is the area of an instruction, not a shape tool for drawing on images.
+- Add a note to the non-goal "Approval workflow, comments" that a box instruction is not a comment between people (it is an instruction in the input of a Run).
 
 ## Options Considered
 
-| 案 | 判断 |
+| Option | Decision |
 |---|---|
-| A: どのモデルにも依らない四角のデータを持ち、渡すときにモデルごとに変換する | 採用。ComfyUI と同じ作り。新しいモデルには変換を足すだけでよい |
-| B: 特定のモデルの形(FLUX 3 の 0〜1000 など)をそのまま持つ | 簡単だが、ほかのモデルに渡すときに形の間で変換することになり、元の値が分からなくなる |
-| C: 四角をマスクに変えて渡す | 既存の Edit の入力で送れるが、四角ごとの指示を表せない |
-| D: 四角を `run.params` だけに入れる | ADR-0003 4項に反する(API に送らない値を入れることになる)。ComfyUI と「画像と文」では、送る値と利用者が付けた四角が別の形になる |
-| E: 四角を描いた画像をブラウザで作る(スケッチと同じ) | MCP と再実行で同じ画像を作れない。描くのはサーバーにする |
-| F: 手元の検出に、イラスト向けの配布済みの検出モデル(YOLO 系)を任意のダウンロードで入れる | 見送り。表記が MIT でも、学習の仕組み(Ultralytics)が学習したモデルにも AGPL-3.0 が及ぶと主張している。GPL・AGPL を明示したもの(YOLOv6・v7・v9、YOLO-World、YOLOE など)と、重みが非商用のもの(YOLO-NAS)と、学習データが学術利用に限られるもの(Manga109 など)も使わない |
-| G: 手元の検出に、写真向けの検出器(COCO の 80 種類。RT-DETR、D-FINE、RF-DETR、YOLOX など。Apache-2.0)を使う | 見送り。ライセンスは緩いが、イラストでは見落としが多い。言葉で探せない |
-| H: RF-DETR(Apache-2.0)をイラストで学習し直して配る | 見送り。学習データの用意(権利の確認と注釈)に時間がかかる。配る重みを作るのは開発の範囲を超える(ADR-0001 はモデルの学習を非ゴールにしている) |
-| I: 手元の検出に、言葉で探せる小さなモデル(Florence-2 など)を同梱する | 見送り。CPU で数秒以内に答えるのが難しい。手元で動かすなら、手元の VLM のサーバーを LLM の接続先にすれば済む(7章) |
-| J: 手元の VLM(Qwen3-VL、Qwen3.5 など)を LLM の接続先として使う | 採用(後の段)。新しいモデルの置き場を作らずに済み、言葉でも探せる。サーバーは利用者が別に立てる |
+| A: Hold box data that does not depend on any model, and convert it per model when passing it | Chosen. The same construction as ComfyUI. A new model only needs a new conversion |
+| B: Hold the form of a particular model (such as FLUX 3's 0 to 1000) as is | Simple, but passing to other models means converting between forms, and the original values are lost |
+| C: Turn boxes into a mask and pass it | Can be sent with the existing Edit inputs, but cannot express an instruction per box |
+| D: Put boxes only in `run.params` | Violates ADR-0003 item 4 (it would hold values that are not sent to the API). With ComfyUI and "image and text", the values sent and the boxes the user added have different forms |
+| E: Make the image with boxes in the browser (same as sketches) | MCP and re-run cannot make the same image. The server does the drawing |
+| F: For local detection, offer already distributed detection models for illustrations (YOLO family) as an optional download | Not adopted. Even when they are labeled MIT, the training framework (Ultralytics) claims that AGPL-3.0 also extends to models trained with it. Models explicitly under GPL or AGPL (YOLOv6, v7, v9, YOLO-World, YOLOE, and so on), those with non-commercial weights (YOLO-NAS), and those whose training data is limited to academic use (Manga109 and so on) are not used either |
+| G: For local detection, use detectors for photos (the 80 COCO classes. RT-DETR, D-FINE, RF-DETR, YOLOX, and so on. Apache-2.0) | Not adopted. The licenses are permissive, but they miss a lot in illustrations. They cannot search by words |
+| H: Retrain RF-DETR (Apache-2.0) on illustrations and distribute it | Not adopted. Preparing training data (checking rights, and annotation) takes time. Making weights to distribute goes beyond the scope of development (ADR-0001 makes training models a non-goal) |
+| I: For local detection, bundle a small model that can search by words (such as Florence-2) | Not adopted. Answering within a few seconds on a CPU is difficult. To run detection locally, setting up a local VLM server as an LLM connection is enough (section 7) |
+| J: Use a local VLM (Qwen3-VL, Qwen3.5, and so on) as an LLM connection | Chosen (later stage). It needs no new place to keep models, and it can search by words. The user sets up the server separately |
 
 ## Trade-off Analysis
 
-- 「画像と文」は、四角を学習していないモデルに伝える苦肉の策で、効き方は保証しない。docs に、効きやすい書き方と、効かないことがあることを書く。画面では、この渡し方であることを示す。
-- 検出を VLM だけにしたので、自動で検出するには VLM の接続が要る。外部の VLM なら画像を外へ送り、費用もかかる。手元の VLM なら外へは送らないが、サーバーを別に立てる手間がかかる。検出は四角を付けるときの下書きで、無くても手で描けるので、この差は利便性の差にとどまる。
-- 検出の結果は Asset ごとに保存するので、同じ画像の候補を出し直すのに費用はかからない。表が1つ増え、Asset を物理的に消す処理に加える必要がある。1つの Asset あたり 20 回までに抑える。
-- ComfyUI の Create Bounding Boxes は本体に入って日が浅く、値の形が変わることがある。後の段で、差し込みの形を1か所に閉じ込め、形が変わったら分かるように失敗させる。
+- "Image and text" is a makeshift way to convey boxes to models not trained on them, and how well it works is not guaranteed. The docs describe wording that works well and the fact that it may not work. The screen shows that this delivery method is used.
+- Because detection uses only a VLM, detecting automatically requires a VLM connection. An external VLM means sending images outside, and it costs money. A local VLM sends nothing outside, but takes the effort of setting up a separate server. Detection is a first draft for adding boxes, and boxes can be drawn by hand without it, so this difference is only one of convenience.
+- Detection results are saved per Asset, so showing the candidates for the same image again costs nothing. It adds one table, which has to be included in the processing that physically deletes an Asset. It is kept to 20 detections per Asset.
+- Create Bounding Boxes in ComfyUI was added to the core only recently, and the form of its values may change. At the later stage, keep the form of the insertion in one place, and make it fail visibly if the form changes.
 
 ## Consequences
 
-- Run に列が1つ増える(`run.regions`。マイグレーション)。検出の履歴の表が1つ増える(`asset_region_detection`。マイグレーション)。Asset の種類が1つ増える(`regions`)。種類を列挙している場所を直す。
-- ADR-0051 の用途が1つ増える(`region_detection`)。値の追加なので、Mod の契約の版は上げない(docs/mods.md の規則)。
-- 新しいモデルの置き場とダウンロードは増えない。
-- 新しいプロバイダー(FLUX 3 など)を足すときに、四角の渡し方を変換として足せばよい。
+- Run gets one more column (`run.regions`; migration). There is one more table, for the detection history (`asset_region_detection`; migration). There is one more Asset kind (`regions`). The places that enumerate kinds are updated.
+- ADR-0051 gets one more purpose (`region_detection`). It only adds a value, so the version of the Mod contract does not go up (the rule in docs/mods.md).
+- No new place for models and no new downloads are added.
+- When a new provider (such as FLUX 3) is added, the way of passing boxes only needs to be added as a conversion.
 
 ## Action Items
 
-第1段(OpenAI):
+Stage 1 (OpenAI):
 
-1. [ ] データと記録: `RunCreateRequest.regions`、`run.regions`(マイグレーション)、Asset の種類 `regions`、検証、再実行での復元。
-2. [ ] 渡し方: `capabilities()` の項目、「画像と文」(サーバーで四角を描く、足す文の文言、入力の枚数の上限)。`quality=low` で描き方と文を確かめる。
-3. [ ] 検出: 接続の選択(管理者設定、`register_usage`)、構造化出力、`region_detection` の入口、`POST /api/assets/{id}/regions/detect`、Fake の検出。
-4. [ ] フロント: 領域の編集画面(四角、番号と色、札、動かす、検出の候補、タッチ)と、フォームからの入口。
-5. [ ] docs(`docs/regions.md`)、ADR-0001・0003・0051 の追記、README。
+1. [ ] Data and records: `RunCreateRequest.regions`, `run.regions` (migration), the Asset kind `regions`, validation, and restoring on re-run.
+2. [ ] Delivery: the fields in `capabilities()`, and "image and text" (drawing boxes on the server, the wording of the added text, the limit on the number of inputs). Test the drawing and wording with `quality=low`.
+3. [ ] Detection: choosing a connection (admin settings, `register_usage`), structured outputs, the `region_detection` entry point, `POST /api/assets/{id}/regions/detect`, and Fake detection.
+4. [ ] Frontend: the region editing screen (boxes, numbers and colors, cards, Move, detection candidates, touch) and the entry from the form.
+5. [ ] Docs (`docs/regions.md`), additions to ADR-0001, 0003, and 0051, and the README.
 
-後の段:
+Later stages:
 
-6. [x] ComfyUI の `bounding_boxes` の差し込み先(ADR-0052 の規則表、読み取り、検証)と、入力画像の無い Run の白紙のキャンバス(6章。2026-10-21 に決めた)。2026-10-21 に実機の ComfyUI(MOSS-Image Layout Prompt)で、同じ seed で四角の位置を入れ替えると物の位置が入れ替わることを確かめた。
-7. [ ] 手元の VLM(緩い JSON の読み取り、スキーマの形でない応答をエラーに、出力の上限。座標の形の選択肢は足さない。2026-10-24 に手元で確かめた)。
-8. [ ] MCP のツール。
+6. [x] The `bounding_boxes` binding for ComfyUI (the rule table in ADR-0052, reading, validation), and the blank canvas for Runs without input images (section 6; decided 2026-10-21). On 2026-10-21, we confirmed on a real ComfyUI (MOSS-Image Layout Prompt) that swapping the positions of boxes with the same seed swaps the positions of the objects.
+7. [ ] Local VLM (reading JSON leniently, treating responses that do not have the shape of the schema as errors, and an output limit. No choice of coordinate form is added. Tested locally on 2026-10-24).
+8. [ ] MCP tools.

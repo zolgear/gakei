@@ -1,105 +1,105 @@
-# ADR-0058: チーム(利用者の作業単位と代表者)
+# ADR-0058: Teams (a working unit of users, with leads)
 
 **Status:** Proposed
 **Date:** 2026-11-01
 
-2026-11-01 にユーザーが次のように決めた。
+On 2026-11-01 the user decided the following.
 
-- IP 素材(ADR-0059)を誰に使わせるかを決めるために、利用者をまとめる単位を作る。
-- 単位はフラットにする(階層は持たない)。
-- 単位には代表者を置き、代表者が自分の単位と担当の IP を管理する。
+- Create a unit that groups users, in order to decide who may use IP materials (ADR-0059).
+- The unit is flat (no hierarchy).
+- Each unit has leads, who manage their own unit and the IPs they are responsible for.
 
 ## Context
 
-認証モードでは、利用者どうしは互いの Run や画像を見られない(ADR-0025)。利用者をまとめる仕組みは、ロールの `user` と `admin` しかない(ADR-0019)。ADR-0006 は「プロジェクト単位の認可」を設計したが、作らないまま ADR-0025 で「本人だけ」に改めた。
+In authentication mode, users cannot see each other's Runs or images (ADR-0025). The only thing that groups users is the roles `user` and `admin` (ADR-0019). ADR-0006 designed "per-project authorization", but it was never built, and ADR-0025 changed the rule to "the owner only".
 
-他社から預かった版権の素材(ADR-0059)は、許可を受けた人だけが使い、許可の範囲をあとから示せなければならない。人に1人ずつ許可を出すと、異動や増員のたびに許可を出し直すことになり、許可の一覧も読みにくい。作業の実態は「この案件を担当する班」なので、班を単位に許可を出せるようにする。
+Copyrighted materials entrusted by other companies (ADR-0059) may be used only by people with permission, and it must be possible to show the scope of that permission later. If permission were granted to people one by one, it would have to be granted again at every transfer or addition of staff, and the list of grants would be hard to read. In practice the work is done by "the group in charge of this project", so permission can be granted to that group as a unit.
 
-画像を整理する「グループ」(ADR-0022)が既にあるので、人の単位は「チーム」と呼んで分ける。
+"Groups" for organizing images (ADR-0022) already exist, so the unit of people is called a "team" to keep them apart.
 
 ## Decision
 
-### 1. 範囲
+### 1. Scope
 
-- **チームは利用者の集まりで、階層を持たない。** 入れ子、部署の階層、チームどうしの親子は作らない。1人が複数のチームに入ってよい。
-- **認証モード(`AUTH_MODE=oidc`)のときだけ使う。** 個人モードでは利用者が1人なので、チームの画面を出さない。
-- **チームは利用者の分類で、証跡ではない。** 名前の変更、メンバーの出し入れ、チームの削除(論理削除)は自由に行える。ただし、出し入れと削除は証跡(ADR-0059 7章の `audit_event`)に残す。いつ誰がどのチームにいたかは、IP の許可の範囲を示すのに要るため。
+- **A team is a set of users and has no hierarchy.** Nesting, department hierarchies, and parent-child relations between teams are not built. One person may belong to several teams.
+- **Teams are used only in authentication mode (`AUTH_MODE=oidc`).** Personal mode has one user, so the team screens are not shown.
+- **A team is a classification of users, not provenance.** Renaming, adding and removing members, and deleting a team (soft delete) can be done freely. However, additions, removals, and deletions are kept in the audit log (`audit_event` in ADR-0059, section 7), because knowing who was in which team and when is needed to show the scope of permission for an IP.
 
-### 2. 役割
+### 2. Roles
 
-| 役割 | できること |
+| Role | What they can do |
 |---|---|
-| 管理者(`admin`) | チームを作る・名前を変える・消す。代表者を決める。どのチームのメンバーも出し入れできる |
-| 代表者 | 自分のチームのメンバーを出し入れする。代表者を足す・外すことはできない(管理者だけ) |
-| メンバー | チームに入っていることで、チームに出た許可を受ける。チームの一覧とメンバーを見られる |
+| Administrator (`admin`) | Create, rename, and delete teams. Choose leads. Add and remove members of any team |
+| Lead | Add and remove members of their own team. Cannot add or remove leads (administrators only) |
+| Member | Receives the permission granted to the team by belonging to it. Can see the list of teams and the members |
 
-- 代表者は、チームのメンバーの中の印(`team_member.role = 'lead'`)で表す。1つのチームに代表者は複数いてよい。
-- 代表者は IP の担当にもなれる(ADR-0059 2章)。チームの代表者であることと、IP の担当であることは別に決める。
+- A lead is expressed as a mark on a team member (`team_member.role = 'lead'`). One team may have several leads.
+- A lead can also be a manager of an IP (ADR-0059, section 2). Being the lead of a team and being the manager of an IP are decided separately.
 
-### 3. データモデル
+### 3. Data model
 
-| 表 | 列 |
+| Table | Columns |
 |---|---|
-| `team` | id、name、description、created_by_user_id、created_at、updated_at、deleted_at |
-| `team_member` | team_id、user_id、role(`member` / `lead`)、added_by_user_id、added_at。主キーは (team_id, user_id) |
+| `team` | id, name, description, created_by_user_id, created_at, updated_at, deleted_at |
+| `team_member` | team_id, user_id, role (`member` / `lead`), added_by_user_id, added_at. The primary key is (team_id, user_id) |
 
-- メンバーを外したら行を消す。出し入れの経過は `audit_event` に残す。
-- チームを消したら、そのチームに出た IP の許可(ADR-0059 4章)は効かなくなる。
+- Removing a member deletes the row. The history of additions and removals is kept in `audit_event`.
+- When a team is deleted, the IP permission granted to that team (ADR-0059, section 4) stops working.
 
 ### 4. API
 
-`/api/teams`(認証モードでないときは 404)。一覧(`scope=mine` は自分が入っているチーム、`scope=all` は管理者だけ)、作成・名前の変更・削除(管理者)、詳細(管理者とメンバー。それ以外は 404)、メンバーの追加(メールアドレス)・役割の変更(管理者)・外す。
+`/api/teams` (404 when not in authentication mode). List (`scope=mine` for the teams the user belongs to, `scope=all` for administrators only), create, rename, and delete (administrators), details (administrators and members; 404 for others), and add a member (by email address), change a role (administrators), and remove a member.
 
-### 5. 利用者の選び方
+### 5. Choosing users
 
-- メンバーに足せるのは、一度ログインして `app_user` がある人だけ。メールアドレスで探す。
-- IdP のグループ(`groups` クレーム)からの同期は、今回は作らない。必要になったら、この ADR に足す。
+- Only people who have signed in once and have an `app_user` can be added as members. They are looked up by email address.
+- Syncing from IdP groups (the `groups` claim) is not built this time. If it becomes necessary, it will be added to this ADR.
 
-### 6. 画面
+### 6. Screens
 
-- 管理者設定に「チーム」のページ(`/settings/teams-admin`)を足す。チームの一覧、作成、名前の変更、削除(確認あり)、メンバーと代表者。
-- ユーザー設定に「チーム」のページ(`/settings/teams`)を足す。自分が入っているチームとメンバーを見る。代表者はここでメンバーを出し入れする。
-- どちらも1つの一覧で、チームの行を押すとその下にメンバーを開く。
-- 狭い幅でも一覧と出し入れができること(ADR-0009)。
+- Add a "Teams" page (`/settings/teams-admin`) to the admin settings: the list of teams, creating, renaming, deleting (with confirmation), and members and leads.
+- Add a "Teams" page (`/settings/teams`) to the user settings. Users see the teams they belong to and the members. Leads add and remove members here.
+- Both are a single list. Pressing a team's row opens its members below it.
+- The list, and adding and removing members, must also work at narrow widths (ADR-0009).
 
-### 7. ADR-0025 との関係
+### 7. Relation to ADR-0025
 
-チームに入っても、メンバーどうしの Run や画像はこれまでどおり見えない。チームが効くのは、IP 素材と、その派生物だけ(ADR-0059 6章)。
+Joining a team does not let members see each other's Runs or images; that stays as it is. Teams have an effect only on IP materials and their derivatives (ADR-0059, section 6).
 
 ## Options Considered
 
-### Option A: 許可を人ごとに出す
-**Pros:** 表が1つ減る。
-**Cons:** 異動や増員のたびに許可を出し直す。許可の一覧が人の数だけ長くなり、権利者への説明もしにくい。
+### Option A: Grant permission per person
+**Pros:** One table fewer.
+**Cons:** Permission has to be granted again at every transfer or addition of staff. The list of grants grows with the number of people and is hard to explain to the rights holder.
 
-### Option B: フラットなチーム(採用)
-**Pros:** 作業の実態(案件の班)に合う。許可がチームの単位で読める。
-**Cons:** 部署の階層で許可を継がせたい組織には、チームを並べて作ってもらう必要がある。
+### Option B: Flat teams (adopted)
+**Pros:** Fits how the work is actually done (a group per project). Permission can be read per team.
+**Cons:** Organizations that want permission inherited through a department hierarchy have to create teams side by side.
 
-### Option C: 階層のある組織(会社 > 部署 > チーム)
-**Pros:** 大きな組織の構造をそのまま写せる。
-**Cons:** 許可の継承の規則が要り、範囲の説明が難しくなる。単一組織向けのツールには大きすぎる(ADR-0001)。
+### Option C: A hierarchical organization (company > department > team)
+**Pros:** Mirrors the structure of a large organization as it is.
+**Cons:** Needs rules for inheriting permission, and the scope becomes hard to explain. Too large for a tool aimed at a single organization (ADR-0001).
 
-### Option D: IdP のグループをそのまま使う
-**Pros:** 人の管理が IdP に一本化される。
-**Cons:** IdP によってグループの出し方が違い、IdP の管理者に頼まないと班を作れない。後から同期を足せる形にして、今回は見送る。
+### Option D: Use IdP groups as they are
+**Pros:** People are managed in one place, the IdP.
+**Cons:** IdPs differ in how they expose groups, and a group cannot be made without asking the IdP administrator. Leave room to add syncing later, and pass on it this time.
 
 ## Trade-off Analysis
 
-決め手はユーザーの判断で、フラットにする。許可の単位を人ではなくチームにすることで、異動の手間と許可の一覧の読みやすさを両立する。階層と IdP の同期は、必要になったときに足せるよう、許可の判定を「利用者が入っているチームの集合」を返す1つの関数に集める。
+The deciding factor is the user's decision: teams are flat. Granting permission to teams instead of people reduces the work at transfers and also keeps the list of grants readable. So that a hierarchy and IdP syncing can be added when needed, permission checks go through one function that returns "the set of teams the user belongs to".
 
 ## Consequences
 
-- 管理者設定とユーザー設定に「チーム」のページが加わる。
-- `team`、`team_member` の表が加わる(マイグレーション)。
-- IP の許可(ADR-0059)は、チームか個人に出せる。
-- ADR-0006 の「プロジェクト単位の認可」は作らないまま、チームと IP の許可で置き換える(ADR-0006 に注記)。
+- The admin settings and the user settings gain a "Teams" page.
+- The tables `team` and `team_member` are added (migration).
+- IP permission (ADR-0059) can be granted to a team or a person.
+- The "per-project authorization" of ADR-0006 stays unbuilt and is replaced by teams and IP permission (a note is added to ADR-0006).
 
 ## Action Items
 
-1. [x] `team`、`team_member` とマイグレーション
-2. [x] 管理者の API(作成・変更・削除・代表者)と代表者の API(メンバーの出し入れ)
-3. [x] 利用者が入っているチームを返す関数(`domain/teams.py`)
-4. [x] 管理者設定とユーザー設定の「チーム」のページ
-5. [x] 出し入れと削除を `audit_event` に残す(ADR-0059 7章)
-6. [x] ADR-0006 への注記
+1. [x] `team`, `team_member`, and the migration
+2. [x] The administrators' API (create, change, delete, leads) and the leads' API (adding and removing members)
+3. [x] The function that returns the teams a user belongs to (`domain/teams.py`)
+4. [x] The "Teams" pages in the admin settings and the user settings
+5. [x] Keep additions, removals, and deletions in `audit_event` (ADR-0059, section 7)
+6. [x] The note in ADR-0006

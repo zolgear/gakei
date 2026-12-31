@@ -1,114 +1,114 @@
-# ADR-0050: 入力画像の配置(複数の画像を移動・回転・拡大縮小して1枚の入力にする)
+# ADR-0050: Arranging input images (move, rotate, and scale several images into one input)
 
 **Status:** Proposed
 **Date:** 2026-10-15
 
-2026-10-15 に、ユーザーが次のように指示した。
+On 2026-10-15, the user gave the following directions.
 
-- 入力画像を回転・拡大縮小できる編集画面を作る。複数の Asset を配置して、1つのソースにできる。
-- 用途は、キャラクターの立ち絵やオブジェクトを、ただの参照画像として渡すのではなく、おおよその座標と組み合わせを仮組みしてから、Edit で結合・仕上げをさせること。
-- 正面の絵を好みの角度に変えて置き、そのとおりに生成させる、といった使い方をする。
-- 同日の追加の指示: サイズの変更で、台形(四隅を動かした変形)にもできるようにする。
-- 同日の改訂の指示(v0.8.1 のあと): 四隅の変形は、奥行きの付く射影変換ではなく、2D の面のままの単純な変形にする。射影の変形は残さない。
+- Build an editing screen where input images can be rotated and scaled. Several Assets can be arranged into one source.
+- The purpose is not to pass character art or objects merely as reference images, but to mock up their approximate coordinates and combination first, and then have Edit combine and finish them.
+- It is used, for example, to place a front-facing picture at the desired angle and have the result generated that way.
+- Additional direction on the same day: when resizing, also allow a trapezoid (a distortion made by moving the four corners).
+- Amended direction on the same day (after v0.8.1): the corner distortion should not be a projective transform, which adds depth, but a simple distortion that stays a flat 2D surface. The projective distortion is not kept.
 
-同日、ユーザーがこの ADR を承認した。
+On the same day, the user approved this ADR.
 
 ## Context
 
-- 今の Edit は、複数の入力画像を「参照」として渡せるが、どこに・どの大きさで・どの向きで置くかはプロンプトの言葉でしか伝えられない。仮組みの画像を1枚渡せば、構図をそのまま伝えられる。
-- スケッチ(ADR-0010)は1枚の下地に線を描くだけで、画像の移動・変形は「作らないもの」にしている。ADR-0001 は「高機能な画像編集(レイヤーなど)」を非ゴールにしている。
-- 上描きのスケッチは `asset.source_asset_id` で下地の Asset を1つだけ指す(ADR-0003 6項)。配置の結果は素材が複数なので、この列では表せない。
+- Edit can currently take several input images as "references", but where, at what size, and in what direction to place them can only be conveyed in the words of the prompt. Passing one mocked-up image conveys the composition directly.
+- Sketches (ADR-0010) only draw lines on one base image, and moving and transforming images is listed under "Not built". ADR-0001 makes "advanced image editing (layers and so on)" a non-goal.
+- A sketch drawn over an image points to its single base Asset with `asset.source_asset_id` (ADR-0003 item 6). An arrangement has several source images, so this column cannot represent it.
 
 ## Decision
 
-### 1. 範囲(できること)
+### 1. Scope (what it can do)
 
-画面の名前は「配置」(英語は Arrange)。スケッチと並ぶ、入力画像を作る道具の1つにする。
+The screen is named "配置" in Japanese and "Arrange" in English. It is one of the tools for making input images, alongside Sketch.
 
-- **キャンバス:** 大きさを選ぶ(入力の1枚目の大きさ、または生成のフォームで選んでいるサイズを既定にし、ほかの大きさも選べる)。背景は白か透明。
-- **素材(レイヤー)を足す:** Edit の入力にある画像、ストックから選んだ画像。最大 16 枚(OpenAI の入力の上限と同じ)。
-- **素材ごとの操作:**
-  - 移動(ドラッグ)
-  - 拡大縮小(四隅のハンドル。縦横比は保つ)
-  - 四隅の変形(「変形」に切り替えると、四隅のハンドルを1つずつ動かせる。台形や平行四辺形など、面のまま四隅を引っ張った形にする。奥行きは付けない。凹んだ形やねじれた形にはならないよう、ハンドルの動きを止める)
-  - 回転(回転のハンドル。Shift を押すと 15° 刻み)
-  - 左右反転・上下反転
-  - 重ね順(前面へ・背面へ)、複製、削除
-  - 選んだ素材の位置・倍率・角度は数値でも入力できる
-- **全体:** 元に戻す・やり直す、キャンバスに合わせる、中央に寄せる。
-- **狭い幅(ADR-0009):** タッチでの移動、2本指での拡大縮小と回転、ハンドルの操作ができること。
-- **見る角度の変更(3D)はしない。** 回転は画面の中の回転と、四隅の変形(面のままの変形)まで。正面の絵を横向きにするような角度の変更は、置き方の仮組みを手がかりに、Edit のプロンプトで指示する。docs にプロンプトの例を書く。
-- **描画:** 素材は四隅の4点で表し、双一次(バイリニア)の写像で描く。画像の縦横の位置の割合を、四隅を結ぶ辺に沿ってそのまま当てる写し方で、どの辺の上でも絵の間隔は均等になる(射影変換のように、短い辺の側へ絵が詰まって奥行きが付くことはない)。平行四辺形のときはアフィン変換と同じになる。canvas 2D はこの写像を描けないので、表示も書き出しも WebGL で描き、画素ごとに逆の写像を解く(同じ描画の処理を使い、画面と保存の結果を一致させる)。
-- **描画の改訂(2026-10-15):** 最初は射影変換で描いていたが、台形にすると板を斜めから見たような奥行きが付き、仮組みの感覚に合わなかったため、双一次に改めた。レシピの作り方の版を 2 に上げる(版 1 は射影変換で描いたもの。四隅の座標の形は同じ)。版 1 のレシピを作り直しで開くと、双一次で描き直される。
+- **Canvas:** choose the size (the default is the size of the first input or the size selected in the generation form; other sizes can also be chosen). The background is white or transparent.
+- **Adding source images (layers):** images in the Edit inputs and images chosen from the stock. Up to 16 (the same as OpenAI's input limit).
+- **Operations on each source image:**
+  - Move (drag)
+  - Scale (corner handles; keeps the aspect ratio)
+  - Distort the corners (switching to "Distort" lets each corner handle move on its own. The image becomes a shape with its corners pulled while staying a flat surface, such as a trapezoid or a parallelogram. No depth is added. Handles stop moving before the shape becomes concave or twisted)
+  - Rotate (rotation handle; 15° steps while holding Shift)
+  - Flip horizontally and vertically
+  - Stacking order (bring forward, send backward), duplicate, remove
+  - The position, scale, and angle of the selected source image can also be entered as numbers
+- **Overall:** undo and redo, fit to canvas, center.
+- **Narrow widths (ADR-0009):** moving by touch, scaling and rotating with two fingers, and operating the handles must work.
+- **It does not change the viewing angle (3D).** It goes only as far as rotation within the picture plane and corner distortion (which stays a flat surface). A change of angle such as turning a front-facing picture sideways is described in the Edit prompt, with the mocked-up placement as a cue. The docs will include example prompts.
+- **Drawing:** a source image is represented by its four corner points and drawn with a bilinear mapping. The horizontal and vertical proportions of a position in the image are applied directly along the edges that connect the corners, so the spacing of the picture is even along every edge (unlike a projective transform, the picture is not compressed toward the shorter edge and gains no depth). For a parallelogram it is the same as an affine transform. Canvas 2D cannot draw this mapping, so both the display and the export are drawn with WebGL, which solves the inverse mapping for each pixel (the same drawing code is used so that the screen and the saved result match).
+- **Amended drawing method (2026-10-15):** at first it was drawn with a projective transform, but a trapezoid then gained depth like a board seen at an angle, which did not match the feel of a mock-up, so it was changed to bilinear. The version of the recipe's method goes up to 2 (version 1 was drawn with a projective transform; the format of the corner coordinates is the same). When a version 1 recipe is opened for editing again, it is redrawn with bilinear.
 
-### 2. 作らないもの
+### 2. Not built
 
-素材の切り抜き(トリミング)、背景の除去、曲げる変形(メッシュ・ワープ)、透明度・フィルター、文字・図形、描画(描き足しは、配置の結果に上描きのスケッチで行う)。必要になったら、この ADR を改めてから足す。
+Cutting out (trimming) source images, background removal, bending distortions (mesh, warp), opacity and filters, text and shapes, and drawing (to add drawing, sketch over the finished arrangement). If any becomes necessary, this ADR is amended before adding it.
 
-### 3. 保存
+### 3. Saving
 
-- 書き出しはブラウザで行う(スケッチと同じ)。canvas に素材を描き、1枚の PNG にして `POST /api/assets` に `kind = composite` で送る。同じ要求で、配置の記録(レシピ)を JSON で送る。
-- **レシピ:** キャンバスの大きさと背景、素材ごとの Asset id・キャンバス上の四隅の座標(移動・拡大縮小・回転・変形の結果をこの4点にまとめる)・反転・重ね順、作り方の版。サーバーは画像を描き直さない(描くのはブラウザだけ。レシピは「何をどう置いたか」の記録で、画素の証明ではない)。
-- 新しい表を2つ作る。どちらも追記のみ(ADR-0003 1項)。
-  - `asset_composition`: `asset_id`(主キー)、`recipe`(JSON)、`created_at`。
-  - `asset_composition_source`: `asset_id`、`position`、`source_asset_id`。系列をたどるための索引。`position` は重ね順ではなく、素材を足した順(0 が主たる素材。4章)。
-- **サーバーの検証:** 素材の Asset が見える範囲にあり(ADR-0025。本人のもの)、論理削除されておらず、`mask` でないこと。素材は 1〜16 枚。画像の形式と大きさの上限はスケッチと同じ。
-- **作り直し:** 配置の結果を開くと、レシピから素材を読み込んで続きを編集できる。保存は新しい Asset になる。元の配置がまだどの Run の入力にもなっていなければ、スケッチと同じく置き換える(元を論理削除する。`replaces_asset_id`)。使用済みなら残す(証跡)。素材が論理削除されていて読めないときは、その素材を抜いて開き、そのことを示す。
+- The export is done in the browser (the same as sketches). The source images are drawn on a canvas, made into one PNG, and sent to `POST /api/assets` with `kind = composite`. The same request sends the record of the arrangement (the recipe) as JSON.
+- **Recipe:** the canvas size and background; for each source image, the Asset id, the coordinates of its four corners on the canvas (the results of moving, scaling, rotating, and distorting are combined into these 4 points), flips, and stacking order; and the version of the method. The server does not redraw the image (only the browser draws; the recipe is a record of "what was placed and how", not proof of the pixels).
+- Two new tables are created. Both are append-only (ADR-0003 item 1).
+  - `asset_composition`: `asset_id` (primary key), `recipe` (JSON), `created_at`.
+  - `asset_composition_source`: `asset_id`, `position`, `source_asset_id`. An index for tracing the lineage. `position` is not the stacking order but the order in which the source images were added (0 is the primary source image; section 4).
+- **Server validation:** each source Asset must be in the visible scope (ADR-0025; the user's own), not soft-deleted, and not a `mask`. There must be 1 to 16 source images. The limits on image format and size are the same as for sketches.
+- **Editing again:** opening an arrangement loads the source images from the recipe so that editing can continue. Saving creates a new Asset. If the original arrangement is not yet the input of any Run, it is replaced, the same as sketches (the original is soft-deleted; `replaces_asset_id`). If it has been used, it stays (as a record). When a source image cannot be read because it was soft-deleted, the arrangement opens without that image, and this is indicated.
 
-### 4. 系列(ADR-0003 に 10 項を足す)
+### 4. Lineage (adds item 10 to ADR-0003)
 
-- 配置の結果は、素材の Asset を `asset_composition_source` で指す。系列グラフには、素材から配置の結果へ向かう辺(`composite_source`)を描く。Run は挟まない。
-- **主たる素材:** 素材を足した順の最初(`position = 0`)。系列の木(ADR-0003 5項)はこの辺だけを主たる親として辿り、ほかの素材は Edit の参照の入力と同じく「参照」として描く。編集画面で「主にする」を選べば入れ替えられる(保存前だけ)。
-- 系列の ZIP(ADR-0037)、共有リンク(ADR-0029)、ダウンロードの PNG への埋め込み(ADR-0014)、Mermaid の書き出しにも、上描きのスケッチの `sketch_source` と同じ扱いで辺を入れる。
+- An arrangement points to its source Assets with `asset_composition_source`. The lineage graph draws edges from the source images to the arrangement (`composite_source`). There is no Run in between.
+- **Primary source image:** the first in the order in which they were added (`position = 0`). The lineage tree (ADR-0003 item 5) follows only this edge as the primary parent, and the other source images are drawn as "references", the same as the reference inputs of an Edit. They can be swapped by choosing "Make primary" in the editor (only before saving).
+- The edges are also included in lineage ZIPs (ADR-0037), share links (ADR-0029), the embedding in downloaded PNGs (ADR-0014), and the Mermaid export, in the same way as `sketch_source` for sketches drawn over an image.
 
-### 5. 生成のフォームとのつなぎ
+### 5. Connection to the generation form
 
-- 入力の行(スケッチ・マスクのボタンの並び)に「配置」を置く。開くと、そのときの入力画像をすべて素材として並べた状態から始める(重ならないよう、キャンバスに収めて横に並べる)。
-- 保存すると、配置の結果を入力の1枚目(主たる入力)に置く。素材にした元の画像は、既定では参照として入力に残す(配置で縮めた画像だけでは細部が伝わらないため)。保存のときに「元の画像を入力から外す」を選べる。入力が1枚しか取れないプロバイダー(SD WebUI、ComfyUI)では、配置の結果だけにする。
-- 2026-10-15 追記(ユーザーの指示): ストックとビューアの「配置で開く」は外した。生成の画面ではないところに配置の入口があるのは不自然なため。配置は生成のフォームの入力の行からだけ開く(ストックやビューアの画像は、先に「入力に使う」で入力に入れる)。
-- 2026-10-24 改訂(ユーザーの報告と整理): 配置は、素材を一枚絵にまとめて入力にする使い方。保存すると入力の画像は配置の結果1枚だけになる(素材にした元の画像は、もともと入力にあったものも、配置の中で足したものも残さない)。上の「既定では参照として入力に残す」「元の画像を入力から外す」と、入力が1枚のプロバイダーの特別扱いはやめる。枠と入力画像を分けて入力にする使い方は領域(ADR-0053)が受け持つ。入力に配置の結果(レシピのあるもの)があるときに入力の行の「配置」を押すと、新しく始めずに、その配置を作り直しとして開き直す(複数あれば1枚目に近いもの。保存は3章の作り直しの規則どおり)。新しく始めるときも、配置の結果は素材に入れない(配置の中に配置が入れ子になって素材が分裂していくのを防ぐ)。
-- 2026-10-24 追記(ユーザーの指示): 領域(ADR-0053)と一緒に使える。配置の画面には今の四角を枠と番号で重ねて見せ(書き出しには描かない)、配置を保存して1枚目が入れ替わっても四角は外さない(ADR-0053 1章)。
-- 2026-10-24 追記(ユーザーの指示): 配置は出力の一枚絵の下絵なので、キャンバスの大きさは生成のフォームの出力サイズに従う(サイズが `auto` のときは今までどおり)。
-  - 出力サイズを変えたら、1枚目の配置の結果(レシピのあるもの)を新しい大きさで描き直し、入力の1枚目を差し替える(元が Run に使われていなければ置き換え。3章の作り直しと同じ)。開き直したときも、キャンバスは今の出力サイズで始める。
-  - 大きさを変えるときの素材の置き方: 素材の大きさ(px)は、縦横の倍率の小さい方で拡大縮小し、中心の位置はキャンバスに対する割合のまま移す。四隅の変形・回転・反転はそのまま。領域の四角は割合なので、同じように付いてくる。
+- "Arrange" goes in the input row (where the sketch and mask buttons are). Opening it starts with all the current input images laid out as source images (side by side and fitted onto the canvas so that they do not overlap).
+- Saving puts the arrangement first among the inputs (the primary input). By default, the original images used as sources stay in the inputs as references (because images shrunk in the arrangement alone do not convey the details). When saving, "Remove the original images from the inputs" can be chosen. For providers that take only one input (SD WebUI, ComfyUI), only the arrangement is kept.
+- Added 2026-10-15 (at the user's direction): "Open in Arrange" was removed from the stock and the viewer, because an entry to arranging outside the studio is unnatural. Arranging opens only from the input row of the generation form (images in the stock or the viewer are first added to the inputs with "Use as input").
+- Amended 2026-10-24 (after the user's report and a review of the design): arranging is for combining source images into one picture and using that as the input. Saving leaves only the one arrangement as the input image (the original images used as sources do not stay, whether they were already in the inputs or were added while arranging). "By default ... stay in the inputs as references" and "Remove the original images from the inputs" above, and the special treatment of providers with one input, are dropped. Using boxes and input images separately as inputs is the role of regions (ADR-0053). If the inputs include an arrangement (one with a recipe) when "Arrange" in the input row is pressed, it does not start a new one but reopens that arrangement for editing again (if there are several, the one closest to the first; saving follows the rules for editing again in section 3). When starting a new one, arrangements are not put among the source images either (to prevent arrangements from nesting inside arrangements and the source images from splitting up).
+- Added 2026-10-24 (at the user's direction): it can be used together with regions (ADR-0053). The arranging screen overlays the current boxes as outlines with numbers (they are not drawn in the export), and the boxes are not removed when saving an arrangement replaces the first image (ADR-0053 section 1).
+- Added 2026-10-24 (at the user's direction): an arrangement is a rough layout for the single output picture, so the canvas size follows the output size in the generation form (when the size is `auto`, it works as before).
+  - When the output size changes, the arrangement that is the first input (one with a recipe) is redrawn at the new size and replaces the first input (if the original has not been used in a Run, it is replaced; the same as editing again in section 3). When it is reopened, the canvas also starts at the current output size.
+  - How source images are placed when the size changes: the size (px) of a source image is scaled by the smaller of the horizontal and vertical ratios, and its center keeps the same proportional position on the canvas. Corner distortion, rotation, and flips stay as they are. Region boxes are proportions, so they follow in the same way.
 
-### 6. ほかの機能での扱い
+### 6. Treatment in other features
 
-- **ストック(ADR-0035):** スケッチ・マスクと同じく、既定では出さない。設定「スケッチとマスクをストックに出す」の対象に加え、文言を「スケッチ・マスク・配置」に改める。
-- **レーティング(ADR-0049):** 取り込みのたびに判定する(スケッチと同じ)。素材のレーティングは引き継がない(合わせた結果で判定する)。
-- **埋め込み(ADR-0033)、タイトル・タグ(ADR-0024):** スケッチと同じ扱いにする。
-- **MCP とアシスタント:** 配置を作るツールは作らない(画像を描けないため)。Asset の情報には `kind = composite` が出る。
-- **ADR-0001:** 非ゴール「高機能な画像編集」の但し書きを「マスク用とスケッチ用の簡易ブラシと、入力画像の配置(移動・回転・拡大縮小・反転)のみ作る」に改める。ADR-0010 の「作らないもの」の「画像の移動・変形」に、この ADR への注記を足す。
+- **Stock (ADR-0035):** not shown by default, the same as sketches and masks. It is added to what the setting "Show sketches and masks in Stock" covers, and the wording is changed to "sketches, masks, and arrangements".
+- **Rating (ADR-0049):** judged on every import (the same as sketches). The ratings of the source images are not inherited (the combined result is judged).
+- **Embeddings (ADR-0033), titles and tags (ADR-0024):** treated the same as sketches.
+- **MCP and the assistant:** no tool for making arrangements (they cannot draw images). `kind = composite` appears in the Asset information.
+- **ADR-0001:** the note on the non-goal "advanced image editing" is changed to "only simple brushes for masks and sketches, and arranging input images (move, rotate, scale, flip), are built". A note pointing to this ADR is added to "moving and transforming images" under "Not built" in ADR-0010.
 
 ## Options Considered
 
-| 案 | 判断 |
+| Option | Decision |
 |---|---|
-| A: ブラウザで描いて PNG を送り、レシピも記録する | 採用。スケッチと同じ作り。サーバーに描画の処理を増やさない |
-| B: レシピだけ送り、サーバー(Pillow)で描く | 再現性は高いが、ブラウザの見た目とサーバーの結果を一致させる処理が二重になる。プレビューのためにブラウザでも描くので、結局2回作ることになる |
-| C: スケッチの編集画面にレイヤーと変形を足す | スケッチは下地が1枚の前提で、線の保存(IndexedDB)とも絡む。画面と記録を分けたほうが単純 |
-| D: 素材を `source_asset_id` で1つだけ指す | 素材が複数の場合を表せず、系列から素材が消える |
-| E: 見る角度の変更(3D の回転) | 立体の形が分からないので作れない。画像生成モデルに任せる |
-| F: 四隅の変形を canvas 2D の三角形の分割で近似する | 依存は増えないが、継ぎ目と歪みが出る。WebGL で正確に描く方を採る |
-| G: 四隅の変形を射影変換で描く | 最初はこれを採ったが改めた。斜めから見た面になり、絵が短い辺の側へ詰まる。平面の仮組みには双一次の方が直感に合う。射影を別のモードとして残すことも、作るものを増やすのでしない |
+| A: Draw in the browser, send a PNG, and also record the recipe | Adopted. Built the same way as sketches. Adds no drawing process to the server |
+| B: Send only the recipe and draw on the server (Pillow) | Highly reproducible, but the work of making the browser's look and the server's result match is duplicated. The browser also draws for the preview, so it would end up being built twice |
+| C: Add layers and transforms to the sketch editor | Sketches assume one base image, and this would also get tangled with the storage of lines (IndexedDB). Separate screens and records are simpler |
+| D: Point to only one source image with `source_asset_id` | Cannot represent several source images, and they would disappear from the lineage |
+| E: Change the viewing angle (3D rotation) | Cannot be built because the three-dimensional shape is unknown. Left to the image generation model |
+| F: Approximate the corner distortion by splitting into triangles in canvas 2D | Adds no dependency, but produces seams and distortion. Drawing accurately with WebGL is adopted |
+| G: Draw the corner distortion with a projective transform | Adopted at first, then changed. The surface looks as if seen at an angle, and the picture is compressed toward the shorter edge. Bilinear is more intuitive for a flat mock-up. Keeping projective as a separate mode is also not done, because it adds more to build |
 
 ## Trade-off Analysis
 
-- 仮組みを1枚にすると、構図ははっきり伝わるが、縮めた素材の細部は粗くなる。元の画像を参照として残す既定で補う(入力の枚数と費用は増える)。
-- レシピは記録するが、画素の正本は保存した PNG。レシピから同じ画像が作れることは保証しない(フォントやブラウザの描画の差は無いが、作り方の版で変わりうる)。
+- Making the mock-up one image conveys the composition clearly, but the details of shrunken source images become coarse. The default of keeping the original images as references makes up for this (the number of inputs and the cost go up).
+- The recipe is recorded, but the saved PNG is the authoritative version of the pixels. It is not guaranteed that the same image can be made from the recipe (there are no differences due to fonts or browser rendering, but the version of the method can change the result).
 
 ## Consequences
 
-- Asset の種類が1つ増える(`composite`。列は文字列なのでマイグレーションは表の追加だけ)。種類を列挙している場所(スキーマ、ストックの絞り込み、系列のノード、取り込みと書き出し)を直す。
-- 素材の画像が論理削除されても、配置の結果とレシピは残る(証跡)。
-- 系列に「Run を挟まない、親が複数の辺」が加わる。
-- WebGL を使う最初の編集画面になる(マップの立体表示は別)。WebGL が使えないブラウザでは配置を開けない(そのことを示す)。
+- There is one more kind of Asset (`composite`; the column is a string, so the migration only adds tables). Places that enumerate the kinds (schemas, stock filters, lineage nodes, import and export) are updated.
+- Even if the source images are soft-deleted, the arrangement and the recipe stay (as a record).
+- The lineage gains "edges with several parents and no Run in between".
+- This is the first editor that uses WebGL (the 3D view of the map is separate). In browsers where WebGL is not available, arranging cannot be opened (and this is indicated).
 
 ## Action Items
 
-1. [ ] マイグレーション(`asset_composition`、`asset_composition_source`)、`POST /api/assets` の `kind = composite` とレシピの検証、置き換え。
-2. [ ] 系列(グラフ、木、共有、ZIP、埋め込み、Mermaid)に `composite_source`。
-3. [ ] フロント: 配置の編集画面(キャンバス、ハンドル、タッチ、数値の入力、元に戻す)と書き出し。
-4. [ ] 生成のフォームからの入口と、保存後の入力の並べ方。
-5. [ ] ストックの表示の設定、レーティング・埋め込み・タイトルの扱い。
-6. [ ] docs(`docs/composite-input.md`。プロンプトの例を含む)、ADR-0001・0003・0010 の追記、README。
+1. [ ] Migration (`asset_composition`, `asset_composition_source`), `kind = composite` and recipe validation in `POST /api/assets`, replacement.
+2. [ ] `composite_source` in the lineage (graph, tree, sharing, ZIP, embedding, Mermaid).
+3. [ ] Frontend: the arranging editor (canvas, handles, touch, number input, undo) and export.
+4. [ ] The entry from the generation form, and the order of the inputs after saving.
+5. [ ] The stock display setting, and the treatment of ratings, embeddings, and titles.
+6. [ ] docs (`docs/composite-input.md`, including example prompts), additions to ADR-0001, 0003, and 0010, README.

@@ -1,41 +1,41 @@
-# ADR-0023: MCP サーバー(外部の AI エージェントから GAKEI を操作する)
+# ADR-0023: MCP server (operating GAKEI from external AI agents)
 
 **Status:** Proposed
 **Date:** 2026-09-28
 
-2026-09-28 にユーザーが、ツールの範囲(3章)とアクセストークン方式(2章)を承認し、上限の既定値を 30 件に決めた(5章)。
+On 2026-09-28 the user approved the range of tools (section 3) and the access token method (section 2), and set the default limit to 30 (section 5).
 
 ## Context
 
-Claude Code や Claude Desktop などの AI エージェントは、MCP(Model Context Protocol)のサーバーを登録すると、そのサーバーのツールを呼べる。GAKEI には REST + OpenAPI の API があるが、エージェントに使わせるには、利用者が API の使い方を説明するか、エージェントが OpenAPI を読んで HTTP を組み立てる必要がある。MCP に載せれば、エージェント側の設定 1 つで「GAKEI で画像を生成し、ストックを探し、グループに整理する」ことができる。
+AI agents such as Claude Code and Claude Desktop can call the tools of an MCP (Model Context Protocol) server once that server is registered. GAKEI has a REST + OpenAPI API, but for an agent to use it, either the user has to explain how to use the API, or the agent has to read the OpenAPI schema and build HTTP requests. With MCP, a single setting on the agent's side is enough to "generate images in GAKEI, search the stock, and organize images into groups".
 
-一方で、エージェントは人より速く、繰り返し呼び出す。生成は課金を伴うので、勝手に大量生成されない仕組みが要る。認証モード(ADR-0019)ではブラウザの Cookie でログインするので、エージェント用の認証手段も要る。
+On the other hand, agents call faster than people, and repeatedly. Generation costs money, so there has to be a mechanism that keeps large numbers of images from being generated without anyone intending it. Authentication mode (ADR-0019) signs in with a browser cookie, so agents also need a means of authentication.
 
-Issue [#7](https://github.com/zolgear/gakei/issues/7)。GAKEI の中でエージェントを動かす機能(ホスト側エージェント)は [#8](https://github.com/zolgear/gakei/issues/8) で、この ADR の範囲外。
+Issue [#7](https://github.com/zolgear/gakei/issues/7). Running an agent inside GAKEI (a host-side agent) is [#8](https://github.com/zolgear/gakei/issues/8) and is outside the scope of this ADR.
 
 ## Decision
 
-### 1. 範囲と提供形態
+### 1. Scope and form
 
-- **GAKEI 本体が MCP サーバーになる。** 既存の FastAPI アプリに、Streamable HTTP の MCP エンドポイント `/mcp` を同居させる。別プロセスや stdio のサーバーは作らない。
-- 実装は公式の Python SDK(`mcp`)を使う。セッションを持たないモード(stateless)で動かし、プロセスを再起動してもエージェント側の再接続が要らないようにする。
-- ツールは REST の API を HTTP で呼ばず、REST と同じドメイン関数を直接呼ぶ。検証を二重に書かないよう、REST のハンドラーにある処理(例: Run 作成の検証)はドメイン関数に切り出して両方から使う。
-- **既定は無効。** 管理者設定の「MCP」で有効にしたときだけ `/mcp` が応答する(無効のときは 404)。
+- **GAKEI itself becomes an MCP server.** A Streamable HTTP MCP endpoint, `/mcp`, is hosted in the existing FastAPI app. No separate process or stdio server is made.
+- The implementation uses the official Python SDK (`mcp`). It runs in the mode that keeps no sessions (stateless), so that agents do not need to reconnect after the process restarts.
+- Tools do not call the REST API over HTTP; they directly call the same domain functions as REST. To avoid writing validation twice, processing that is in the REST handlers (for example, validation when creating a Run) is moved into domain functions and used from both.
+- **Disabled by default.** `/mcp` responds only when it has been enabled under "MCP" in the admin settings (404 while disabled).
 
-### 2. 認証
+### 2. Authentication
 
-| モード | `/mcp` の認証 |
+| Mode | Authentication of `/mcp` |
 |---|---|
-| 個人モード(`AUTH_MODE=none`) | なし。REST と同じく暗黙の管理者として動く。待ち受けの既定が `127.0.0.1` であることに頼る |
-| 認証モード(`AUTH_MODE=oidc`) | **アクセストークン**(`Authorization: Bearer <token>`)。Cookie では受けない |
+| Personal mode (`AUTH_MODE=none`) | None. Runs as the implicit administrator, like REST. Relies on the default listening address being `127.0.0.1` |
+| Authentication mode (`AUTH_MODE=oidc`) | **Access token** (`Authorization: Bearer <token>`). Cookies are not accepted |
 
-- アクセストークンは、利用者がユーザー設定で発行する(名前を付ける。値は発行時に 1 回だけ表示)。DB には SHA-256 のハッシュだけを保存し、失効できる。トークンはそれを発行した利用者として動き、Run の実行者(`created_by_user_id`)もその利用者になる。
-- トークンを受け付けるのは `/mcp` だけにする。REST API にトークンを広げるかは、必要になったら決める。
-- DNS リバインディング対策として、`/mcp` は `Origin` ヘッダーがあるとき、次のどちらかに当たらなければ 403 で拒否する(MCP 仕様の推奨)。`Origin` が無い呼び出し(ブラウザ以外のエージェント)は通す。
-  - `PUBLIC_BASE_URL` の origin と一致する。
-  - `Host` ヘッダーと同じ host:port で、ホストが IP アドレスか `localhost`。ホスト名との単純な一致は許さない(リバインディングでは `Origin` と `Host` がどちらも攻撃者のドメイン名になるため)。ホスト名で公開し、ブラウザで動く MCP クライアントを使うときは `PUBLIC_BASE_URL` を設定する。
-  - **2026-10-19 追記:** この判定を REST と共通にした(`app/http_guard.py` の `origin_allowed`。ADR-0019 2章の同日の追記)。REST は全体のミドルウェアで更新系だけを確かめ、`/mcp` は GET を含む全メソッドを引き続き自分で確かめる。`ALLOWED_HOSTS` に載せたホスト名も、IP アドレス・`localhost` と同じく `Host` との一致で許す。個人モードでは、その手前で `Host` 自体を確かめる(知らないホスト名なら 421)。
-- SDK の transport security(Host/Origin の許可リスト)は使わない。LAN の IP で開く使い方があり、待ち受けのホスト名を事前に列挙できないため(2026-09-28 実装時に決定)。
+- Users issue access tokens in the user settings (giving each a name. The value is shown only once, when it is issued). The DB stores only a SHA-256 hash, and tokens can be revoked. A token acts as the user who issued it, and that user also becomes the person who ran the Run (`created_by_user_id`).
+- Only `/mcp` accepts tokens. Whether to extend tokens to the REST API will be decided when it becomes necessary.
+- As a measure against DNS rebinding, when there is an `Origin` header, `/mcp` refuses with 403 unless one of the following applies (recommended by the MCP specification). Calls without `Origin` (agents that are not browsers) are let through.
+  - It matches the origin of `PUBLIC_BASE_URL`.
+  - It has the same host:port as the `Host` header, and the host is an IP address or `localhost`. A plain match on a host name is not allowed (because in rebinding, both `Origin` and `Host` are the attacker's domain name). When GAKEI is published under a host name and used by an MCP client that runs in a browser, set `PUBLIC_BASE_URL`.
+  - **Added 2026-10-19:** this check is now shared with REST (`origin_allowed` in `app/http_guard.py`. See the addition of the same date in ADR-0019, section 2). REST checks only updating requests, in an app-wide middleware, while `/mcp` still checks all methods itself, including GET. Host names listed in `ALLOWED_HOSTS` are also allowed when they match `Host`, like IP addresses and `localhost`. In personal mode, `Host` itself is checked before this (421 for an unknown host name).
+- The SDK's transport security (an allow list for Host/Origin) is not used. Some people open GAKEI by its LAN IP, and the host names it listens on cannot be listed in advance (decided during implementation, 2026-09-28).
 
 ```
 api_token(
@@ -49,168 +49,168 @@ api_token(
 )
 ```
 
-### 3. ツール
+### 3. Tools
 
-| ツール | 内容 |
+| Tool | Content |
 |---|---|
-| `get_capabilities` | 使えるプロバイダー、モデル、パラメーター、サイズ(フォームを組み立てる情報と同じ) |
-| `generate_image` | Generate / Edit の Run を作る。入力は Asset ID(最大 16)、マスクの Asset ID、グループ ID。既定では完了まで待ち(上限あり)、出力を返す |
-| `get_run` | Run の状態と出力。待ち時間を指定して完了を待てる |
-| `cancel_run` | 待機中(queued)の Run を取り消す(REST の取り消しと同じ。実行中の Run は止めない) |
-| `search_assets` | ストックの検索・一覧(キーワード、種類、グループ、件数) |
-| `get_asset` | Asset のメタデータ、主たる親、生成した Run、サムネイル |
-| `upload_image` | 画像を取り込み、Asset にする(エージェント側のローカルの画像を Edit の入力にするため) |
-| `list_prompt_sets` | プロンプトセットの一覧と中身 |
-| `list_groups` / `create_group` / `move_to_group` | グループの一覧、作成、Asset の移動(ADR-0022) |
+| `get_capabilities` | Available providers, models, parameters, and sizes (the same information used to build the form) |
+| `generate_image` | Creates a Generate / Edit Run. The input is Asset IDs (up to 16), the Asset ID of a mask, and a group ID. By default it waits for completion (with an upper limit) and returns the outputs |
+| `get_run` | The state and outputs of a Run. Can wait for completion for a given time |
+| `cancel_run` | Cancels a waiting (queued) Run (the same as canceling in REST. A running Run is not stopped) |
+| `search_assets` | Searches and lists the stock (keyword, kind, group, number of results) |
+| `get_asset` | The metadata of an Asset, its primary parent, the Run that generated it, and a thumbnail |
+| `upload_image` | Imports an image as an Asset (so that a local image on the agent's side can be used as Edit input) |
+| `list_prompt_sets` | The list of prompt sets and their contents |
+| `list_groups` / `create_group` / `move_to_group` | Listing and creating groups, and moving Assets (ADR-0022) |
 
-- **削除と設定の変更は提供しない。** Asset・グループ・プロンプトセットの削除、プロンプトセットの編集、管理者設定の変更は画面で行う。エージェントの誤操作で失うものを作らない。
-- 論理削除済みの Run と Asset は、`get_run` / `get_asset` で `deleted: true` を付けて返す(REST の詳細と同じ。2026-10-06、Issue #82 の食い違いのテストで揃えた)。
-- ツールの説明文には、生成が課金を伴うことを書く。MCP のツール注釈(読み取り専用か、破壊的か)も付ける。
+- **Deleting and changing settings are not provided.** Deleting Assets, groups, and prompt sets, editing prompt sets, and changing the admin settings are done on screen. Nothing should be lost through an agent's mistake.
+- Soft-deleted Runs and Assets are returned by `get_run` / `get_asset` with `deleted: true` (the same as the details in REST. Aligned on 2026-10-06 through the tests for discrepancies in Issue #82).
+- The tool descriptions say that generation costs money. MCP tool annotations (whether a tool is read-only, whether it is destructive) are also added.
 
-### 4. 画像の受け渡し(ADR-0004 との整合)
+### 4. Passing images (consistency with ADR-0004)
 
-- **出力は Asset ID と URL で返す。** URL は原本の `GET /api/assets/{id}/content` と、画面のビューアを指す(`PUBLIC_BASE_URL` があればそれを基に、無ければリクエストの URL を基にする)。認証モードでは、この URL の取得にブラウザのログインが要る(トークンは `/mcp` でしか受けないため)。エージェントは URL を利用者に示すだけで、原本の中身は取得できない。
-- 本文に画像を載せるのは **サムネイル(512px WebP)だけ**。エージェントが結果を目で確かめられるようにするためで、4K の原本やプレビューを base64 で返さない。サムネイルを付けるかはツールの引数で切れる。
-- `upload_image` は base64 の画像を受ける(MCP のツール呼び出しで画像を渡す手段が他にないため)。サーバーでデコードして通常のアップロードと同じ取り込み(`ingest`)を通し、DB に base64 は入れない。大きさの上限は REST のアップロードと同じ。
+- **Outputs are returned as Asset IDs and URLs.** The URLs point to the original, `GET /api/assets/{id}/content`, and to the viewer on screen (based on `PUBLIC_BASE_URL` if set, otherwise on the request URL). In authentication mode, fetching this URL needs a browser sign-in (because tokens are accepted only by `/mcp`). The agent only shows the URL to the user and cannot fetch the contents of the original.
+- The only image placed in the body is a **thumbnail (512px WebP)**. It is there so that the agent can check the result visually. 4K originals and previews are not returned as base64. A tool argument can turn the thumbnail off.
+- `upload_image` accepts a base64 image (because there is no other way to pass an image in an MCP tool call). The server decodes it and runs it through the same ingestion as a normal upload (`ingest`), and no base64 goes into the DB. The size limit is the same as for REST uploads.
 
-### 5. 生成の上限と記録
+### 5. Generation limit and records
 
-- 管理者設定で **MCP 経由で作る Run の上限(1 時間あたりの件数)** を決める。既定は 30 件。0 にすると MCP からの生成を止め、参照系のツールだけ使える。上限を超えた呼び出しは Run を作らずにエラーを返す(REST の 409 と同じく、証跡を汚さない)。上限はインスタンス全体の件数で、利用者ごとではない。削除済みの Run も数え、画面から作った Run は数えない。件数を数えてから Run を作るので、同時に呼ばれると数件超えることがある(厳密な上限ではなく、暴走を止めるための歯止め)。
-- MCP 経由で作った Run には実行元を記録する。`run.origin`(`NULL` は画面、`mcp`)と `run.api_token_id`(認証モードのみ)を足す。作成時に 1 回だけ書く来歴の列で、ADR-0003 の追記のみの規則に従う。Run 詳細に「実行元: MCP」を出す。
+- The admin settings have a **limit on Runs created through MCP (number per hour)**. The default is 30. Setting it to 0 stops generation through MCP, and only the read tools can be used. A call over the limit returns an error without creating a Run (like a 409 in REST, this does not clutter the provenance). The limit is a count for the whole instance, not per user. Deleted Runs are counted too, and Runs created on screen are not. The Run is created after counting, so simultaneous calls can exceed the limit by a few (it is not a strict limit but a brake to stop a runaway).
+- Runs created through MCP record where they came from. `run.origin` (`NULL` is the screen, `mcp`) and `run.api_token_id` (authentication mode only) are added. They are provenance columns written only once, at creation, and follow the append-only rule of ADR-0003. The run details show "Origin: MCP".
 
-### 6. 画面
+### 6. Screens
 
-- **管理者設定 →「MCP」:** 有効/無効、1 時間あたりの上限、接続先 URL、Claude Code での登録例(`claude mcp add --transport http gakei <URL>`)。
-- **ユーザー設定 →「アクセストークン」(認証モードのみ):** 発行(名前を付ける、値は 1 回だけ表示してコピー)、一覧(名前、作成日時、最終使用日時)、失効。
-- **Run 詳細:** 実行元が MCP のとき、その旨を出す。
+- **Admin settings → "MCP":** enabled / disabled, the limit per hour, the URL to connect to, and an example of registering it in Claude Code (`claude mcp add --transport http gakei <URL>`).
+- **User settings → "Access tokens" (authentication mode only):** issue (give it a name; the value is shown only once, to be copied), list (name, creation date and time, last used date and time), and revoke.
+- **Run details:** when a Run came from MCP, say so.
 
-### 7. 使ってみたフィードバックによる改訂(2026-09-28、ユーザー承認)
+### 7. Amendments based on feedback from actual use (2026-09-28, approved by the user)
 
-Issue #7 のコメントで、実際に使って困った点が報告された。対応を次のとおり決め、上の各章の記述より優先する。
+Comments on Issue #7 reported problems found in actual use. The responses were decided as follows, and they take precedence over the sections above.
 
-1. **生成はすぐ返す。**
-   - `generate_image` は、Run を登録したらすぐ `run_id` と状態を返す(既定で完了を待たない)。
-   - 完了は `get_run(wait_seconds)` で待つ。1 回の待ちは最大 25 秒程度に区切り、一般的な MCP クライアントのタイムアウトより短くする。
-   - 自分が作った最近の Run を探せる `list_runs` を足す。実行元(`origin`)、作成時刻(`since`)、状態で絞り込める。~~既定は自分が作った Run だけ(`created_by=me`)で、`anyone` を指定すれば全員の Run も返す(閲覧範囲は全員全件。ADR-0019)。~~ 2026-09-28 に ADR-0025 で改めた: `created_by` 引数はなくし、常に自分(トークンの持ち主)が作った Run だけを返す。他のツールも、トークンの持ち主に見えるものだけを扱う。
-   - `idempotency_key` は入れない。すぐに `run_id` を返すので、タイムアウトしたから再実行して二重に生成する、という事態がほぼ起きないため。
-2. **アップロード用の URL を発行する。**
-   - `create_upload_url` を足す。10 分間、1 回限り有効なアップロード URL を返す。クライアントは curl などで画像の本文をそのまま送る。
-   - 取り込みは通常のアップロードと同じ(`ingest`)。作成者は URL を発行した利用者になる。
-   - 未使用の URL は DB に置き、期限が過ぎたら無効にする。
-   - URL は推測できないトークンを含み、DB にはそのハッシュだけを保存する。
-   - 取り込みに失敗した(画像でない、大きすぎる)ときは URL を使用済みにせず、期限内なら送り直せる(実装時に決定)。
-   - base64 の `upload_image` は、小さい画像向けに残す。
-   - `upload_from_url`(サーバーが指定の URL を取りに行く)は作らない。LAN 内の任意の URL に届く穴(SSRF)になるため。
-3. **画像の本体もトークンで取れるようにする。**
-   - `GET /api/assets/{id}/content` は、Cookie に加えてアクセストークン(`Authorization: Bearer`)も受け付ける。
-   - 受け付けるのは画像の本体を取るこの GET だけで、他の REST API には広げない。2 章の「トークンは `/mcp` だけ」を、この範囲で改める。
-   - MCP が無効のときは、この GET でもトークンを受け付けない(トークンは MCP のためのもの。実装時に決定)。
-   - 期限つきの署名付き URL は採らない。URL が漏れると誰でも開けるため。トークンなら、今ある失効の仕組みで止められる。
-4. **透過の情報を返す。** `get_asset` に `has_alpha` と、透過ピクセル(alpha < 255)の割合を足す。
-5. **size の指定場所を明記する。** `get_capabilities` とツールの説明に、`size` は `params.size` に入れると書く。
-6. **料金の目安と、上限の残りを返す。**
-   - `estimate_cost(provider, model, params, n)` を足す。既存の料金の目安(画面の見積もりと同じ計算)を使う。
-   - Run の結果には、分かる場合だけ料金の目安を入れる。
-   - 生成系と Run の結果に、1 時間の上限の残り回数を入れる。
+1. **Generation returns immediately.**
+   - `generate_image` returns the `run_id` and the state as soon as the Run is registered (by default it does not wait for completion).
+   - Completion is awaited with `get_run(wait_seconds)`. One wait is limited to about 25 seconds at most, shorter than the timeout of typical MCP clients.
+   - `list_runs` is added, for finding recent Runs one has created. It can be filtered by where the Run came from (`origin`), creation time (`since`), and state. ~~By default it returns only Runs one has created (`created_by=me`), and with `anyone` it also returns everyone's Runs (everyone can view everything. ADR-0019).~~ Changed on 2026-09-28 by ADR-0025: the `created_by` argument was removed, and it always returns only Runs created by oneself (the owner of the token). The other tools, too, handle only what the owner of the token can see.
+   - `idempotency_key` is not added. The `run_id` is returned immediately, so it hardly ever happens that a timeout leads to running again and generating twice.
+2. **Issue a URL for uploads.**
+   - `create_upload_url` is added. It returns an upload URL that is valid for 10 minutes and for a single use. The client sends the body of the image as it is, with curl or similar.
+   - The import is the same as a normal upload (`ingest`). The creator is the user who issued the URL.
+   - Unused URLs are kept in the DB and become invalid when they expire.
+   - The URL contains an unguessable token, and the DB stores only its hash.
+   - If the import fails (not an image, too large), the URL is not marked as used, and the image can be sent again before the expiry (decided during implementation).
+   - The base64 `upload_image` stays, for small images.
+   - `upload_from_url` (the server fetches a given URL) is not built, because it would be a hole that reaches any URL inside the LAN (SSRF).
+3. **Let the image itself be fetched with a token.**
+   - `GET /api/assets/{id}/content` accepts an access token (`Authorization: Bearer`) in addition to the cookie.
+   - Only this GET, which fetches the image itself, accepts it; it is not extended to other REST APIs. "Only `/mcp` accepts tokens" in section 2 is amended to this extent.
+   - While MCP is disabled, this GET does not accept tokens either (tokens are for MCP. Decided during implementation).
+   - Signed URLs with an expiry are not adopted, because anyone can open the URL if it leaks. A token can be stopped with the existing revocation mechanism.
+4. **Return information about transparency.** `has_alpha` and the proportion of transparent pixels (alpha < 255) are added to `get_asset`.
+5. **State where size is specified.** `get_capabilities` and the tool description say that `size` goes in `params.size`.
+6. **Return an estimate of the cost, and what remains of the limit.**
+   - `estimate_cost(provider, model, params, n)` is added. It uses the existing cost estimate (the same calculation as the estimate on screen).
+   - Run results include a cost estimate only when it is known.
+   - The results of generation tools and Runs include how many remain of the hourly limit.
 
-### 8. エージェントが画像を見る・原本を取り出す(2026-09-29、ユーザー承認)
+### 8. Letting agents see images and take out originals (2026-09-29, approved by the user)
 
-Claude Desktop(mcp-remote 経由)で使ったところ、Claude が生成画像を見られなかった。URL を GET できた場合もあったが、次の場合は取れない。
+When GAKEI was used from Claude Desktop (through mcp-remote), Claude could not see the generated images. In some cases it could GET the URL, but not in the following cases.
 
-- Claude がクラウド側で動く道具(Web の取得、クラウドのコード実行)で取りに行った場合。LAN の中の GAKEI には届かない。
-- 認証モードの場合。トークンは mcp-remote の設定の中にあり、エージェント(モデル)は知らないので `Authorization` を付けられない。
+- When Claude fetches it with a tool that runs in the cloud (web fetch, code execution in the cloud). It cannot reach a GAKEI inside the LAN.
+- In authentication mode. The token is in the mcp-remote configuration, and the agent (the model) does not know it, so it cannot add `Authorization`.
 
-また、Claude が見る必要がなくても、加工のために原本が要る場合がある。そこで、見るための経路と、原本を取り出すための経路を分けて用意する。4 章と 7 章の記述より優先する。
+Also, even when Claude does not need to see the image, the original is sometimes needed for further processing. So a path for seeing and a path for taking out the original are provided separately. This takes precedence over sections 4 and 7.
 
-1. **`get_image(asset_id, size)` を足す(見るため)。**
-   - 画像を MCP の応答の本文(`ImageContent`)に載せて返す。MCP がつながっていれば、どこで動くエージェントでも見られる。
-   - `size` は長辺 1568px(既定。Claude が画像を細かく見られる上限)と 512px から選ぶ。元の画像がそれより小さければ拡大しない。
-   - 透過のある画像は PNG、それ以外は JPEG で返す。応答が約 1MB を超えないよう、JPEG は品質を、PNG は大きさを下げて収める(Claude Desktop は大きすぎるツールの結果を受け取らないため)。
-   - 4K の原本を本文に載せないことは変えない(4 章)。
-2. **サムネイルを JPEG / PNG で返す。** 各ツールに付ける 512px のサムネイルは、WebP ではなく 1. と同じ規則で JPEG / PNG にする。WebP を扱えないクライアントがあるため。
-3. **`create_download_url(asset_id)` を足す(原本を取り出すため)。**
-   - 10 分間、1 回限り有効な、原本のダウンロード URL を返す。`Authorization` は要らないので、エージェントがトークンを知らなくても、ローカルで動く道具(curl など)で取れる。
-   - アップロード用の URL(7 章 2.)と同じ作りにする。URL は推測できないトークンを含み、DB にはそのハッシュだけを保存する。期限切れと使用済みは 404 にする。
-   - 取得の時点でも、発行した利用者に見える Asset か(ADR-0025)と、MCP が有効かを確かめる。
-   - 応答は原本の `GET /api/assets/{id}/content?variant=original&download=1` と同じ(PNG なら系列情報の埋め込み。ADR-0014)。
-   - 7 章 3. で「期限つきの署名付き URL は採らない」としたのは、長く使える URL が漏れると誰でも開けるためだった。この URL は 10 分・1 回限りに絞り、アップロード用の URL と同じ程度の危険にとどめる。
-4. **説明を直す。** MCP の説明(instructions)とツールの説明に、次のことを書く。
-   - 返す URL は、利用者がブラウザで開くためのもの。エージェントがクラウドで動く道具から取りに行っても、LAN の中の GAKEI には届かない。
-   - 画像を見るには `get_image` を使う。加工のための原本は `create_download_url` で URL を得て、ローカルで動く道具で取る。
-   - GAKEI が LAN の中にある限り、クラウドで動くコード実行に原本を渡す方法はない(MCP の応答に大きさの上限があるため)。この制約は `docs/mcp.md` にも書く。
+1. **Add `get_image(asset_id, size)` (for seeing).**
+   - It returns the image in the body of the MCP response (`ImageContent`). As long as MCP is connected, an agent can see it wherever it runs.
+   - `size` is chosen from 1568px on the long side (the default, and the upper limit at which Claude can see an image in detail) and 512px. If the source image is smaller, it is not enlarged.
+   - Images with transparency are returned as PNG, others as JPEG. To keep the response under about 1 MB, the quality is lowered for JPEG and the dimensions for PNG (because Claude Desktop does not accept tool results that are too large).
+   - 4K originals are still not placed in the body (section 4).
+2. **Return thumbnails as JPEG / PNG.** The 512px thumbnail attached by each tool is JPEG / PNG under the same rules as item 1, instead of WebP, because some clients cannot handle WebP.
+3. **Add `create_download_url(asset_id)` (for taking out the original).**
+   - It returns a download URL for the original that is valid for 10 minutes and for a single use. `Authorization` is not needed, so even if the agent does not know the token, a tool that runs locally (curl or similar) can fetch it.
+   - It is made the same way as the upload URL (section 7, item 2). The URL contains an unguessable token, and the DB stores only its hash. Expired and used URLs return 404.
+   - At the time of the fetch, too, GAKEI checks that the user who issued the URL can see the Asset (ADR-0025) and that MCP is enabled.
+   - The response is the same as `GET /api/assets/{id}/content?variant=original&download=1` for the original (for a PNG, lineage is embedded. ADR-0014).
+   - Section 7, item 3 said "signed URLs with an expiry are not adopted" because anyone could open a long-lived URL if it leaked. This URL is limited to 10 minutes and a single use, which keeps the risk at about the same level as the upload URL.
+4. **Correct the descriptions.** The MCP description (instructions) and the tool descriptions say the following.
+   - The URLs returned are for the user to open in a browser. If the agent tries to fetch them with a tool that runs in the cloud, it cannot reach a GAKEI inside the LAN.
+   - To see an image, use `get_image`. For an original to process, get a URL with `create_download_url` and fetch it with a tool that runs locally.
+   - As long as GAKEI is inside the LAN, there is no way to pass an original to code execution in the cloud (because MCP responses have a size limit). This constraint is also written in `docs/mcp.md`.
 
-### 9. 系列を Mermaid のグラフで返す(2026-09-29、ユーザーの依頼による試み)
+### 9. Returning the lineage as a Mermaid graph (2026-09-29, a trial at the user's request)
 
-エージェントが GAKEI のノード(Asset と Run の二部グラフ。ADR-0003)と、画像どうしの関係(どの画像を元に、どの Run で作ったか)を理解しやすいよう、結果に Mermaid 形式の系列グラフを付ける。
+To make it easier for agents to understand GAKEI's nodes (the bipartite graph of Assets and Runs. ADR-0003) and the relations between images (which image was the source, and which Run made it), a lineage graph in Mermaid format is attached to results.
 
-- `get_run`(`generate_image` の結果を含む)と `get_asset` の結果に、`lineage_mermaid`(Mermaid の `flowchart` の文字列)を足す。
-  - `get_run`: その Run の入力 Asset(の祖先を数世代)→ Run → 出力 Asset。
-  - `get_asset`: その Asset の祖先と子孫を数世代。
-- グラフは画面の系列グラフと同じ探索(`build_asset_lineage`)から作り、見える範囲(ADR-0025)も同じ。世代数とノード数に小さな上限を設け、打ち切ったときはグラフの中に注記する。
-- Asset と Run は形を変えて描き分け、辺には入力の役割(主たる親、参照、マスク)を書く。ノードのラベルには短い ID と要点(Asset は種類と大きさ、Run は操作・モデル・プロンプトの冒頭)を書き、完全な ID はコメント行(`%%`)で対応を示す。エージェントが ID をそのまま次のツール(`generate_image` の `input_asset_ids` など)に渡せるようにするため。
-- 引数で付けないこともできる(既定は付ける)。
+- `lineage_mermaid` (a string with a Mermaid `flowchart`) is added to the results of `get_run` (including the result of `generate_image`) and `get_asset`.
+  - `get_run`: the input Assets of the Run (and a few generations of their ancestors) → Run → output Assets.
+  - `get_asset`: a few generations of ancestors and descendants of the Asset.
+- The graph is made with the same traversal as the lineage graph on screen (`build_asset_lineage`), with the same visibility (ADR-0025). The number of generations and nodes has a small limit, and when the graph is cut off, a note in the graph says so.
+- Assets and Runs are drawn with different shapes, and edges carry the role of the input (primary parent, reference, mask). Node labels have a short ID and the main points (for an Asset, its kind and size; for a Run, the operation, the model, and the beginning of the prompt), and comment lines (`%%`) map them to the full IDs. This is so that the agent can pass an ID straight to the next tool (such as `input_asset_ids` of `generate_image`).
+- An argument can leave it out (it is attached by default).
 
-### 10. 文章での検索と似た画像(2026-10-03 追記、ADR-0033)
+### 10. Search by text and similar images (added 2026-10-03, ADR-0033)
 
-- `search_assets` に `mode`(`keyword` / `semantic`、既定 `keyword`)を足す。`semantic` は画像の埋め込みで、意味の近い順に返す。
-- 読み取り専用のツール `find_similar_assets`(`asset_id`、`limit`)を足す。
-- 見える範囲(ADR-0025)は REST と同じ。埋め込みを無効にしている間は、`get_capabilities` で使えないことを返し、`semantic` と `find_similar_assets` はエラーを返す。
+- `mode` (`keyword` / `semantic`, default `keyword`) is added to `search_assets`. `semantic` uses image embeddings and returns results in order of closeness in meaning.
+- A read-only tool, `find_similar_assets` (`asset_id`, `limit`), is added.
+- The visibility (ADR-0025) is the same as in REST. While embeddings are disabled, `get_capabilities` reports that they cannot be used, and `semantic` and `find_similar_assets` return an error.
 
-### 11. アクセストークンの有効期限と、読み取り専用のトークン(2026-10-06、Issue #82)
+### 11. Expiry of access tokens, and read-only tokens (2026-10-06, Issue #82)
 
-アクセストークンは、失効させるまで無期限で、発行した利用者ができることをすべてできる。エージェントに渡したトークンが漏れたり、閲覧だけさせたいエージェントが生成(課金)してしまったりするのを抑えるため、発行のときに期限と権限を選べるようにする。2 章の表とトークンの記述より、この章を優先する。
+An access token has no expiry until it is revoked, and it can do everything the user who issued it can do. To limit the harm when a token given to an agent leaks, or when an agent that should only view things generates (and costs money), an expiry and a permission can be chosen when a token is issued. This section takes precedence over the table and the description of tokens in section 2.
 
-1. **有効期限を選ぶ。**
-   - 発行のときに **30 日 / 90 日(既定)/ 1 年 / 無期限** から選ぶ。
-   - 期限を過ぎたトークンは、失効したトークンと同じく受け付けない(`/mcp` と画像の本体の GET の両方で 401)。応答の文言は、期限切れであることが分かるものにする。
-   - 期限は発行のときに決め、後から延ばさない。延ばしたいときは新しいトークンを発行する(値を入れ替える機会にするため)。
-   - この章より前に発行したトークンは無期限のまま扱う。
-   - 一覧に期限を出す。期限切れのトークンも、失効させるまでは一覧に「期限切れ」と出す。
-2. **権限を選ぶ。**
-   - 発行のときに **すべて(既定)/ 読み取りのみ** から選ぶ。この章より前に発行したトークンは「すべて」。
-   - 読み取りのみのトークンで使えるツールは次のとおり。どれも GAKEI のデータを変えない。
-     - `get_capabilities`、`estimate_cost`、`get_run`、`list_runs`、`search_assets`、`find_similar_assets`、`get_asset`、`get_image`、`list_prompt_sets`、`list_groups`
-     - `create_download_url`(1 回限りの URL の行を作るが、原本を読み出すためのもの)
-   - 使えないツールは、`generate_image`、`cancel_run`、`upload_image`、`create_upload_url`、`create_group`、`move_to_group`。読み取りのみのトークンでは `tools/list` に出さず、呼ばれてもツールのエラーにする(一覧から外せなくても、拒否は必ず行う)。新しくツールを足すときは、どちらに入れるかを決める(既定は「すべて」のトークンだけ)。
-   - 画像の本体の GET(7 章 3.)は、読み取りのみのトークンでも使える。
-3. **記録と表示。**
-   - `api_token` に `expires_at`(NULL は無期限)と `scope`(`full` / `read`)を足す。どちらも発行のときに 1 回だけ書く。
-   - ユーザー設定の「アクセストークン」の発行欄に期限と権限を足し、一覧に両方を出す。
-   - トークンで発行したアップロード URL・ダウンロード URL は、使う時点でもトークンが有効(失効も期限切れもしていない)かを確かめる(今の失効の確かめ方と同じ)。
-4. **個人モードは変えない。** 個人モード(`AUTH_MODE=none`)はトークンを使わないので、この章の対象外。生成を止めたいときは、今までどおり 1 時間あたりの上限を 0 にする(5 章)。
+1. **Choose an expiry.**
+   - When issuing, choose from **30 days / 90 days (default) / 1 year / Never**.
+   - A token past its expiry is not accepted, the same as a revoked token (401 both for `/mcp` and for the GET of the image itself). The text of the response makes clear that the token has expired.
+   - The expiry is decided when the token is issued and is not extended later. To extend it, issue a new token (so that there is an occasion to replace the value).
+   - Tokens issued before this section existed are still treated as having no expiry.
+   - The list shows the expiry. Expired tokens stay in the list, marked "Expired", until they are revoked.
+2. **Choose a permission.**
+   - When issuing, choose from **Full (default) / Read-only**. Tokens issued before this section existed are "Full".
+   - The following tools can be used with a read-only token. None of them changes GAKEI's data.
+     - `get_capabilities`, `estimate_cost`, `get_run`, `list_runs`, `search_assets`, `find_similar_assets`, `get_asset`, `get_image`, `list_prompt_sets`, `list_groups`
+     - `create_download_url` (it creates a row for a single-use URL, but it is for reading the original)
+   - The tools that cannot be used are `generate_image`, `cancel_run`, `upload_image`, `create_upload_url`, `create_group`, and `move_to_group`. With a read-only token they are not listed in `tools/list`, and calling one returns a tool error (even if a tool cannot be removed from the list, the refusal always happens). When a new tool is added, decide which side it belongs to (by default, only "Full" tokens).
+   - The GET of the image itself (section 7, item 3) can also be used with a read-only token.
+3. **Records and display.**
+   - `expires_at` (NULL means no expiry) and `scope` (`full` / `read`) are added to `api_token`. Both are written only once, when the token is issued.
+   - The expiry and the permission are added to the issuing form under "Access tokens" in the user settings, and both are shown in the list.
+   - For upload URLs and download URLs issued with a token, GAKEI also checks at the time of use that the token is valid (neither revoked nor expired), the same way revocation is checked now.
+4. **Personal mode does not change.** Personal mode (`AUTH_MODE=none`) does not use tokens, so this section does not apply to it. To stop generation, set the hourly limit to 0, as before (section 5).
 
 ## Options Considered
 
-### Option A: 別プロセスの MCP サーバー(stdio)が REST API を呼ぶ
-**Pros:** 本体に手を入れない。エージェントの PC で動くので、ローカルのファイルパスを直接読める。
-**Cons:** 配布物が 1 つ増え、利用者が Python 環境や設定を用意する必要がある。REST を呼ぶための認証(トークン)は結局要る。GAKEI をサーバーに置いた場合も、各 PC にインストールが要る。
+### Option A: An MCP server in a separate process (stdio) calls the REST API
+**Pros:** GAKEI itself is not touched. It runs on the agent's PC, so it can read local file paths directly.
+**Cons:** There is one more thing to distribute, and users have to prepare a Python environment and configuration. Authentication (a token) for calling REST is needed anyway. Even when GAKEI is on a server, it has to be installed on each PC.
 
-### Option B: 本体に Streamable HTTP の `/mcp` を同居(採用)
-**Pros:** 追加のインストールが要らず、URL を登録するだけで使える。ドメイン関数を直接呼べるので、検証や記録が画面と同じになる。
-**Cons:** エージェント側のローカルの画像は base64 で送る必要がある。本体の依存に `mcp` が加わる。
+### Option B: Host a Streamable HTTP `/mcp` in GAKEI itself (adopted)
+**Pros:** No additional installation; registering the URL is all it takes. Domain functions can be called directly, so validation and records are the same as on screen.
+**Cons:** Local images on the agent's side have to be sent as base64. `mcp` is added to GAKEI's dependencies.
 
-### 認証: MCP 仕様の OAuth か、アクセストークンか
-MCP 仕様は OAuth 2.1 による認可を定めていて、エージェントがブラウザでログインしてトークンを得られる。ただし GAKEI が認可サーバー(または IdP の前段)として振る舞う必要があり、対応しているエージェントも限られる。まずはどのエージェントでも使える固定のアクセストークンにし、OAuth は必要になったら足す。
+### Authentication: OAuth from the MCP specification, or access tokens
+The MCP specification defines authorization with OAuth 2.1, and an agent can get a token by having the user sign in with a browser. However, GAKEI would have to act as an authorization server (or as a front for the IdP), and only some agents support it. Start with fixed access tokens, which any agent can use, and add OAuth when it becomes necessary.
 
 ## Trade-off Analysis
 
-決め手は「利用者が何もインストールせずに使えること」で、Option B を採る。代わりにローカルの画像は base64 で送ることになるが、生成の入力に使う画像は多くない。課金の暴走は、既定無効・時間あたりの上限・実行元の記録の 3 つで抑える。削除を提供しないのは、MCP の誤操作は画面の誤操作より起きやすく、気づきにくいため。
+The deciding factor is "that users can use it without installing anything", so Option B is adopted. In exchange, local images are sent as base64, but not many images are used as input for generation. Runaway costs are held down by three things: being disabled by default, the hourly limit, and recording where a Run came from. Deletion is not provided because mistakes through MCP happen more easily than mistakes on screen and are harder to notice.
 
 ## Consequences
 
-- エージェントから GAKEI の生成とストックを使える。生成物は画面から作ったものと同じく系列と証跡に残る。
-- 依存に `mcp` が加わる。
-- 認証モードにアクセストークン(`api_token`)が加わる。漏れたトークンは失効で止める。
-- Run に `origin` と `api_token_id` が加わる(既存の Run は `NULL` = 画面)。
+- Agents can use GAKEI's generation and stock. What they generate stays in the lineage and the provenance, the same as what is made on screen.
+- `mcp` is added to the dependencies.
+- Authentication mode gains access tokens (`api_token`). A leaked token is stopped by revoking it.
+- Runs gain `origin` and `api_token_id` (existing Runs are `NULL` = the screen).
 
 ## Action Items
 
-1. [x] Run 作成の検証を REST のハンドラーからドメイン関数に切り出す
-2. [x] `/mcp`(Streamable HTTP、stateless)とツール、有効/無効と上限の管理者設定
-3. [ ] `api_token` とユーザー設定のアクセストークン画面(認証モード)
-4. [ ] `run.origin` / `run.api_token_id` と Run 詳細の表示
-5. [x] `docs/mcp.md`(接続方法。Claude Code と Claude Desktop の例)と README への一文
-6. [x] 7 章の改訂(すぐ返す生成と `list_runs`、アップロード URL、画像本体のトークン認証、透過の情報、size の説明、料金の見積もりと上限の残り)
-7. [x] 8 章(`get_image`、サムネイルの JPEG / PNG 化、`create_download_url`、説明の修正)
-8. [x] 9 章(`lineage_mermaid`)
-9. [x] 11 章(アクセストークンの有効期限と、読み取り専用のトークン)
+1. [x] Move the validation for creating Runs from the REST handler into a domain function
+2. [x] `/mcp` (Streamable HTTP, stateless) and the tools, and the admin settings for enabling / disabling and the limit
+3. [ ] `api_token` and the access token screen in the user settings (authentication mode)
+4. [ ] `run.origin` / `run.api_token_id` and showing them in the run details
+5. [x] `docs/mcp.md` (how to connect, with examples for Claude Code and Claude Desktop) and a sentence in the README
+6. [x] The amendments in section 7 (generation that returns immediately and `list_runs`, upload URLs, token authentication for the image itself, transparency information, the description of size, cost estimates and what remains of the limit)
+7. [x] Section 8 (`get_image`, thumbnails as JPEG / PNG, `create_download_url`, corrected descriptions)
+8. [x] Section 9 (`lineage_mermaid`)
+9. [x] Section 11 (expiry of access tokens, and read-only tokens)
