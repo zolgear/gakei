@@ -2,117 +2,127 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## 何を作っているか
+## What we are building
 
-GAKEI は、OpenAI の画像 API(Generate / Edit)をセルフホストで使うための Web ツール。生成・編集のフォーム、4K ビューア、マスクとスケッチ、実行履歴、系列(リネージ)、プロンプトセット、任意の OIDC 認証と管理者ロール、Docker イメージ(GHCR)を持つ。`backend/`(FastAPI + SQLAlchemy。メタデータは既定 SQLite、`DATABASE_URL` で PostgreSQL も選べる。ADR-0027、`docs/postgresql.md`。画像は既定でローカル FS の `data/`、`STORAGE_BACKEND` で Azure Blob / S3 互換も選べる。ADR-0028、`docs/object-storage.md`)と `frontend/`(React + TypeScript + Vite の SPA。ビルド成果物を FastAPI が配信)から成る。名前は GAKEI(表示は大文字。パッケージ名や localStorage のキーなどの識別子は小文字の `gakei`)。
+GAKEI is a self-hosted web tool for OpenAI's image API (Generate / Edit). It has generation and editing forms, a 4K viewer, masks and sketches, run history, lineage, prompt sets, optional OIDC authentication with an admin role, and a Docker image (GHCR). It consists of `backend/` (FastAPI + SQLAlchemy. Metadata is in SQLite by default; `DATABASE_URL` switches to PostgreSQL. ADR-0027, `docs/postgresql.md`. Images are on the local FS under `data/` by default; `STORAGE_BACKEND` switches to Azure Blob or S3-compatible storage. ADR-0028, `docs/object-storage.md`) and `frontend/` (a React + TypeScript + Vite SPA whose build output is served by FastAPI). The name is GAKEI (uppercase when displayed; identifiers such as package names and localStorage keys use lowercase `gakei`).
 
-設計判断は `docs/adr/` にある。作業を始める前に `docs/adr/README.md`(一覧)を読み、作業に関連する ADR を読む。Azure での組織向けホスティング(ADR-0002〜0007)は設計だけで未着手。
+Design decisions are in `docs/adr/`. Before starting work, read `docs/adr/README.md` (the index) and the ADRs related to the task. Hosting for organizations on Azure (ADR-0002 to 0007) is designed but not started.
 
-## コマンド
+## Language
 
-利用者向けの起動(リポジトリ直下。ADR-0012):
+English is the primary language of this repository (ADR-0015, amended 2026-12-31).
+
+- **Commit messages, PR titles, and PR descriptions:** English. Keep the type prefixes (`feat:`, `fix:`, `docs:`, `chore:`).
+- **Code comments and docstrings, including tests:** write new ones in English.
+- **Docs, including ADRs:** write new files in English.
+- **Existing Japanese text is migrated gradually.** When you change a comment, rewrite that comment in English. When you make a small edit to a Japanese document, keep it in Japanese; do not leave a document half translated. Translate a document as a whole, in a commit that only translates. Do not mass-translate unrelated files as part of another change.
+- **UI strings and server messages** are not affected: they stay in Japanese and English, with Japanese as the source (see "Structure").
+
+## Commands
+
+Starting GAKEI as a user would (from the repository root. ADR-0012):
 
 ```bash
-./run.sh [--port P] [--data-dir DIR] [--no-browser]   # Windows は run.bat。uv を用意し、backend/app/launch.py がフロントを必要なときだけビルドしてから起動する
-FAKE_PROVIDER=1 DATA_DIR=$(mktemp -d) PORT=8792 ./run.sh --no-browser   # 確認用(課金なし、実データに触れない)
+./run.sh [--port P] [--data-dir DIR] [--no-browser]   # run.bat on Windows. Sets up uv; backend/app/launch.py builds the frontend only when needed, then starts the server
+FAKE_PROVIDER=1 DATA_DIR=$(mktemp -d) PORT=8792 ./run.sh --no-browser   # for checking (no charges, does not touch real data)
 ```
 
-バックエンド(`backend/`、uv 管理、Python 3.12):
+Backend (`backend/`, managed with uv, Python 3.12):
 
 ```bash
-uv run pytest -q                          # 全テスト(-n auto で並列)
-uv run pytest -q tests/test_lineage.py    # 1ファイル
-uv run pytest -q -k cancel                # 名前で絞る
+uv run pytest -q                          # all tests (-n auto to parallelize)
+uv run pytest -q tests/test_lineage.py    # one file
+uv run pytest -q -k cancel                # filter by name
 uv run ruff check . && uv run ruff format --check .
-uv run python -m app                      # 起動(.env の HOST / PORT / OPENAI_BASE_URL などを使う。既定は 127.0.0.1:8000)
-FAKE_PROVIDER=1 DATA_DIR=$(mktemp -d) uv run python -m app   # 課金なしで起動(ダミー画像)
-uv run python -m app.tools.export_openapi <出力パス>        # サーバーを立てずに OpenAPI を書き出す
-uv run python -m app.tools.export_mod_schema <出力パス|->  # Mod の契約の JSON Schema を書き出す(ADR-0051。docs/mods.md)
-uv run python -m app.tools.third_party_notices <出力パス|->  # 第三者ライセンス表記を書き出す(ADR-0021)
-uv run python -m app.tools.backfill_embedded_meta --dry-run   # 既存の upload Asset の埋め込み生成メタ情報を埋め戻す(ADR-0018。サーバー停止中に)
-uv run python -m app.tools.migrate_to_postgres --to postgresql://... --dry-run   # SQLite → PostgreSQL 移行(ADR-0027。docs/postgresql.md)
-GAKEI_TEST_DATABASE_URL=postgresql://... uv run pytest -q   # 同じテストを PostgreSQL でも回す(既定は SQLite のまま)
-uv run python -m app.tools.migrate_storage --to azure_blob|s3 --dry-run   # ローカルの画像をオブジェクトストレージへ移す(ADR-0028。docs/object-storage.md)
-uv run python -m app.tools.regenerate_derivatives --dry-run [--prune]   # 今の版の派生画像を前もって作る・古い版を消す(ADR-0036。サーバーを止めずに。docs/object-storage.md)
-uv run python -m app.tools.backfill_focal_points --dry-run [--limit N] [--recompute]   # 既存の Asset のサムネイルの焦点(顔の位置)を求める(ADR-0043。サーバーを止めずに。docs/thumbnail-focal-point.md)
-uv run python -m app.tools.reconcile_storage [--apply] [--yes] [--include-runs-without-outputs]   # 手で消した原本に DB を合わせる(既定は dry-run。原本の無い Asset と付随する行・Run・派生を消す。ADR-0046。サーバーを止めて。docs/reconcile-storage.md)
-GAKEI_TEST_LY_SPIECE=<spiece.model のパス> uv run pytest -q tests/test_embedding_tokenization.py   # LY clip-japanese-base のトークナイザーを本物の spiece.model でも照合する(ADR-0033。既定は飛ばす)
-GAKEI_TEST_AZURE_BLOB_CONNECTION_STRING=... uv run pytest -q tests/test_object_storage.py   # Azure Blob(Azurite)でも保存先のテストを回す。S3 は既定で moto が回る。GAKEI_TEST_S3_* で実機にもつなげる
+uv run python -m app                      # start (uses HOST / PORT / OPENAI_BASE_URL etc. from .env. Default 127.0.0.1:8000)
+FAKE_PROVIDER=1 DATA_DIR=$(mktemp -d) uv run python -m app   # start without charges (dummy images)
+uv run python -m app.tools.export_openapi <output path>        # write the OpenAPI schema without starting the server
+uv run python -m app.tools.export_mod_schema <output path|->  # write the JSON Schema of the Mod contract (ADR-0051. docs/mods.md)
+uv run python -m app.tools.third_party_notices <output path|->  # write the third-party license notices (ADR-0021)
+uv run python -m app.tools.backfill_embedded_meta --dry-run   # backfill embedded generation metadata for existing upload Assets (ADR-0018. With the server stopped)
+uv run python -m app.tools.migrate_to_postgres --to postgresql://... --dry-run   # migrate SQLite to PostgreSQL (ADR-0027. docs/postgresql.md)
+GAKEI_TEST_DATABASE_URL=postgresql://... uv run pytest -q   # run the same tests on PostgreSQL (the default stays SQLite)
+uv run python -m app.tools.migrate_storage --to azure_blob|s3 --dry-run   # move local images to object storage (ADR-0028. docs/object-storage.md)
+uv run python -m app.tools.regenerate_derivatives --dry-run [--prune]   # pre-build derived images of the current version, remove old versions (ADR-0036. Without stopping the server. docs/object-storage.md)
+uv run python -m app.tools.backfill_focal_points --dry-run [--limit N] [--recompute]   # compute thumbnail focal points (face positions) for existing Assets (ADR-0043. Without stopping the server. docs/thumbnail-focal-point.md)
+uv run python -m app.tools.reconcile_storage [--apply] [--yes] [--include-runs-without-outputs]   # bring the DB in line with originals deleted by hand (dry run by default. Removes Assets with no original and their rows, Runs, and derivatives. ADR-0046. With the server stopped. docs/reconcile-storage.md)
+GAKEI_TEST_LY_SPIECE=<path to spiece.model> uv run pytest -q tests/test_embedding_tokenization.py   # also check the LY clip-japanese-base tokenizer against the real spiece.model (ADR-0033. Skipped by default)
+GAKEI_TEST_AZURE_BLOB_CONNECTION_STRING=... uv run pytest -q tests/test_object_storage.py   # also run the storage tests on Azure Blob (Azurite). S3 runs on moto by default; GAKEI_TEST_S3_* connects to a real one
 ```
 
-フロントエンド(`frontend/`、Node 24):
+Frontend (`frontend/`, Node 24):
 
 ```bash
-npm run dev       # 開発サーバー。/api は 127.0.0.1:8000 にプロキシ
-npm run build     # tsc -b && vite build → dist/(最後に dist/third-party-notices.txt も作る)
+npm run dev       # dev server. Proxies /api to 127.0.0.1:8000
+npm run build     # tsc -b && vite build → dist/ (finally also creates dist/third-party-notices.txt)
 npm run lint      # oxlint
 npm test          # vitest
-npm run gen:api   # バックエンドの OpenAPI から src/api/schema.d.ts を再生成(API を変えたら必ず実行)
+npm run gen:api   # regenerate src/api/schema.d.ts from the backend's OpenAPI (always run after changing the API)
 ```
 
-Docker(ADR-0016、ADR-0021、ADR-0027):
+Docker (ADR-0016, ADR-0021, ADR-0027):
 
 ```bash
-POSTGRES_PASSWORD=x docker compose up -d --build          # clone してビルドする人向け(http://127.0.0.1:8000)。PostgreSQL を同梱、POSTGRES_PASSWORD が必須(docs/postgresql.md)
-docker build -t gakei:test . && docker run --rm -e FAKE_PROVIDER=1 -p 127.0.0.1:8792:8000 gakei:test   # 確認用(課金なし。.env を読まず、ボリュームも作らない。SQLite のまま)
+POSTGRES_PASSWORD=x docker compose up -d --build          # for people who clone and build (http://127.0.0.1:8000). Bundles PostgreSQL; POSTGRES_PASSWORD is required (docs/postgresql.md)
+docker build -t gakei:test . && docker run --rm -e FAKE_PROVIDER=1 -p 127.0.0.1:8792:8000 gakei:test   # for checking (no charges. Does not read .env or create volumes. Stays on SQLite)
 ```
 
-公開イメージは `ghcr.io/zolgear/gakei`。リリースは `docs/release.md`(バージョンの正は `backend/pyproject.toml` の `version`。`GET /api/about` と設定画面の「GAKEI について」で確認できる)。
+The published image is `ghcr.io/zolgear/gakei`. For releases, see `docs/release.md` (the source of truth for the version is `version` in `backend/pyproject.toml`; check it with `GET /api/about` or "About GAKEI" in Settings).
 
-### 実行時の注意
+### Runtime cautions
 
-- リポジトリ直下の `.env` に本物の `OPENAI_API_KEY` がある。確認用にサーバーを起動するときは `FAKE_PROVIDER=1` と一時ディレクトリの `DATA_DIR` を必ず明示する。`DATA_DIR` を省くとリポジトリ直下の `data/`(ユーザーの実データ)に書き込む。
-- 自動テストは実 API を呼ばない。`backend/tests/conftest.py` が `.env` と `frontend/dist` をテストから切り離しているので、この2つの autouse フィクスチャを消さない。
-- バックエンドは起動時に Alembic の `upgrade head` を自動実行する。書きかけのマイグレーションがある状態で、実データに対して起動しない。
-- 起動したプロセスは PID かポートを指定して止める。`pkill -f "python -m app"` のような広いパターンは、ユーザーが使用中のサーバーを巻き込む。
-- バックエンドは `frontend/dist` をリクエスト時に読む。`npm run build` が成功すれば、サーバーを再起動しなくても新しい画面になる。Vite の出力先は `static/`(既定の `assets/` は SPA のルート `/assets/:id` と衝突する)。
-- 既定は個人モード(`AUTH_MODE=none`、認証なし)で、待ち受けの既定は `127.0.0.1`。LAN に出すのはユーザーが明示したときだけ。認証(OIDC)は管理者設定の「認証」(`/settings/authentication`)で、テストログインに成功してから再起動なしで有効にする(ADR-0019、ADR-0034、`docs/auth.md`)。`.env` の `AUTH_MODE` は明示すれば画面より優先する(緊急の無効化は `AUTH_MODE=none` で再起動)。それ以外の認証の変数は、画面で保存していない項目の初期値。実効のモードが oidc なのに発行者・クライアント ID・`PUBLIC_BASE_URL` が(画面にも `.env` にも)無いと、起動を中止する。
+- `.env` at the repository root contains a real `OPENAI_API_KEY`. When starting a server for checking, always set `FAKE_PROVIDER=1` and a temporary `DATA_DIR` explicitly. Without `DATA_DIR`, it writes to `data/` at the repository root (the user's real data).
+- Automated tests never call the real API. `backend/tests/conftest.py` isolates the tests from `.env` and `frontend/dist`; do not remove those two autouse fixtures.
+- The backend runs Alembic `upgrade head` automatically at startup. Do not start it against real data while a migration is unfinished.
+- Stop processes you started by PID or port. Broad patterns such as `pkill -f "python -m app"` also hit the server the user is using.
+- The backend reads `frontend/dist` at request time. Once `npm run build` succeeds, the new UI is served without restarting the server. Vite outputs to `static/` (the default `assets/` collides with the SPA route `/assets/:id`).
+- The default is personal mode (`AUTH_MODE=none`, no authentication), listening on `127.0.0.1`. Expose it to the LAN only when the user explicitly asks. Authentication (OIDC) is enabled from "Authentication" in the admin settings (`/settings/authentication`), after a test sign-in succeeds and without a restart (ADR-0019, ADR-0034, `docs/auth.md`). `AUTH_MODE` in `.env`, when set explicitly, takes precedence over the UI (to disable authentication in an emergency, restart with `AUTH_MODE=none`). The other authentication variables are initial values for fields not yet saved in the UI. If the effective mode is oidc but the issuer, client ID, or `PUBLIC_BASE_URL` is missing (from both the UI and `.env`), startup is aborted.
 
-## 構成
+## Structure
 
-- `backend/app/api/`: ルーター(health、capabilities、assets と lineage、runs、events(SSE)、prompt_sets、asset_groups(グループ。ADR-0022)、search、embeddings(文章での検索・似た画像・重複・マップ。ADR-0033)、pricing、settings、comfyui、auth、users、about)。`/api/auth/*` と生存確認の `GET /api/health`(Issue #43)以外の全ルーターに `require_user` が掛かり、管理者設定の更新系だけ `require_admin`。
-- `backend/app/domain/`: モデル、スキーマ、サイズ検証、`AssetStore`(`storage.py` のローカル FS と、`object_storage.py` の Azure Blob / S3。ADR-0028。配信は `content_exists` / `open_content` を経由し、ローカルのパスを外に出さない)、派生画像(`derivatives.py`。作り方の版 `DERIVED_VERSION` を上げたらフロントの `assetUrl.ts` も合わせる。派生を読むときは必ず `ensure_derived` を通す。ADR-0036)、`ingest`、Run の検証、系列グラフの探索、`embedded_meta.py`(ダウンロード PNG への系列情報の埋め込み。ADR-0014)、`generation_meta.py`(他ツールが埋め込んだ生成メタ情報の読み取り。ADR-0018)、`avatars.py`(ADR-0020)、`third_party.py`(ADR-0021)、`asset_groups.py`(グループ。証跡ではないので更新・論理削除できる。ADR-0022)、`llm_connections.py`(LLM・VLM の接続先。自動タイトル・タグなど使う側が `register_usage` で使用中を答える。API は `/api/settings/llm-connections`。ADR-0032)、`llm_defaults.py`(LLM・VLM の既定の送り先。外部とローカルの2組で、各機能は上書きが無ければ画像の区分に合う組を使う。組み込みの既定のモデル名はここだけ。ADR-0063)、`auth_settings.py`(認証の設定の出どころと優先順位、仮登録とテストログインの記録。API は `/api/settings/auth`。ADR-0034)。
-- `backend/app/providers/`: `ImageProvider`、`registry.py`(登録簿)、`openai_images.py`、`fake.py`、`comfyui/`(ローカル ComfyUI。ADR-0013。利用者向けには実験的)。パラメーターの定義は `openai_spec.py` に集約し、フォームはここから組み立てる。主プロバイダーは常に `openai`(`FAKE_PROVIDER=1` のときだけ `fake`。利用者向けの設定一覧には載せない)。接続先は `OPENAI_BASE_URL` または設定画面で変えられる(ADR-0017)。
-- `backend/app/mcp/`(ADR-0023): MCP サーバー。`/mcp`(Streamable HTTP、stateless)を FastAPI に同居させる。既定は無効で、管理者設定で有効にする。ツールは REST を呼ばず、REST と同じドメイン関数(Run 作成は `domain/run_create.py`)を直接呼ぶ。認証モードは `api_token`(ユーザー設定で発行するアクセストークン)の Bearer だけを受ける。MCP で作った Run は `run.origin = 'mcp'`。削除と設定変更のツールは作らない。
-- `backend/app/worker/`: api プロセス内で動く runner(`run` 行がキュー)と、SSE 用のプロセス内 pub/sub。OpenAI のレーンだけは、`domain/run_limits.py` の上限(同時実行数、モデルごとの RPM / IPM)の範囲で並べて実行し、429 は `rate_gate.py` でモデルごとに止めて送り直す(ADR-0065)。
-- `backend/app/auth/`(ADR-0019、ADR-0034): `runtime.py`(`AuthRuntime`。実効の認証の設定と OIDC クライアントをプロセス内に置き、設定の保存で作り直す。モードや管理者のメールは `Settings` ではなくここから読む)、`identity.py`(`CurrentUser`。none モードは暗黙の管理者)、`sessions.py`(`app_user` / `auth_session`)、`oidc.py`(Authlib のラッパー。テストは `get_oidc_client`、テストログインは `get_oidc_client_factory` を差し替える)、`deps.py`(`require_user` / `require_admin`)。Run と Asset に `created_by_user_id` を記録する。
-- 共有リンク(ADR-0029、`docs/sharing.md`): ログイン不要の `/s/{トークン}`。`domain/shares.py`(範囲の計算は作成時に `build_asset_lineage` から固定して `share_asset` に保存。Run は保存せず `produced_by_run_id` から引く。公開で見せてよいかは `resolve_public_share` の1か所)、`domain/share_settings.py`(既定は無効)、`api/shares.py`(本人向け `/api/shares` と、`require_user` を掛けない `/api/public/shares`)。フロントは `features/share/`(共有のページは `main.tsx` が `AuthGate` の外で描く)。認証なしで応答するルートは `tests/test_shares.py` が洗い出す。
-- タイトルとタグ(ADR-0024、`docs/auto-tags.md`): `domain/annotations.py`(人の編集を優先する規則)、`domain/annotation_settings.py`、`backend/app/annotation/`(LLM・VLM・WD Tagger の ONNX エンジンとモデルのダウンロード)、`worker/annotator.py`(`asset_annotation.auto_status='queued'` を待ち行列にするプロセス内 worker)。`FAKE_PROVIDER=1` ではダミーのエンジンになる。
-- 画像の埋め込み(ADR-0033、`docs/embeddings.md`): 文章での検索、似た画像、重複の候補、マップ。証跡ではなく、来歴の列には書かない。`backend/app/embedding/`(`EmbeddingEngine` と、ローカルの ONNX(`catalog.py` にモデルとリビジョン)、リモート(Infinity 形式。接続先は ADR-0032)、Fake のエンジン、前処理とトークナイザー)、`backend/app/model_store/`(WD Tagger と共通のダウンローダー、onnxruntime のセッションと空きメモリの確認、WD Tagger と同時に載せないための `residency.py`)、`domain/embedding_settings.py`、`domain/embeddings.py`(`asset_embedding` の待ち行列。`(asset_id, model_key)` ごとに保存し、使うのは管理者が選んだ1つ)、`domain/embedding_index.py`(pgvector の列と部分 HNSW 索引)、`domain/vector_index.py`(近傍検索。numpy と pgvector で同じ口・同じテスト)、`domain/semantic_search.py`(REST と MCP が使う検索・似た画像・重複・マップの元データ)、`domain/perceptual_hash.py`(重複の判定に併用する知覚ハッシュ)、`worker/embedder.py`(`asset_embedding.status='queued'` を待ち行列にするプロセス内 worker)。API は `api/embeddings.py`(`/api/search/semantic`、`/api/assets/{id}/similar`、`/api/embeddings/*`)と `api/settings.py` の `/api/settings/embeddings`。フロントは `features/embeddings/`、`features/map/`(UMAP はブラウザの Web Worker で計算)、`pages/DuplicatesPage.tsx`、`pages/MapPage.tsx`。`FAKE_PROVIDER=1` ではダミーのエンジンで、`model_key` に `fake:` が付く。
-- グループの提案(ADR-0056): 画像の埋め込みを HDBSCAN(scikit-learn)で集め、グループにする案を出す。自動では保存せず、人が受け入れる。`domain/group_suggestions.py`(集め方、特徴的なタグと作品、既存のグループとの重なり、プロセス内の LRU)、`api/group_suggestions.py`(`GET /api/asset-groups/suggestions`、`POST /api/asset-groups/suggestions/accept`)。フロントは `pages/GroupSuggestionsPage.tsx`(`/stock/group-suggestions`。ストックの「⋯」から)と `features/group-suggestions/`。
-- タグ辞書(ADR-0041、`docs/tag-dictionary.md`): 管理者が登録するタグの一覧と訳の CSV(zip も可)。`domain/tag_dictionaries.py`(形式の判定、検索用の列での前方一致、候補と訳の引き当て)、`worker/tag_dictionary_importer.py`(プロセス内のスレッドで取り込む。起動時に取り込み中のものを failed に)、`api/tag_dictionaries.py`(`/api/settings/tag-dictionaries`。管理者だけ。アップロードは保存しない)。候補の `GET /api/tags/suggestions` は有効な辞書があれば辞書で答え、`POST /api/tags/translations` が訳を返す。自動タグの訳(ADR-0024 6章)は辞書の訳を先に使う。
-- Mod とフック(ADR-0051、`docs/mods.md`): 外部の AI へ送る前(`ai.before_send`)、取り込みの後(`asset.ingested`)、Run の後(`run.finished`)に、Webhook と Python の Mod を呼ぶ。`backend/app/mods/`: `api.py`(契約の型。Python の Mod には `gakei_mod` の名前で見せる公開モジュール。版は `SCHEMA_VERSION` と `API_VERSION`)、`events.py`(DB の行から `subject` を組み立てる)、`runtime.py`(`ModRuntime`。有効な購読、呼び出し、記録、判定の効力)、`config.py`(管理者設定の保存。鍵は `secrets.json`)、`loader.py`(マニフェスト `gakei-mod.toml` と import。`MODS_DIR` と同梱の `builtin/`)、`webhook.py`(署名と multipart)、`gate.py`(「判定を待つ」購読。原本を書く前に呼ぶ)、`builtin/local_export/`(同梱の「ローカルに保存」。`gakei_mod` だけを使う)。`worker/mod_delivery.py`(`mod_delivery` を待ち行列にする非同期の配達)、`domain/content_withholding.py`(`deny` の判定で画像を残さない処理。同じ内容への波及、画像を返す経路)、`domain/locality.py`(接続先。外部 / ローカル)。API は `api/mods.py`(`/api/settings/mods`。管理者だけ)と `api/mod_verdicts.py`(判定の受付 `POST /api/mods/{mod_id}/verdicts`。署名で認証し、`require_user` を掛けない)。外部の AI を呼ぶ新しい処理は、必ず `ai.before_send` の入口(`purpose` の5つ)のどれかを通す。
-- `frontend/src/shell/`: App バー、アイコンレール、サイドバー、ユーザーメニュー。`features/` に run-form、run-status、run-detail、history、search、viewer、compare、mask、sketch、stock、prompt-sets、lineage、comfyui-workflows、crop、auth、settings、workspace、favicon、share、embeddings、map、prompt-tags、parameter-sets、sdwebui、tag-dictionary、group-suggestions。設定画面は「ユーザー設定」と「管理者設定」(OpenAI、生成、ComfyUI、認証など。管理者にだけ出す)に分かれる。
-- 文言は日本語と英語(ADR-0015)。コードに直接書かず、言語ごとに1つの JSON に置く: フロントは `frontend/src/i18n/locales/{ja,en}.json`、サーバーは `backend/app/locales/{ja,en}.json`。日本語が正。フロントは `useI18n()` の `t`(React の外は `msg()`)と `fmt()`、サーバーは `t("key", count=...)`(ランチャーは `console_t`)。キーの欠けはテスト(フロントは `tsc` も)で落ちる。コード中のコメントは日本語。ただし `run.sh` / `run.bat` のコメントは英語(`run.bat` は ASCII 限定)。
-- 画面のデザインの基準は ADR-0009。狭い幅(768px 未満)でも一通り操作できること。不要なセカンダリラベルや説明を避ける。レイアウトに説明させる。
-- 第三者ライセンス表記(ADR-0021): `frontend/scripts/third-party-notices.mjs` が `npm run build` の最後に `frontend/dist/third-party-notices.txt` を作り、`backend/app/domain/third_party.py` が Python 側の依存と連結して `GET /api/about/third-party-notices` で出す。
+- `backend/app/api/`: routers (health, capabilities, assets and lineage, runs, events (SSE), prompt_sets, asset_groups (groups. ADR-0022), search, embeddings (search by text, similar images, duplicates, map. ADR-0033), pricing, settings, comfyui, auth, users, about). Every router except `/api/auth/*` and the liveness check `GET /api/health` (Issue #43) has `require_user`; only the updating endpoints of the admin settings have `require_admin`.
+- `backend/app/domain/`: models, schemas, size validation, `AssetStore` (the local FS in `storage.py`, and Azure Blob / S3 in `object_storage.py`. ADR-0028. Serving goes through `content_exists` / `open_content` and never exposes local paths), derived images (`derivatives.py`. When you bump `DERIVED_VERSION`, the version of how they are made, update the frontend's `assetUrl.ts` too. Always go through `ensure_derived` to read a derivative. ADR-0036), `ingest`, Run validation, lineage graph traversal, `embedded_meta.py` (embeds lineage in downloaded PNGs. ADR-0014), `generation_meta.py` (reads generation metadata embedded by other tools. ADR-0018), `avatars.py` (ADR-0020), `third_party.py` (ADR-0021), `asset_groups.py` (groups. Not provenance records, so they can be updated and soft-deleted. ADR-0022), `llm_connections.py` (LLM / VLM connections. Consumers such as automatic titles and tags report whether they use one through `register_usage`. The API is `/api/settings/llm-connections`. ADR-0032), `llm_defaults.py` (default LLM / VLM targets. Two sets, external and local; each feature without an override uses the set that matches the image's classification. The built-in default model names live only here. ADR-0063), `auth_settings.py` (where authentication settings come from and their precedence, plus records of drafts and test sign-ins. The API is `/api/settings/auth`. ADR-0034).
+- `backend/app/providers/`: `ImageProvider`, `registry.py` (the registry), `openai_images.py`, `fake.py`, `comfyui/` (local ComfyUI. ADR-0013. Experimental for users). Parameter definitions are consolidated in `openai_spec.py`, and the form is built from them. The primary provider is always `openai` (`fake` only when `FAKE_PROVIDER=1`, which is not listed in the user-facing settings docs). The endpoint can be changed with `OPENAI_BASE_URL` or in Settings (ADR-0017).
+- `backend/app/mcp/` (ADR-0023): the MCP server. Hosts `/mcp` (Streamable HTTP, stateless) inside FastAPI. Off by default; enabled in the admin settings. Tools do not call REST; they call the same domain functions as REST directly (`domain/run_create.py` for creating Runs). In authentication mode it accepts only a Bearer `api_token` (an access token issued in the user settings). Runs created through MCP have `run.origin = 'mcp'`. Do not add tools that delete or change settings.
+- `backend/app/worker/`: the runner that works inside the api process (`run` rows are the queue) and the in-process pub/sub for SSE. Only the OpenAI lane executes Runs in parallel, within the limits in `domain/run_limits.py` (concurrency, and RPM / IPM per model); on a 429, `rate_gate.py` pauses that model and the runner resends (ADR-0065).
+- `backend/app/auth/` (ADR-0019, ADR-0034): `runtime.py` (`AuthRuntime`. Holds the effective authentication settings and the OIDC client in the process and rebuilds them when settings are saved. Read the mode and admin emails from here, not from `Settings`), `identity.py` (`CurrentUser`. In none mode, an implicit admin), `sessions.py` (`app_user` / `auth_session`), `oidc.py` (a wrapper around Authlib. Tests replace `get_oidc_client`; for the test sign-in, `get_oidc_client_factory`), `deps.py` (`require_user` / `require_admin`). Runs and Assets record `created_by_user_id`.
+- Share links (ADR-0029, `docs/sharing.md`): `/s/{token}`, no sign-in required. `domain/shares.py` (the scope is computed with `build_asset_lineage` at creation, fixed, and saved in `share_asset`. Runs are not saved; they are looked up from `produced_by_run_id`. Whether something may be shown publicly is decided in one place, `resolve_public_share`), `domain/share_settings.py` (off by default), `api/shares.py` (`/api/shares` for the owner, and `/api/public/shares`, which has no `require_user`). The frontend is `features/share/` (`main.tsx` renders the share page outside `AuthGate`). `tests/test_shares.py` enumerates the routes that respond without authentication.
+- Titles and tags (ADR-0024, `docs/auto-tags.md`): `domain/annotations.py` (the rules that give human edits priority), `domain/annotation_settings.py`, `backend/app/annotation/` (LLM, VLM, and WD Tagger ONNX engines, and model downloads), `worker/annotator.py` (an in-process worker that uses `asset_annotation.auto_status='queued'` as its queue). With `FAKE_PROVIDER=1`, a dummy engine is used.
+- Image embeddings (ADR-0033, `docs/embeddings.md`): search by text, similar images, duplicate candidates, and the map. Not provenance, so nothing is written to provenance columns. `backend/app/embedding/` (`EmbeddingEngine`; the local ONNX engine (models and revisions in `catalog.py`), the remote engine (Infinity format. Connections per ADR-0032), and the fake engine; preprocessing and tokenizers), `backend/app/model_store/` (the downloader shared with WD Tagger, onnxruntime sessions and free-memory checks, and `residency.py`, which keeps it from being loaded at the same time as WD Tagger), `domain/embedding_settings.py`, `domain/embeddings.py` (the `asset_embedding` queue. Stored per `(asset_id, model_key)`; only the one the admin selected is used), `domain/embedding_index.py` (the pgvector column and partial HNSW indexes), `domain/vector_index.py` (nearest-neighbor search. The same interface and the same tests for numpy and pgvector), `domain/semantic_search.py` (search, similar images, duplicates, and map source data, used by REST and MCP), `domain/perceptual_hash.py` (perceptual hashes used alongside embeddings to detect duplicates), `worker/embedder.py` (an in-process worker that uses `asset_embedding.status='queued'` as its queue). The API is `api/embeddings.py` (`/api/search/semantic`, `/api/assets/{id}/similar`, `/api/embeddings/*`) and `/api/settings/embeddings` in `api/settings.py`. The frontend is `features/embeddings/`, `features/map/` (UMAP runs in a Web Worker in the browser), `pages/DuplicatesPage.tsx`, and `pages/MapPage.tsx`. With `FAKE_PROVIDER=1`, a dummy engine is used and `model_key` is prefixed with `fake:`.
+- Group suggestions (ADR-0056): clusters image embeddings with HDBSCAN (scikit-learn) and proposes groups. Nothing is saved automatically; a person accepts them. `domain/group_suggestions.py` (clustering, characteristic tags and works, overlap with existing groups, an in-process LRU), `api/group_suggestions.py` (`GET /api/asset-groups/suggestions`, `POST /api/asset-groups/suggestions/accept`). The frontend is `pages/GroupSuggestionsPage.tsx` (`/stock/group-suggestions`, opened from "⋯" in the stock) and `features/group-suggestions/`.
+- Tag dictionaries (ADR-0041, `docs/tag-dictionary.md`): CSVs (or zips) of tags and translations registered by an admin. `domain/tag_dictionaries.py` (format detection, prefix matching on a search column, looking up suggestions and translations), `worker/tag_dictionary_importer.py` (imports in an in-process thread. At startup, marks any import left in progress as failed), `api/tag_dictionaries.py` (`/api/settings/tag-dictionaries`. Admins only. Uploads are not kept). `GET /api/tags/suggestions` answers from the dictionary when one is enabled, and `POST /api/tags/translations` returns translations. Translations of automatic tags (ADR-0024 section 6) use the dictionary's translation first.
+- Mods and hooks (ADR-0051, `docs/mods.md`): call webhooks and Python Mods before sending to an external AI (`ai.before_send`), after ingestion (`asset.ingested`), and after a Run (`run.finished`). `backend/app/mods/`: `api.py` (the contract types. The public module shown to Python Mods as `gakei_mod`. Versions are `SCHEMA_VERSION` and `API_VERSION`), `events.py` (builds the `subject` from DB rows), `runtime.py` (`ModRuntime`. Active subscriptions, calls, records, and the effect of verdicts), `config.py` (saves the admin settings. Secrets go to `secrets.json`), `loader.py` (the `gakei-mod.toml` manifest and imports. `MODS_DIR` and the bundled `builtin/`), `webhook.py` (signatures and multipart), `gate.py` (subscriptions that wait for a verdict. Called before the original is written), `builtin/local_export/` (the bundled "Save to a local folder" Mod. Uses only `gakei_mod`). `worker/mod_delivery.py` (asynchronous delivery that uses `mod_delivery` as its queue), `domain/content_withholding.py` (keeps no image when the verdict is `deny`. Propagates to identical content; covers the paths that return images), `domain/locality.py` (where a connection goes: external or local). The API is `api/mods.py` (`/api/settings/mods`. Admins only) and `api/mod_verdicts.py` (receives verdicts at `POST /api/mods/{mod_id}/verdicts`. Authenticated by signature, without `require_user`). Any new code that calls an external AI must go through one of the `ai.before_send` entry points (the five `purpose` values).
+- `frontend/src/shell/`: the app bar, icon rail, sidebar, and user menu. `features/` contains run-form, run-status, run-detail, history, search, viewer, compare, mask, sketch, stock, prompt-sets, lineage, comfyui-workflows, crop, auth, settings, workspace, favicon, share, embeddings, map, prompt-tags, parameter-sets, sdwebui, tag-dictionary, and group-suggestions. The settings screen is split into user settings and admin settings (OpenAI, generation, ComfyUI, authentication, and so on. Shown only to admins).
+- UI strings are in Japanese and English (ADR-0015). Do not write them in code; keep one JSON file per language: `frontend/src/i18n/locales/{ja,en}.json` for the frontend and `backend/app/locales/{ja,en}.json` for the server. Japanese is the source. The frontend uses `t` from `useI18n()` (`msg()` outside React) and `fmt()`; the server uses `t("key", count=...)` (`console_t` in the launcher). Missing keys fail the tests (and `tsc` for the frontend). `run.bat` must be ASCII only.
+- The UI design standard is ADR-0009. Everything must be usable on narrow screens (under 768px). Avoid unnecessary secondary labels and explanations; let the layout explain.
+- Third-party license notices (ADR-0021): `frontend/scripts/third-party-notices.mjs` creates `frontend/dist/third-party-notices.txt` at the end of `npm run build`, and `backend/app/domain/third_party.py` concatenates it with the Python dependencies and serves it at `GET /api/about/third-party-notices`.
 
-## 設計の要点(詳細は各 ADR)
+## Key design points (details in each ADR)
 
-- **データモデル(ADR-0003):** 画像の `asset` と 1 回の API 実行の `run` の二部グラフ(`asset → run_input → run → asset`)。Edit は複数入力なので DAG。`run`、`run_input`、`asset` の来歴列は追記のみで、更新してよいのは `run.status` などの状態遷移だけ。再実行は必ず新しい Run。削除は `deleted_at` の論理削除。`run.params` には API に送った値をそのまま保存する。系列の表示は `position = 0` の主たる親だけを辿る。 グループ(`asset_group`、ADR-0022)は利用者の分類で証跡ではないので、名前もメンバーも自由に変えられる。
-- **ジョブ(ADR-0005):** キューは `run` テーブルそのもの。`queued → running → succeeded | failed | canceled`。失敗も証跡として残す。進捗は SSE。途中経過画像は Asset にしない。
-- **プロバイダー(ADR-0005、0013):** `ImageProvider`(`capabilities()` と `execute()`)だけを共通にし、パラメーターは共通化せず UI は `capabilities()` からフォームを組み立てる。
-- **画像(ADR-0004):** base64 をブラウザにも DB にも渡さない。原本は sha256 で保存して不変、派生(thumb 512px / preview 2048px の WebP)を作り、配信は API 経由(`GET /api/assets/{id}/content?variant=`)。ビューアは `<img>` + パン/ズーム。ローカルFSの原本のキーは ADR-0026 で `assets/{プロバイダー}/{モデル}/{YYYY-MM}/{日時}_{短ID}.{拡張子}`(アップロード等は `assets/uploads/` など)に改めた。同じ内容は `ingest` が sha256 で DB を引いて既存のファイルを共有し、古いキー(`assets/{2文字}/{sha256}`)の Asset もそのまま読む。
-- **認証(ADR-0019):** 既定は認証なし。OIDC は BFF 方式(サーバー側で Authorization Code + PKCE、サーバー側セッション + HttpOnly Cookie)。ロールは `user` / `admin` で、管理者は管理者のメール(画面の設定、無ければ `AUTH_ADMIN_EMAILS`)。認証の設定は画面が優先し、`.env` の `AUTH_MODE` だけは明示すれば画面より優先する(ADR-0034)。
+- **Data model (ADR-0003):** a bipartite graph of `asset` (an image) and `run` (one API execution) (`asset → run_input → run → asset`). Edit takes multiple inputs, so it is a DAG. `run`, `run_input`, and the provenance columns of `asset` are append-only; only state transitions such as `run.status` may be updated. Re-running always creates a new Run. Deletion is a soft delete with `deleted_at`. `run.params` stores the values sent to the API as they are. The lineage display follows only the primary parent, `position = 0`. Groups (`asset_group`, ADR-0022) are the user's own classification, not provenance, so names and members can be changed freely.
+- **Jobs (ADR-0005):** the queue is the `run` table itself. `queued → running → succeeded | failed | canceled`. Failures are kept as provenance too. Progress is sent over SSE. Partial images do not become Assets.
+- **Providers (ADR-0005, 0013):** only `ImageProvider` (`capabilities()` and `execute()`) is shared. Parameters are not unified; the UI builds the form from `capabilities()`.
+- **Images (ADR-0004):** never pass base64 to the browser or the DB. Originals are saved by sha256 and are immutable; derivatives (thumb 512px / preview 2048px WebP) are generated, and serving goes through the API (`GET /api/assets/{id}/content?variant=`). The viewer is an `<img>` with pan and zoom. ADR-0026 changed the keys of originals on the local FS to `assets/{provider}/{model}/{YYYY-MM}/{datetime}_{short ID}.{extension}` (uploads and the like go to `assets/uploads/` etc.). For identical content, `ingest` looks up the sha256 in the DB and shares the existing file; Assets with old keys (`assets/{2 characters}/{sha256}`) can still be read as they are.
+- **Authentication (ADR-0019):** none by default. OIDC uses the BFF pattern (Authorization Code + PKCE on the server, server-side sessions + HttpOnly cookies). Roles are `user` / `admin`; admins are determined by the admin emails (the UI setting, or `AUTH_ADMIN_EMAILS` if there is none). For authentication settings the UI takes precedence; only `AUTH_MODE` in `.env`, when set explicitly, takes precedence over the UI (ADR-0034).
 
-## 作業ルール
+## Working rules
 
-- **ブランチ:** 既定ブランチは `main`(利用者が clone するとリリース済みの状態が落ちてくるように)。開発は `dev` で行う。作業ブランチは `origin/dev` から切り、PR は必ず `--base dev` で `dev` に出す(GitHub の PR 作成画面の既定は `main` になるので注意)。`main` はリリース済みの状態だけを指し、`dev` → `main` の PR でしか更新しない(ADR-0021、`docs/release.md`)。`main` と `dev` は PR 経由のみ・CI 必須で、直接 push はできない。
-- **迷ったら「作らない」。** 非ゴールは ADR-0001 に列挙されている。追加したい場合は、実装より先に ADR の更新を提案する。
-- ADR と矛盾する実装をしない。変えたい場合も ADR の更新が先。ADR の Status は各ファイルと `docs/adr/README.md` で確認する。
-- API 仕様(モデル名、サイズ制約、Edit の入力上限、レート制限など)は変わりやすい。実装時に OpenAI の公式ドキュメントで再確認する。
-- OS の違いが出るテスト(起動とランチャー、ファイルの読み書き、SQLite とマイグレーション、ローカル時刻、文字コード)を足すときは、ファイルに pytest のマーカー `windows`(`pytestmark = pytest.mark.windows`)を付ける。`dev` への push の Windows の CI はこれだけを回す(ADR-0012)。
+- **Branches:** the default branch is `main` (so that users who clone get the released state). Development happens on `dev`. Cut working branches from `origin/dev`, and always open PRs against `dev` with `--base dev` (GitHub's PR page defaults to `main`, so be careful). `main` points only to released states and is updated only by a `dev` → `main` PR (ADR-0021, `docs/release.md`). `main` and `dev` accept changes only through PRs with CI required; direct pushes are not possible.
+- **When in doubt, don't build it.** Non-goals are listed in ADR-0001. To add one, propose an ADR update before implementing.
+- Do not implement anything that contradicts an ADR. If you want to change it, update the ADR first. Check an ADR's status in the file itself and in `docs/adr/README.md`.
+- API specifications (model names, size limits, Edit input limits, rate limits, and so on) change often. Check OpenAI's official documentation again when implementing.
+- When adding tests where the OS makes a difference (startup and the launcher, file I/O, SQLite and migrations, local time, character encodings), add the pytest marker `windows` to the file (`pytestmark = pytest.mark.windows`). Windows CI on pushes to `dev` runs only these (ADR-0012).
 
-## 進め方(ハーネス主体)
+## How to work (harness-driven)
 
-メインセッションが自分で読み、直し、テストを回す。編集 → テスト → 修正のループを1つの文脈で回し、検証はハーネス(フックとテスト)に任せる。
+The main session reads, fixes, and runs the tests itself. Run the edit → test → fix loop in a single context, and leave verification to the harness (hooks and tests).
 
-- 編集のたびに、フック(`.claude/settings.json` の PostToolUse、`.claude/hooks/lint-edited.sh`)がそのファイルだけに `ruff format` / `ruff check`(backend)と `oxlint`(frontend)を回す。失敗の内容はそのまま返ってくるので、その場で直す。
-- 全テストはフックに入れない。完了の前に、変更に関係するテストと lint(フロントは `tsc -b` も)を自分で実行し、結果をそのまま報告する。全テストを回すときは同時に1本だけ。
-- サブエージェントは次のときだけ使う。依頼文には対象、関連する ADR、変更するファイル、完了条件を書き、報告は差分とテストで確かめてから受け取る。
-  - 互いに独立した大きな作業を並列に進めるとき(例: backend と frontend を別々に)。
-  - 多くのファイルを横断する探索で、結論だけ欲しいとき(`Explore`)。
-  - 自分の読みに引きずられないレビューが欲しいとき(`/code-review`)。
-- 多数のエージェントを使う Workflow は、ユーザーが明示したときだけ。
-- CI や長いテストの待ちは、`gh pr checks --watch` などをバックグラウンドで回して待つ。ポーリングのためにエージェントを起こさない。
-- メインセッションのモデルを勝手に切り替えない。実装を Sonnet に下げない(2026-09-27 に、Sonnet の実装は画面の細部で手戻りが出た)。
+- After every edit, a hook (PostToolUse in `.claude/settings.json`, `.claude/hooks/lint-edited.sh`) runs `ruff format` / `ruff check` (backend) or `oxlint` (frontend) on that file only. Failures are returned as they are; fix them on the spot.
+- The full test suite is not in the hooks. Before finishing, run the tests and lint related to the change yourself (including `tsc -b` for the frontend) and report the results as they are. Run only one full test suite at a time.
+- Use subagents only in the following cases. In the brief, state the target, the related ADRs, the files to change, and the completion criteria; verify the report against the diff and the tests before accepting it.
+  - Large, mutually independent pieces of work done in parallel (e.g. backend and frontend separately).
+  - Exploration across many files where only the conclusion is needed (`Explore`).
+  - A review that is not swayed by your own reading (`/code-review`).
+- Use a Workflow with many agents only when the user explicitly asks for it.
+- To wait for CI or long tests, run `gh pr checks --watch` or similar in the background. Do not start an agent to poll.
+- Do not switch the main session's model on your own. Do not downgrade implementation to Sonnet (on 2026-09-27, Sonnet's implementation led to rework in UI details).
