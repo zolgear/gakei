@@ -176,10 +176,10 @@ In a workflow that contains ComfyUI's built-in Create Bounding Boxes (`CreateBou
 
 ### Where boxes are inserted
 
-- The screen for registering or editing a workflow has "Boxes (regions)" among its insertion targets. If exactly one Create Bounding Boxes is connected to the output, it is chosen automatically when the workflow is read. If there are several, you are asked which one to use. If the template has no Create Bounding Boxes, this row does not appear.
+- The screen for registering or editing a workflow has "Boxes (regions)" among its bindings. If exactly one Create Bounding Boxes is connected to the output, it is chosen automatically when the workflow is read. If there are several, you are asked which one to use. If the template has no Create Bounding Boxes, this row does not appear.
 - The boxes go into the node's `bboxes` input. Even if another node is wired to `bboxes`, the inserted value overrides it at run time.
 - The assistant's suggestions (ADR-0052) do not cover this item (it is found by the rules for reading the workflow).
-- "Regions" appears in the generation form only for workflows where an insertion target is chosen.
+- "Regions" appears in the generation form only for workflows where that binding is set.
 
 ### Available kinds
 
@@ -190,7 +190,7 @@ In a workflow that contains ComfyUI's built-in Create Bounding Boxes (`CreateBou
 
 ### Blank canvas
 
-- When you generate without input images, you draw on a blank canvas with the aspect ratio of the output width × height. The width and height are the values for the workflow's width and height insertion targets (or the workflow's defaults if not set). If there are no such targets, they are worked out from the `width` / `height` of the box node when those are constants or are wired to an integer Primitive or to ComfyUI's built-in Resolution Selector. If inputs such as `aspect_ratio` on the Resolution Selector are exposed as public parameters, the size of the blank canvas also follows the value you choose in the form (2026-10-22). If the size cannot be determined, the output size setting is used.
+- When you generate without input images, you draw on a blank canvas with the aspect ratio of the output width × height. The width and height are the values for the workflow's width and height bindings (or the workflow's defaults if not set). If there are no such bindings, they are worked out from the `width` / `height` of the box node when those are constants or are wired to an integer Primitive or to ComfyUI's built-in Resolution Selector. If inputs such as `aspect_ratio` on the Resolution Selector are exposed as public parameters, the size of the blank canvas also follows the value you choose in the form (2026-10-22). If the size cannot be determined, the output size setting is used.
 - Boxes are stored as fractions of the size, so if you change the width or height later, they stretch or shrink with it.
 - Detection is not available on a blank canvas (there is no image).
 - Boxes drawn on a blank canvas stay on it even if you add input images. In an edit workflow (a run with input images), you draw on the first input image by default. If you choose Blank in [Choose the base](#choose-the-base), the boxes are inserted as fractions of the output size.
