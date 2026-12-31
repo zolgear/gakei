@@ -220,6 +220,7 @@
     "errorCodes": {
       "contentFilter": "Rejected by the content filter.",
       "rateLimited": "Failed due to rate limiting. Please try again later.",
+      "quotaExceeded": "The balance or budget limit has been reached. Check your billing settings or the endpoint's budget.",
       "interrupted": "Interrupted by a server restart.",
       "missingApiKey": "No API key is configured.",
       "authError": "Authentication failed.",
@@ -368,6 +369,20 @@
         "loading": "Loading…",
         "loadFailed": "Could not load the model settings",
         "retry": "Reload"
+      },
+      "limits": {
+        "heading": "Parallel runs",
+        "maxConcurrentLabel": "Concurrent runs",
+        "perMinuteLabel": "Per-minute limits",
+        "perMinuteHelp": "Match the limits of your endpoint. Models with their own value are counted separately; the rest are counted together.",
+        "openAiLimitsLink": "Check your OpenAI limits",
+        "requests": "Requests",
+        "images": "Images",
+        "common": "Shared",
+        "unlimited": "No limit",
+        "useCommon": "Shared",
+        "invalidMaxConcurrent": "Enter an integer from 1 to {max}",
+        "invalidPerMinute": "Enter an integer from 1 to {max}, or leave it empty"
       },
       "svgAuthorModel": {
         "label": "SVG author model",

@@ -21,6 +21,10 @@
 from __future__ import annotations
 
 import base64
+import email.utils
+import math
+import time
+from collections.abc import Mapping
 from typing import Any
 
 import openai
@@ -40,6 +44,7 @@ from app.providers.base import (
     ProgressCallback,
     ProviderCapabilities,
     ProviderError,
+    ProviderRateLimitedError,
     ProviderStatusSnapshot,
     RunDraft,
     RunOutputImage,
@@ -70,6 +75,26 @@ _CONTENT_FILTER_CODES = {"moderation_blocked", "content_policy_violation"}
 # code だけで判定できない場合に error.type / message から拾うヒント。
 _CONTENT_FILTER_HINTS = ("moderation", "content_policy", "safety")
 
+# 429s that waiting cannot fix (out of credit or budget). `budget_exceeded` comes from
+# OpenAI-compatible proxies.
+_QUOTA_CODES = {
+    "insufficient_quota",
+    "billing_hard_limit_reached",
+    "billing_not_active",
+    "budget_exceeded",
+}
+
+
+async def _leave_rate_limit_to_runner(response: Any) -> None:
+    """Keep the SDK from retrying 429s (ADR-0065 section 4).
+
+    If every parallel Run retried on its own, the failed requests would also count against the limit
+    and prolong the congestion. The runner pauses the model and resends with some spacing instead.
+    `x-should-retry` is an OpenAI response header that the SDK obeys.
+    """
+    if response.status_code == 429:
+        response.headers["x-should-retry"] = "false"
+
 
 class OpenAIImagesProvider:
     """`ImageProvider` プロトコルの OpenAI 実装。
@@ -84,6 +109,7 @@ class OpenAIImagesProvider:
     label = "OpenAI"
     requires_api_key = True
     supports_pricing = True
+    supports_parallel_runs = True
 
     def __init__(
         self,
@@ -208,6 +234,9 @@ class OpenAIImagesProvider:
                 base_url=base_url,
                 max_retries=settings.openai_max_retries,
                 timeout=settings.openai_timeout_seconds,
+                http_client=openai.DefaultAsyncHttpxClient(
+                    event_hooks={"response": [_leave_rate_limit_to_runner]}
+                ),
             )
             self._cached_key = cache_key
         return self._cached_client
@@ -413,10 +442,14 @@ def _convert_error(e: openai.APIError) -> ProviderError:
     request_id = getattr(e, "request_id", None)
 
     if isinstance(e, openai.RateLimitError):
-        return ProviderError(
-            code="rateLimited",
-            message=t("openai.rateLimited"),
-            request_id=request_id,
+        if {(e.code or "").lower(), (e.type or "").lower()} & _QUOTA_CODES:
+            return ProviderError(
+                code="quotaExceeded",
+                message=t("openai.quotaExceeded"),
+                request_id=request_id,
+            )
+        return ProviderRateLimitedError(
+            t("openai.rateLimited"), request_id, retry_after=_retry_after(e.response.headers)
         )
     if isinstance(e, openai.AuthenticationError):
         return ProviderError(
@@ -437,6 +470,24 @@ def _convert_error(e: openai.APIError) -> ProviderError:
             request_id=request_id,
         )
     return ProviderError(code="providerError", message=_safe_message(e), request_id=request_id)
+
+
+def _retry_after(headers: Mapping[str, str]) -> float | None:
+    """The wait a 429 response asks for, in seconds: `retry-after-ms`, then `Retry-After` (seconds
+    or a date)."""
+    for name, divisor in (("retry-after-ms", 1000), ("retry-after", 1)):
+        try:
+            seconds = float(headers.get(name, "")) / divisor
+        except ValueError:
+            continue
+        if math.isfinite(seconds) and seconds > 0:
+            return seconds
+    try:
+        until = email.utils.parsedate_to_datetime(headers.get("retry-after", "")).timestamp()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+    seconds = until - time.time()
+    return seconds if seconds > 0 else None
 
 
 def _is_content_filter(e: openai.APIError) -> bool:

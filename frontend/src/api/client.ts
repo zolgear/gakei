@@ -113,6 +113,23 @@ export type OpenAIBaseUrlStatus = components['schemas']['OpenAIBaseUrlStatusResp
 
 export type OpenAIModelsSettings = components['schemas']['OpenAIModelsSettingsResponse']
 export type OpenAIModelsSettingsUpdateRequest = components['schemas']['OpenAIModelsSettingsUpdateRequest']
+export type OpenAIRunLimits = components['schemas']['OpenAIRunLimitsResponse']
+export type OpenAIRunLimitsUpdateRequest = components['schemas']['OpenAIRunLimitsUpdateRequest']
+
+// -- OpenAI concurrency and per-minute limits (ADR-0065) ----------------------------
+
+export function getOpenAiRunLimits(): Promise<OpenAIRunLimits> {
+  return request('/api/settings/openai-run-limits')
+}
+
+/** Omitted keys are left unchanged. A `null` per-minute limit means no limit. `models` replaces the whole list. */
+export function updateOpenAiRunLimits(body: OpenAIRunLimitsUpdateRequest): Promise<OpenAIRunLimits> {
+  return request('/api/settings/openai-run-limits', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
 
 // -- 全般設定(moderation、ComfyUI タイムアウト。ADR-0009、ADR-0013 7章) -------------
 
