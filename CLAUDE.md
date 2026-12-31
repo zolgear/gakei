@@ -16,7 +16,7 @@ English is the primary language of this repository (ADR-0015, amended 2026-12-31
 - **Code comments and docstrings, including tests:** write new ones in English.
 - **Docs, including ADRs:** English.
 - **Existing Japanese comments are migrated gradually.** When you change a comment, rewrite that comment in English. Do not mass-translate unrelated files as part of another change. The documents are done: outside `docs/ja/`, every document is in English.
-- **User guides in `docs/` come in pairs:** `docs/<name>.md` (English, the source) and `docs/ja/<name>.md` (Japanese). The README works the same way (`README.md` and `docs/ja/README.md`). When you change one, change the other in the same PR. Keep the README short: what GAKEI is for, who it is for, and links. Setup steps, feature details, and development rules go in `docs/`. `docs/development.md`, `docs/release.md`, `docs/localization.md`, and `docs/adr/` are English only: do not add Japanese versions.
+- **User guides in `docs/` come in pairs:** `docs/<name>.md` (English, the source) and `docs/ja/<name>.md` (Japanese). The README works the same way (`README.md` and `docs/ja/README.md`). When you change one, change the other in the same PR. Write the Japanese in the polite style (です・ます). Keep the README short: what GAKEI is for, who it is for, and links. Setup steps, feature details, and development rules go in `docs/`. `docs/development.md`, `docs/release.md`, `docs/localization.md`, and `docs/adr/` are English only: do not add Japanese versions.
 - **UI strings and server messages** are not affected: they stay in Japanese and English, with Japanese as the source (see "Structure").
 
 ## Commands
