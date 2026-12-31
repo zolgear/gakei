@@ -104,4 +104,4 @@ The public repository is created from scratch (ADR-0011), so run the workflow on
 
 ## Relation to `compose.yaml`
 
-The repository's `compose.yaml` stays as it is, for people who clone the repository and build from source (do not change `image:`). To start from the published image (`ghcr.io/zolgear/gakei`), use the `docker run` example or the minimal compose example in the README.
+The repository's `compose.yaml` stays as it is, for people who clone the repository and build from source (do not change `image:`). To start from the published image (`ghcr.io/zolgear/gakei`), use the `docker run` example or the minimal compose example in [docker.md](docker.md).

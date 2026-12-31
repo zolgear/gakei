@@ -99,7 +99,7 @@ OpenAI の生成は、上限の範囲で並べて実行する(ADR-0065)。上限
 
 `compose.yaml` で起動する場合、コンテナ内の `HOST`/`PORT`/`DATA_DIR` は `0.0.0.0`/`8000`/`/data` に固定されており、`.env` で指定しても上書きされない。ホスト側に公開するアドレスとポートは、代わりに Compose 専用の変数で指定する。
 
-`ghcr.io/zolgear/gakei` の公開イメージを使う場合(clone 不要)も同様で、`docker run -e` や `--env-file` で渡した環境変数がそのまま使える。手順は README の Docker の節を参照。
+`ghcr.io/zolgear/gakei` の公開イメージを使う場合(clone 不要)も同様で、`docker run -e` や `--env-file` で渡した環境変数がそのまま使える。手順は [docker.md](docker.md) を参照。
 
 | 変数 | 既定 | 内容 |
 |---|---|---|
